@@ -1,13 +1,10 @@
 import { createHash } from 'node:crypto'
 import type { Diagnostic, Location, Model, Relation } from '../../shared/index.js'
 import { text } from './ast.js'
+import { migrationFile, schemaFile } from './files.js'
 import { effectsReader, platformTable, type Effects, type Operation } from './effects.js'
 import { replay, type Database } from './replay.js'
 import { loadParser } from './sql.js'
-
-export const migrationFile = /^supabase\/migrations\/[^/]+\.sql$/i
-export const schemaFile = /^supabase\/schemas\/.+\.sql$/i
-export const supabaseSql = (file: string) => migrationFile.test(file) || schemaFile.test(file)
 
 export interface Catalog {
   models: Model[]

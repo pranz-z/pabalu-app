@@ -2,6 +2,7 @@ import { virtualRoot } from '../project/compiler.js'
 import { Node, type BindingName, type BindingElement, type ArrayBindingPattern, type ObjectBindingPattern } from 'ts-morph'
 import { annotatedTransaction, prismaModule } from '../project/prisma.js'
 import { accessedKey, bindingSource, functionNode, importSite, references, staticKey, type FunctionNode } from '../project/syntax.js'
+import { annotatedClient, exportedFactory, importedFactory } from '../project/supabase.js'
 import type { Walker } from './walker.js'
 import { joinValues } from './join.js'
 import { capabilities, clone, empty, properties, settle, shape, unknown, type Frame, type Value } from './values.js'
@@ -27,6 +28,8 @@ export function identifier(walk: Walker, site: Node, frame: Frame): Frame[] {
     return walk.resolve(selected, frame)
   }
   if (specifier) {
+    const factory = walk.context.usesSupabase ? importedFactory(site) : undefined
+    if (factory) return [settle(frame, { kind: 'external', ...factory })]
     if (specifier.source) return [settle(frame, { kind: 'namespace', node: specifier.source })]
     const module = specifier.module
     if (!/^(?:\.|\/|[a-z]:)/i.test(module) && !matchesAlias(site, module)) {
@@ -73,7 +76,9 @@ export function resolveDeclaration(walk: Walker, node: Node, frame: Frame): Fram
     if (Node.isVariableDeclaration(node) || Node.isParameterDeclaration(node)) return [settle(frame, parameterValue(walk,node))]
     if (Node.isExportSpecifier(node)) {
       const local = node.getLocalTargetDeclarations()[0]
-      if (local) return walk.resolve(local, frame)
+      if (local && (local as Node) !== node) return walk.resolve(local, frame)
+      const factory = exportedFactory(node)
+      if (factory) return [settle(frame, { kind: 'external', ...factory })]
     }
     return [settle(frame, unknown)]
   }
@@ -94,6 +99,7 @@ export function resolveDeclaration(walk: Walker, node: Node, frame: Frame): Fram
 
 export function parameterValue(walk: Walker, node: Node): Value {
   if (annotatedTransaction(node, walk.context.generated)) return { kind: 'client' }
+  if (walk.context.usesSupabase && annotatedClient(node)) return { kind: 'supabase', ref: { at: 'client' } }
   return { kind: 'typed', node }
 }
 

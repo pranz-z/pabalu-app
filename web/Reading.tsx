@@ -80,15 +80,17 @@ export function Guess({ feature, models, answer, onAnswer }: {
 }) {
   const choices = [...new Set([...models.filter(model => model.kind === 'model').map(model => model.name), ...feature.writes.map(write => write.model)])].sort()
   const [selected, setSelected] = useState<string[]>([])
-  const writes = [...new Set(feature.writes.map(write => write.model))]
+  const writes = [...new Set(feature.writes.filter(write => !write.via).map(write => write.model))]
+  const possible = [...new Set(feature.writes.filter(write => write.via).map(write => write.model))].filter(model => !writes.includes(model))
   if (answer) {
     const matched = writes.filter(model => answer.includes(model)), missed = writes.filter(model => !answer.includes(model))
-    const extra = answer.filter(model => !writes.includes(model))
+    const extra = answer.filter(model => !writes.includes(model) && !possible.includes(model))
     return <section className="reading-block" aria-label="Guess results">
       <h3>Guess results</h3>
       <p>Correct: {matched.join(', ') || 'None'}. Missed: {missed.join(', ') || 'None'}.</p>
+      {possible.length > 0 && <p>The database may also change: {possible.join(', ')}.</p>}
       {extra.length > 0 && <p>No write found for: {extra.join(', ')}.</p>}
-      {!writes.length && !answer.length && <p>No writes were found for this feature.</p>}
+      {!writes.length && !possible.length && !answer.length && <p>No writes were found for this feature.</p>}
       {feature.unknowns.length > 0 && <p className="warning">The answer may be incomplete. {unknownSummary(feature.unknowns.length)}</p>}
       {!!feature.outside?.length && <p className="warning">{outsideSummary(feature)}</p>}
     </section>

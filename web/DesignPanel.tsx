@@ -70,6 +70,7 @@ function EditForm({ view, facts, feature, table: selected, target, connection, a
   const tables = facts.models.filter(model => model.kind === 'model')
   const fields = tables.find(model => model.name === table)?.fields ?? []
   const relations = facts.declaredRelations.filter(link => link.from === table)
+  const sqlSchema = !!facts.models.find(model => model.name === table)?.file.endsWith('.sql')
   const nodes = feature?.nodes ?? []
   const outgoing = [...new Set(feature?.edges.filter(edge => edge.from === from).map(edge => edge.to))]
   const stepOptions = (ids?: string[]) => nodes.filter(node => !ids || ids.includes(node.id)).map(node =>
@@ -118,9 +119,9 @@ function EditForm({ view, facts, feature, table: selected, target, connection, a
       {chosen === 'rename_table' && name('New table name', 'to')}
       {(chosen === 'add_field' || chosen === 'add_relation') && name('Field name', 'fieldName')}
       {chosen === 'add_field' && <>
-        {name('Prisma type', 'type')}
+        {name(sqlSchema ? 'Column type' : 'Prisma type', 'type')}
         <label>Field shape <select name="shape"><option value="required">Required</option><option value="optional">Optional</option><option value="list">List</option></select></label>
-        <label>Default value <input name="default" maxLength={2000} placeholder='Prisma expression' /></label>
+        <label>Default value <input name="default" maxLength={2000} placeholder={sqlSchema ? 'SQL expression' : 'Prisma expression'} /></label>
       </>}
       {(chosen === 'remove_field' || chosen === 'rename_field') && <label>Field <select key={table} name="field" required>
         <option value="">Choose a field</option>{fields.filter(field => !relations.some(link => link.field === field.name)).map(field => <option key={field.name}>{field.name}</option>)}

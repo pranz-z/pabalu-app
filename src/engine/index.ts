@@ -7,6 +7,8 @@ import { compiler, location } from './project/compiler.js'
 import { discover } from './project/files.js'
 import { accessedKey, importSite } from './project/syntax.js'
 import { readSchema } from './schema/index.js'
+import { readSupabase } from './supabase/catalog.js'
+import { usesSupabase } from './project/supabase.js'
 import { createSweep } from './sweep/index.js'
 import { foreignData, noSchemaReason } from './sweep/foreign.js'
 
@@ -14,10 +16,16 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
   const diagnostics: ProjectFacts['diagnostics'] = []
   const { files } = await discover(root, diagnostics, fixedRoot)
   onFiles?.(files)
-  const { models, generated, declaredRelations, possibleRelations, schemaFiles, symbolHashes: schemaHashes } = readSchema(files, diagnostics)
+  const prisma = readSchema(files, diagnostics)
+  const { generated, possibleRelations } = prisma
+  const supabase = await readSupabase(files, diagnostics, new Set(prisma.models.map(model => model.name)))
+  const models = [...prisma.models, ...supabase.models]
+  const declaredRelations = [...prisma.declaredRelations, ...supabase.relations]
+  const schemaFiles = [...prisma.schemaFiles, ...supabase.schemaFiles]
+  const schemaHashes = { ...prisma.symbolHashes, ...supabase.symbolHashes }
   const project = compiler(files, diagnostics)
   const { entries, pages, symbolHashes } = discoverEntries(project)
-  const analysis = context(project, models, generated)
+  const analysis = context(project, prisma.models, generated, supabase, usesSupabase(project))
   const sweep = createSweep(project, generated)
   const sourceHashes = new Map<string, string>()
   const fingerprint = (file: string) => {
@@ -51,19 +59,21 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
         if (!walker.flow.unknowns.some(item => item.file === file && item.line === line)) walker.report(found.node, found.reason)
       }
     }
-    if (!models.length) walker.report(entry.site, noSchemaReason)
+    if (!models.length && !supabase.schemaFiles.length) walker.report(entry.site, noSchemaReason)
     const { reads, writes, nodes, edges, unknowns, exits, frameTable } = walker.flow
+    const mayRead = [...walker.flow.mayRead].sort()
     const { id, name, file, line, triggers, route, method } = entry
     const dependencies = new Set([file, ...entry.roots.map(root => location(root).file),
       ...[...walker.dependencySources].map(source => location(source).file)])
     symbolHashes[id] = createHash('sha256').update(JSON.stringify([symbolHashes[id],
+      ...(walker.builtQueries.length || [...writes.values()].some(write => write.attempt) ? [supabase.symbolHashes] : []),
       [...dependencies].filter(path => files.has(path)).sort().map(path => [path, fingerprint(path)])])).digest('hex')
     const entryNode = nodes.find(node => node.kind === 'entry')
     if (entryNode) {
       const connected = new Set(edges.map(edge => edge.to))
       for (const node of nodes) if (node.kind === 'unknown' && !connected.has(node.id)) edges.push({from:entryNode.id,to:node.id,label:'may reach'})
     }
-    return { id, name, file, line, triggers, route, method, exits: [...exits], reads:[...reads], writes:[...writes.values()], ...(frameTable.length && { frameTable }), nodes, edges, unknowns, ...(outside.length && { outside }) }
+    return { id, name, file, line, triggers, route, method, exits: [...exits], reads:[...reads], writes:[...writes.values()], ...(frameTable.length && { frameTable }), nodes, edges, unknowns, ...(outside.length && { outside }), ...(mayRead.length && { mayRead }) }
   })
   detectUnsupported(project.getSourceFiles(), diagnostics)
   return { features, models, declaredRelations, possibleRelations, pages, schemaFiles, symbolHashes:{...schemaHashes,...symbolHashes}, diagnostics }

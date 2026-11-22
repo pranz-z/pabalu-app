@@ -1,5 +1,7 @@
 import { Node, SyntaxKind, type Project } from 'ts-morph'
 import { annotatedTransaction, prismaModule } from '../project/prisma.js'
+import { annotatedClient, factoryReference, usesSupabase } from '../project/supabase.js'
+import { chainMethods } from '../analysis/supabase-methods.js'
 import { accessedKey, bindingSource, functionNode, importSite, isWriteOperator, references, staticKey, unwrap } from '../project/syntax.js'
 
 export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
@@ -10,6 +12,7 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
   const returns = new Map<Node, Node[]>()
   const transactionParameters = new Set<Node>()
   const calls: (import('ts-morph').CallExpression | import('ts-morph').NewExpression)[] = []
+  const supabase = usesSupabase(project)
 
   function candidates(target: Node, seen = new Set<Node>(), inScope: (call: Node) => boolean = () => true): Node[] {
     target = unwrap(target)
@@ -99,7 +102,11 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
         let node = unwrap(pending.pop()!)
         if (seen.has(node)) continue
         seen.add(node)
+        // Awaiting a builder gives its result. The builder itself is a capability.
+        const awaited = Node.isAwaitExpression(node)
         if (Node.isAwaitExpression(node)) node = unwrap(node.getExpression())
+        if (supabase && Node.isParameterDeclaration(node) && annotatedClient(node)) return true
+        if (supabase && (Node.isCallExpression(node) || Node.isNewExpression(node)) && factoryReference(node.getExpression())) return true
         if (Node.isParameterDeclaration(node) &&
             (transactionParameters.has(node) || annotatedTransaction(node,generated))) return true
         if (Node.isNewExpression(node)) {
@@ -114,6 +121,9 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
           const name = accessedKey(target)
           if (name === '$extends' && (Node.isPropertyAccessExpression(target) || Node.isElementAccessExpression(target))) pending.push(target.getExpression())
           else {
+            if (supabase && !awaited && name && chainMethods.has(name) && (Node.isPropertyAccessExpression(target) || Node.isElementAccessExpression(target))) {
+              pending.push(target.getExpression())
+            }
             const local = candidates(target,new Set(),inScope)
             for (const candidate of local) pending.push(...returnedValues(candidate))
             if (contents && !queryResults.has(node)) pending.push(...node.getArguments())
@@ -222,7 +232,8 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
         if (executing && Node.isReturnStatement(node) && node.getExpression() && capability(node.getExpressionOrThrow(),true)) return true
         if (Node.isIdentifier(node) || Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node)) {
           const decls = references(node).filter(decl => decl.getSourceFile().getFilePath().startsWith('/project/'))
-          for (const declaration of decls) enqueue(declaration)
+          // Reading an awaited result doesn't send its query again. What the result holds is still followed.
+          for (const declaration of decls) enqueue(declaration, executing && !(supabase && awaitedLocal(declaration)))
           if (!executing && Node.isIdentifier(node)) continue
         }
         const binding = bindingSource(node)
@@ -248,6 +259,14 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
   }
 
   return { forEntry, assignments, memberDeclarations }
+}
+
+function awaitedLocal(declaration: Node) {
+  let owner = declaration
+  for (let binding = bindingSource(owner); binding && binding.owner !== owner; binding = bindingSource(owner)) owner = binding.owner
+  if (!Node.isVariableDeclaration(owner) || !owner.getFirstAncestor(ancestor => !!functionNode(ancestor))) return false
+  const init = owner.getInitializer()
+  return !!init && Node.isAwaitExpression(unwrap(init))
 }
 
 export function authReference(node: Node) {

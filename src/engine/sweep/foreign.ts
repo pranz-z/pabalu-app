@@ -1,10 +1,11 @@
 import { Node, SyntaxKind, type Project, type SourceFile } from 'ts-morph'
 import { modulePaths } from '../project/compiler.js'
 import { prismaModule } from '../project/prisma.js'
+import { readableExport } from '../project/supabase.js'
 import { accessedKey, references } from '../project/syntax.js'
 
 /*
- * The engine reads Prisma and nothing else, so a package is unknown unless it is listed here.
+ * The engine reads Prisma and Supabase's client, so any other package is unknown unless it is listed here.
  * Only list a package that can't read or write an app's data by itself. Callbacks handed to one are
  * already covered by the safety sweep. A missing entry costs an extra unknown. A wrong entry costs a false fact.
  */
@@ -30,7 +31,7 @@ const asset = /\.(?:json|css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff
 // Case-sensitive, so a sentence like "Select a date from the list" isn't taken for SQL.
 const sql = /^\s*(?:(?:select|SELECT)\s+[\w*"'([][\s\S]*?\s(?:from|FROM)\s|(?:insert|INSERT)\s+(?:into|INTO)\s|(?:update|UPDATE)\s+["\w.]+\s+(?:set|SET)\s|(?:delete|DELETE)\s+(?:from|FROM)\s|(?:merge|MERGE)\s+(?:into|INTO)\s)/
 
-export const noSchemaReason = "No Prisma schema was found, so database effects can't be checked. Pabalu reads Prisma only"
+export const noSchemaReason = "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas and Supabase SQL only"
 
 interface Verdict { key: string; reason: string; outside?: boolean }
 const opaque = (name: string): Verdict => ({ key: name, reason: `Uses ${name}, which Pabalu can't see inside. It may read or write data` })
@@ -136,15 +137,15 @@ export function foreignData(generated: ReadonlySet<string>) {
     return bindings
   }
 
-  function packageVerdict(site: Node, specifier: string): Verdict[] {
-    if (dataFree.test(specifier) || prismaModule(site, specifier, generated) || asset.test(specifier)) return []
+  function packageVerdict(site: Node, specifier: string, name?: string): Verdict[] {
+    if (dataFree.test(specifier) || readableExport(specifier, name) || prismaModule(site, specifier, generated) || asset.test(specifier)) return []
     if (fileModule.test(specifier)) return [{ key: 'files', outside: true, reason: "Uses the file system, which Pabalu doesn't follow" }]
     return [opaque(specifier)]
   }
 
   /** Follows re-exports to the packages an imported name can come from. */
   function origins({ specifier, name, target }: Binding, site: Node, seen: Set<string>): Verdict[] {
-    if (!target) return packageVerdict(site, specifier)
+    if (!target) return packageVerdict(site, specifier, name)
     const key = target.getFilePath() + '#' + name
     if (seen.has(key)) return []
     seen.add(key)

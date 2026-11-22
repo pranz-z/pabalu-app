@@ -262,10 +262,11 @@ export function appGraph(facts: ProjectFacts, groups: Map<string, Group>, focus:
       const id = 'feature:' + feature.id
       cards.push({ id, data: { title: shortened(featureName(feature), 105), detail: feature.unknowns.length ? countOf(feature.unknowns.length, 'unknown effect') : 'Feature', tone: feature.unknowns.length ? 'unknown' : undefined, selection: { kind: 'feature', id: feature.id } } })
       const writes = new Set(feature.writes.map(write => write.model))
+      const direct = new Set(feature.writes.filter(write => !write.via).map(write => write.model))
       const reads = new Set(feature.reads)
       for (const model of new Set([...reads, ...writes])) {
         models.add(model)
-        edges.push(wire(id, 'model:' + model, writes.has(model) ? reads.has(model) ? 'reads and writes' : 'writes' : 'reads', edges.length))
+        edges.push(wire(id, 'model:' + model, !writes.has(model) ? 'reads' : direct.has(model) ? reads.has(model) ? 'reads and writes' : 'writes' : reads.has(model) ? 'reads, may write' : 'may write', edges.length))
       }
     }
     for (const model of models) cards.push({ id: 'model:' + model, data: { title: shortened(model, 105), detail: 'Data', selection: { kind: 'model', id: model } } })
@@ -317,7 +318,9 @@ export function databaseGraph(facts: ProjectFacts, dense: boolean, expanded = ne
       const inverse = models.get(relation.to)?.fields
         .filter(field => field.type === relation.from && !(relation.from === relation.to && field.name === relation.field))
       const many = inverse?.length === 1 ? inverse[0].list : undefined
-      const from = many === undefined ? '?' : many ? '0..*' : '0..1'
+      // SQL has no back-reference field. An unkeyed link column can repeat.
+      const repeats = owner?.file.endsWith('.sql') && !owner.key
+      const from = repeats ? '0..*' : many === undefined ? '?' : many ? '0..*' : '0..1'
       const to = owner === undefined ? '?' : owner.optional ? '0..1' : '1'
       return wire(relation.from, relation.to, relation.field + '  ' + from + ' → ' + to, id)
     }),

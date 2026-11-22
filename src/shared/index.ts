@@ -20,6 +20,10 @@ export interface Write {
   model: string
   op: string
   conditional: boolean
+  /** The call can fail or match nothing without throwing, as with Supabase. */
+  attempt?: boolean
+  /** Done by the database rather than asked for. Always "may". */
+  via?: 'cascade' | 'trigger' | 'function'
 }
 
 export interface CallFrame extends Location {
@@ -61,6 +65,8 @@ export interface FlowNode extends Location {
   transactionSize?: number
   model?: string
   op?: string
+  attempt?: boolean
+  via?: Write['via']
 }
 
 export interface FlowEdge {
@@ -84,6 +90,8 @@ export interface Feature extends Location {
   unknowns: Unknown[]
   /** Reached effects outside the database layer, such as fetch. They are never followed. */
   outside?: Unknown[]
+  /** Reads that access rules, views or database functions can add. */
+  mayRead?: string[]
 }
 
 export function framesFor(feature: Feature, node: FlowNode): CallFrame[] {

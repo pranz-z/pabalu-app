@@ -13,7 +13,7 @@ try {
     paths = [...files.keys()]
     port.postMessage({ phase: 'progress', message: 'Tracing features and database effects...' })
     for (const [file, text] of files) {
-      if (!/\.(?:[cm]?[jt]s|[jt]sx|prisma)$/i.test(file)) continue
+      if (!/\.(?:[cm]?[jt]s|[jt]sx|prisma|sql)$/i.test(file)) continue
       const size = Buffer.byteLength(text)
       if (size > 512_000 || size + bytes > 12_000_000 || sourceFiles.size >= 3000) continue
       bytes += size

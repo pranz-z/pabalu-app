@@ -2,7 +2,7 @@ import { posix } from 'node:path'
 import type { FolderInfo } from '../shared/local.js'
 
 const appRouter = /^(?:(.+?)\/)??(?:src\/)?app\/(?:.*\/)?(?:page|route|layout)\.(?:[cm]?[jt]s|[jt]sx)$/
-const schemaFile = /^(?:(.+)\/)?prisma\/(?:schema\.prisma|schema\/.+\.prisma)$/
+const schemaFile = /^(?:(.+)\/)?(?:prisma\/(?:schema\.prisma|schema\/.+\.prisma)|supabase\/(?:migrations\/[^/]+|schemas\/.+)\.sql)$/
 const maxApps = 30
 
 /**

@@ -1,5 +1,6 @@
 import type { Field, Location, ProjectFacts } from '../shared/index.js'
 import { hash } from '../store/files.js'
+import { normalType } from '../engine/supabase/ast.js'
 import type { NoteTarget, Operation } from './operations.js'
 
 const found = (name: string) => 'Present: ' + name
@@ -15,9 +16,9 @@ function fieldFacts(field: Field | undefined) {
     defaultTokens(field.default), field.mappedName, field.file, field.structureHash]
 }
 
-function fieldText(field: Pick<Field, 'name' | 'type' | 'optional' | 'list' | 'default'>) {
+function fieldText(field: Pick<Field, 'name' | 'type' | 'optional' | 'list' | 'default'>, sql: boolean) {
   return field.name + ' ' + field.type + (field.list ? '[]' : field.optional ? '?' : '') +
-    (field.default === undefined ? '' : ' @default(' + field.default + ')')
+    (field.default === undefined ? '' : sql ? ' default ' + field.default : ' @default(' + field.default + ')')
 }
 
 function noteSite(facts: ProjectFacts, target: NoteTarget) {
@@ -79,25 +80,28 @@ export function inspect(facts: ProjectFacts, op: Operation, plan?: { location: L
   }
 
   const schema = facts.schemaFiles ?? []
-  const uncertain = facts.diagnostics.some(item => item.file.endsWith('.prisma') ||
+  const uncertain = facts.diagnostics.some(item => /\.(?:prisma|sql)$/.test(item.file) ||
     item.file === 'package.json' || /Unable to (?:list project directory|read project file)/.test(item.message))
   const table = facts.models.find(model => model.name === op.table)
   const tableHash = table && facts.symbolHashes[table.file + '#' + table.name]
   const usable = !!table && table.kind === 'model' && !!tableHash
+  const sql = table ? table.file.endsWith('.sql') : !schema.some(file => file.endsWith('.prisma')) && schema.some(file => file.endsWith('.sql'))
   const schemaSite = { file: schema.find(file => file === 'prisma/schema.prisma') ?? schema[0] ?? 'prisma/schema.prisma', line: 1 }
+  const noun = sql ? 'table ' : 'model '
   const result = schemaChange(op)
   return { ...result, uncertain, valid: result.valid && !uncertain }
 
   function schemaChange(op: Extract<Operation, { table: string }>): Inspection {
     switch (op.kind) {
       case 'add_table':
-        return describe([schemaSite.file, tableHash], schemaSite, absent(op.table), 'model ' + op.table,
-          !table, usable && table?.file === schemaSite.file)
+        // A table can arrive in any new migration, so its baseline can't name the file.
+        return describe([sql ? 'supabase' : schemaSite.file, tableHash], schemaSite, absent(op.table), noun + op.table,
+          !table, usable && (sql || table?.file === schemaSite.file))
       case 'remove_table':
-        return describe(tableHash, table, 'model ' + op.table, absent(op.table), usable, !table)
+        return describe(tableHash, table, noun + op.table, absent(op.table), usable, !table)
       case 'rename_table': {
         const next = facts.models.find(model => model.name === op.to)
-        return describe([tableHash, next?.name], table, 'model ' + op.table, 'model ' + op.to,
+        return describe([tableHash, next?.name], table, noun + op.table, noun + op.to,
           usable && !next, !table && next?.kind === 'model', true)
       }
     }
@@ -106,13 +110,13 @@ export function inspect(facts: ProjectFacts, op: Operation, plan?: { location: L
     const declared = link(op.field)
     const base = [table?.file, table?.kind, fieldFacts(field), declared?.to]
     const site = field ?? table
-    const before = field ? fieldText(field) : absent(op.field)
+    const before = field ? fieldText(field, sql) : absent(op.field)
     switch (op.kind) {
       case 'add_field': {
         const targetIsModel = facts.models.some(model => model.name === op.type && model.kind !== 'type')
-        const matches = !!field && field.type === op.type && field.optional === op.optional && field.list === op.list &&
+        const matches = !!field && (sql ? normalType(field.type) === normalType(op.type) : field.type === op.type) && field.optional === op.optional && field.list === op.list &&
           defaultTokens(field.default) === defaultTokens(op.default)
-        return describe(base, site, before, fieldText({ ...op, name: op.field }), usable && !field && !targetIsModel,
+        return describe(base, site, before, fieldText({ ...op, name: op.field }, sql), usable && !field && !targetIsModel,
           usable && matches && !targetIsModel)
       }
       case 'remove_field':
@@ -125,11 +129,12 @@ export function inspect(facts: ProjectFacts, op: Operation, plan?: { location: L
       case 'add_relation': {
         const target = facts.models.find(model => model.name === op.to)
         return describe([...base, target?.file, target?.kind], site, before, op.field + ' → ' + op.to,
-          usable && target?.kind === 'model' && !field, usable && target?.kind === 'model' && declared?.to === op.to)
+          // In SQL a link is a constraint on a column that may already exist.
+          usable && target?.kind === 'model' && (sql ? !declared : !field), usable && target?.kind === 'model' && declared?.to === op.to)
       }
       case 'remove_relation':
         return describe(base, site, declared ? op.field + ' → ' + declared.to : before, absent(op.field),
-          usable && !!declared, usable && !field && !declared)
+          usable && !!declared, usable && (sql || !field) && !declared)
       case 'rename_relation': {
         const next = table?.fields.find(field => field.name === op.to)
         return describe([...base, fieldFacts(next)], site, declared ? op.field + ' → ' + declared.to : before, 'Relation ' + op.to,

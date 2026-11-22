@@ -1,4 +1,4 @@
-import { framesFor, type Feature, type FlowNode, type ProjectFacts, type QueryField } from '../shared/index.js'
+import { framesFor, type Feature, type FlowNode, type ProjectFacts, type QueryField, type Write } from '../shared/index.js'
 import type { Concept } from './glossary.js'
 
 export function humanName(name: string) {
@@ -119,6 +119,20 @@ const writeVerbs: Record<string, [string, string]> = {
   upsert: ['Create or update a', 'creates or updates a'], delete: ['Delete the', 'deletes the'], deleteMany: ['Delete matching', 'deletes matching'],
 }
 
+const baseVerbs: Record<string, string> = { create: 'create', update: 'update', upsert: 'create or update', delete: 'delete', auth: 'change' }
+const causes = { cascade: ' (cascade)', trigger: ' (trigger)', function: ' (database code)' }
+
+/** Wording for writes that may not happen: attempts, and what the database adds by itself. */
+function hedged(write: { op?: string; attempt?: boolean; via?: Write['via'] }) {
+  const verb = baseVerbs[write.op ?? ''] ?? 'change'
+  if (write.via) return (write.via === 'function' ? 'may ' : 'may also ') + verb
+  return write.attempt ? 'tries to ' + verb : undefined
+}
+
+function hedgedObject(node: FlowNode) {
+  return node.op === 'auth' ? node.model! : (node.model ?? 'database') + ' rows'
+}
+
 function writeObject(node: FlowNode) {
   return (node.model ?? 'database') + (node.op?.includes('Many') ? ' rows' : ' row')
 }
@@ -157,6 +171,8 @@ function queryTitle(feature: Feature, node: FlowNode) {
     }
     return 'Look up ' + (node.op?.startsWith('findUnique') ? 'the ' + model : model + ' rows') + related + matching(node)
   }
+  if (node.via) return upper(hedged(node)!) + ' ' + hedgedObject(node) + causes[node.via]
+  if (node.attempt) return upper(hedged(node)!.replace(/^tries/, 'try')) + ' ' + hedgedObject(node)
   const fields = node.query?.fields ?? []
   if (node.op === 'update') {
     const edits = fields.flatMap(({ name, value, increment }) => {
@@ -178,6 +194,13 @@ function externalTitle(node: FlowNode) {
     if (name === 'signIn') return 'Sign in with NextAuth'
     if (name === 'signOut') return 'Sign out with NextAuth'
     return 'Run the NextAuth handler'
+  }
+  if (module === 'supabase') {
+    if (name === 'rpc') return 'Call the database function ' + literal
+    if (name === 'never sent') return 'Build a query that is never sent'
+    if (name === 'auth.signInWithOAuth') return 'Get a sign-in link from Supabase Auth'
+    if (name === 'auth.getUser' || name === 'auth.getSession' || name === 'auth.getClaims') return 'Check who is signed in with Supabase Auth'
+    return 'Ask Supabase Auth: ' + name.replace(/^auth\./, '')
   }
   if (module === 'next/cache') {
     if (name === 'revalidatePath') return literal ? 'Refresh ' + literal : 'Refresh the requested path'
@@ -263,6 +286,17 @@ export function explainStep(feature: Feature, node: FlowNode) {
   } else if (node.kind === 'stop') {
     what = node.text === 'Call may throw' && !facts.outgoing.get(node.id)?.length
       ? 'An exception from this call ends this path.' : sentence('It ' + lower(stopConsequence(feature, node)))
+  } else if (node.kind === 'write' && node.via) {
+    what = 'The database ' + hedged(node) + ' ' + hedgedObject(node) + causes[node.via]
+    rules = 'This comes from your SQL files. It depends on the data, and on the live database matching those files.'
+  } else if (node.kind === 'write' && node.attempt) {
+    what = 'It ' + hedged(node) + ' ' + hedgedObject(node)
+    const data = (node.query?.fields ?? []).filter(field => !field.optional)
+    if (data.length) what += (node.op === 'update' ? ', changing ' : ' with ') + changes(data)
+    const write = feature.writes.find(write => write.model === node.model && write.op === node.op && !write.via)
+    rules = (write?.conditional ? 'It is attempted on some successful paths. ' : 'It is attempted on every successful path. ') +
+      (node.op === 'auth' ? 'Supabase returns errors instead of throwing, so it can fail quietly if the code ignores them.'
+        : 'Supabase returns errors instead of throwing, and access rules can match no rows, so it may change nothing.')
   } else if (node.kind === 'write') {
     const data = node.query?.fields ?? []
     const update = node.op?.startsWith('update')
@@ -282,9 +316,21 @@ export function explainStep(feature: Feature, node: FlowNode) {
       ' ' + (node.model ?? 'database') + ' rows' + matching(node) + literalFilters(node)
     if (relations.length) what += '. The query also uses ' + list(relations.map(item => item.model + ' rows for ' +
       ({ include: 'loading related data', select: 'selecting related data', where: 'filtering', orderBy: 'sorting' }[item.op ?? ''] ?? 'related data')))
+    if (node.attempt) rules = 'Access rules can hide rows, and Supabase returns errors instead of throwing.'
     if (node.op?.endsWith('OrThrow')) rules = 'The query throws if it finds no matching row.'
   } else if (node.kind === 'transaction') {
     what = 'The database commits the changes in this transaction together. An error can roll them back.'
+  } else if (node.kind === 'external' && node.call?.module === 'supabase') {
+    const { name, literal } = node.call
+    if (name === 'never sent') {
+      what = 'This builds a query that is never sent. Supabase sends a query only when it is awaited.'
+      rules = 'No data changes here. Add await if it was meant to run.'
+    } else if (name === 'rpc') {
+      what = 'The app asks the database to run its function ' + literal
+      rules = 'What it may read or write comes from its body in your SQL files.'
+    } else {
+      what = name === 'auth.signInWithOAuth' ? 'The app gets a sign-in link from Supabase Auth' : 'The app asks Supabase Auth: ' + name.slice(5)
+    }
   } else if (node.kind === 'external') {
     const call = node.call
     what = call?.module === 'next/cache' && call.name === 'revalidatePath'
@@ -317,15 +363,23 @@ export function outsideSummary(feature: Feature) {
 
 export function featureSummary(feature: Feature) {
   const outside = outsideSummary(feature)
+  const indirect = feature.mayRead?.length ? feature.mayRead : undefined
   const writes = feature.writes.map(write => {
+    const careful = hedged(write)
+    if (careful) {
+      const when = write.via ? '' : write.conditional ? 'sometimes ' : 'always '
+      return 'It ' + when + careful + ' ' + write.model + (write.via ? causes[write.via] : '') + '.'
+    }
     const verb = writeVerbs[write.op]?.[1] ?? 'changes'
     const action = verb.replace(/ (?:a|the|matching)$/, '')
     return 'It ' + (write.conditional ? 'sometimes ' : 'always ') + action + ' ' + write.model + '.'
   })
   return [
     feature.reads.length ? 'It reads ' + list(feature.reads) + '.'
-      : feature.unknowns.length ? 'The scan could not confirm which data it reads.' : outside ? 'The scan found no reads through Prisma.' : 'The scan found no database reads.',
-    ...(writes.length ? [...new Set(writes)] : [feature.unknowns.length ? 'The scan could not confirm which data it writes.' : outside ? 'The scan found no writes through Prisma.' : 'The scan found no database writes.']),
+      : feature.unknowns.length ? 'The scan could not confirm which data it reads.' : indirect ? 'The scan found no direct reads.'
+        : outside ? 'The scan found no reads through traced queries.' : 'The scan found no database reads.',
+    ...(indirect ? ['Access rules or database code may also read ' + list(indirect) + '.'] : []),
+    ...(writes.length ? [...new Set(writes)] : [feature.unknowns.length ? 'The scan could not confirm which data it writes.' : outside ? 'The scan found no writes through traced queries.' : 'The scan found no database writes.']),
     ...(!outside || feature.unknowns.length ? [unknownSummary(feature.unknowns.length)] : []),
     ...(outside ? [outside] : []),
   ]
@@ -357,14 +411,15 @@ export function featureStory(feature: Feature) {
       : lower(stopConsequence(feature, guard.stop)).replace(/\.$/, '')
     const consequences = (facts.outgoing.get(guard.stop.id) ?? []).filter(edge => edge.label === 'catch')
     const target = consequences.length === 1 ? facts.nodes.get(consequences[0].to) : undefined
-    const consequence = target?.kind === 'write' ? stop + ', which ' + (writeVerbs[target.op ?? '']?.[1] ?? 'changes the') + ' ' + writeObject(target) : stop
+    const careful = target?.kind === 'write' ? hedged(target) : undefined
+    const consequence = careful ? stop + ', which ' + careful + ' ' + hedgedObject(target!) : target?.kind === 'write' ? stop + ', which ' + (writeVerbs[target.op ?? '']?.[1] ?? 'changes the') + ' ' + writeObject(target) : stop
     return startWithIf ? 'If ' + phrase + ', it ' + consequence : consequence + ' if ' + phrase
   }
   const written = feature.nodes.filter(node => node.kind === 'write')
   const writes = new Map<string, string[]>()
   for (const write of feature.writes) {
-    const action = (writeVerbs[write.op]?.[1] ?? 'changes').replace(/ (?:a|the|matching)$/, '')
-    const verb = (write.conditional ? 'sometimes ' : '') + action
+    const action = hedged(write) ?? (writeVerbs[write.op]?.[1] ?? 'changes').replace(/ (?:a|the|matching)$/, '')
+    const verb = (!write.via && write.conditional ? 'sometimes ' : '') + action
     writes.set(verb, [...(writes.get(verb) ?? []), write.model])
   }
   const actions = Array.from(writes, ([verb, models]) => verb + ' ' + list(models))
@@ -404,13 +459,15 @@ function externalStory(feature: Feature) {
 
 export function diagramSummary(facts: ProjectFacts, diagram: 'map' | 'database') {
   const reads = new Set(facts.features.flatMap(feature => feature.reads)).size
-  const writes = new Set(facts.features.flatMap(feature => feature.writes.map(write => write.model))).size
+  const writes = new Set(facts.features.flatMap(feature => feature.writes.filter(write => write.op !== 'auth').map(write => write.model))).size
   const stops = facts.features.filter(feature => earlyStops(feature).length).length
   return [
     diagram === 'database' ? 'The schema contains ' + countOf(facts.models.length, 'model') + ', ' + countOf(facts.declaredRelations.length, 'declared relation') + ' and ' + countOf(facts.possibleRelations.length, 'possible link') + '.'
       : 'The app has ' + countOf(facts.pages.length, 'page') + ' and ' + countOf(facts.features.length, 'feature') + '.',
     facts.models.length ? 'The features read from ' + countOf(reads, 'table') + ' and write to ' + countOf(writes, 'table') + '.'
-      : "No Prisma schema was found, so Pabalu can't tell which tables the features use.",
+      : "No database schema was found, so Pabalu can't tell which tables the features use.",
+    ...(facts.schemaFiles?.some(file => file.endsWith('.sql'))
+      ? ['Supabase tables follow your SQL files. Changes made only in the Supabase dashboard are not visible.'] : []),
     'Only server actions and route handlers are traced. Queries made while rendering a page or in other scripts are not.',
     countOf(stops, 'feature') + (stops === 1 ? ' has' : ' have') + ' an explicit stop or error path.',
     unknownSummary(facts.features.reduce((count, feature) => count + feature.unknowns.length, 0)),

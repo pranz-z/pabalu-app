@@ -223,14 +223,14 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
           <h2>Scan diagnostics</h2>
           {facts.diagnostics.length ? <ul className="findings">{facts.diagnostics.map((item, index) => <li key={index}>
             <p>{item.message}</p><button className="text-button location" onClick={() => setDiagnostic(item)}>{item.file}:{item.line}</button>
-            <p className="muted">{item.message.startsWith('Unsupported') ? 'Open a Next.js App Router project that uses Prisma.' : 'Check this location, then open the folder again to rescan.'}</p>
+            <p className="muted">{item.message.startsWith('Unsupported') ? 'Open a Next.js App Router project that uses Prisma or Supabase.' : 'Check this location, then open the folder again to rescan.'}</p>
           </li>)}</ul> : <p>No scan diagnostics were reported.</p>}
           {diagnostic && <Source project={project} site={diagnostic} />}
         </section> :
           <div className="diagram-layout">
             <div className={'diagram-column' + (graph?.scrollHeight ? ' diagram-scroll' : '')}>
               {!facts.features.length && <p className="banner">No features found. Open a Next.js App Router folder with route handlers or server actions.</p>}
-              {!facts.models.length && <p className="banner warning">No Prisma schema found. Pabalu reads Prisma only, so it can't see what this app does with its data.</p>}
+              {!facts.models.length && <p className="banner warning">No database schema found. Pabalu reads Prisma schemas and Supabase SQL, so it can't see what this app does with its data.</p>}
               {detailsHidden && view === 'feature' && !!feature?.unknowns.length && <p className="banner warning">
                 <TriangleAlert aria-hidden /> {countOf(feature.unknowns.length, 'unknown effect')}. <button className="text-button" onClick={() => navigate('unknowns')}>View unknowns</button>
               </p>}

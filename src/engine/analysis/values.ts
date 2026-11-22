@@ -1,5 +1,6 @@
 import { Node } from 'ts-morph'
 import { references } from '../project/syntax.js'
+import { factoryExport } from '../project/supabase.js'
 import type { FunctionNode } from '../project/syntax.js'
 
 export type Value =
@@ -20,6 +21,7 @@ export type Value =
   | { kind: 'delegate'; model?: string }
   | { kind: 'operation'; model?: string; name: string; client?: boolean }
   | { kind: 'cache'; name: string }
+  | { kind: 'supabase'; ref: import('./supabase.js').Ref }
   | { kind: 'method'; receiver: Value; name: string }
   | { kind: 'promise'; value: Value; rejected?: boolean; terminator?: string; writes: ReadonlySet<string> }
 
@@ -59,7 +61,7 @@ export function settle(frame: Frame, value: Value = empty): Frame {
 export function truth(value: Value): boolean | undefined {
   if (value.kind === 'alternatives') return common(value.items.map(truth))
   if (value.kind === 'primitive') return Boolean(value.value)
-  if (value.kind === 'object' || value.kind === 'array' || value.kind === 'client' || value.kind === 'fn' || value.kind === 'class') return true
+  if (value.kind === 'object' || value.kind === 'array' || value.kind === 'client' || value.kind === 'supabase' || value.kind === 'fn' || value.kind === 'class') return true
 }
 
 export function promise(frame: Frame, value: Value, rejected = false, terminator?: string): Value {
@@ -92,8 +94,8 @@ export function capabilities(value: Value, frame: Frame, seen = new Set<Value>()
   seen.add(value)
   if (value.kind === 'alternatives') return value.items.some(item => capabilities(item,frame,seen))
   if (value.kind === 'promise') return capabilities(value.value,frame,seen)
-  if (value.kind === 'client' || value.kind === 'delegate' || value.kind === 'operation') return true
-  if (value.kind === 'external') return !!value.risk
+  if (value.kind === 'client' || value.kind === 'delegate' || value.kind === 'operation' || value.kind === 'supabase') return true
+  if (value.kind === 'external') return !!value.risk || factoryExport(value.module, value.name)
   if (value.kind === 'method') return capabilities(value.receiver, frame, seen)
   if (value.kind === 'fn' && (value.closure?.size || value.receiver || value.bound?.length)) {
     if (value.bound?.some(item => capabilities(item,frame,seen))) return true

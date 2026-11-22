@@ -13,7 +13,7 @@ export const glossary = {
   'Database write': 'Adding, changing, or removing saved data.',
   'Table': 'A collection of rows with the same kinds of fields.',
   'Field': 'A named piece of data in a row.',
-  'Model': 'A description of the shape of data used by Prisma.',
+  'Model': 'A description of the shape of data in the database, from Prisma or SQL.',
   'Relation': 'A connection declared in the schema between two models.',
   'Possible link': 'A field name suggests a connection, but no relation is declared.',
   'Transaction': 'A group of database operations that succeed or roll back together.',

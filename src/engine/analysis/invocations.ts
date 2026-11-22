@@ -5,6 +5,8 @@ import type { Walker } from './walker.js'
 import { joinValues } from './join.js'
 import { errorBuiltins, functionScope, functionValue, parameterValue } from './bindings.js'
 import { isModelQuery, prismaCall } from './queries.js'
+import { factoryExport } from '../project/supabase.js'
+import { newClient, sendArguments, sendValue, supabaseCall, supabaseMember } from './supabase.js'
 import { alternatives, capabilities, clone, data, dataOnly, empty, external, opaque, primitive, promise, properties, settle, shape, truth, unknown, type Frame, type Value } from './values.js'
 
 const terminators = new Set(['redirect','permanentRedirect','notFound','forbidden','unauthorized'])
@@ -13,6 +15,7 @@ const arrayMutators = new Set(['push','unshift','splice','fill'])
 const authKeys = new Set(['auth','signIn','signOut','handlers'])
 
 export function member(walk: Walker, receiver: Value, key: string | undefined, site: AstNode, frame: Frame, read = true): Frame[] {
+  if (receiver.kind === 'supabase') return supabaseMember(walk, receiver.ref, key, site, frame)
   if (receiver.kind === 'client' || receiver.kind === 'delegate') {
     walk.covered.add(site)
     if (receiver.kind === 'delegate') return [settle(frame, { kind:'operation', model: receiver.model, name: key ?? '[dynamic]' })]
@@ -101,6 +104,17 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
 
 export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode, frame: Frame, observe: boolean, receiver?: Value, construct = false): Frame[] {
   if (!isModelQuery(walk,target)) walk.otherInvocations.add(site)
+  if (target.kind === 'supabase') return supabaseCall(walk, target.ref, args, site, frame, observe)
+  if (target.kind === 'external' && factoryExport(target.module, target.name)) return newClient(walk, args, site, frame)
+  if (target.kind === 'method' && target.receiver.kind === 'builtin' && target.receiver.name === 'Promise' &&
+      ['all', 'allSettled', 'race', 'any', 'resolve'].includes(target.name) && walk.builtQueries.length) {
+    const sent = sendArguments(walk, target.name, args, frame)
+    // Nothing is left to hand over once every builder has been sent.
+    if (sent.args !== args && !sent.args.some(arg => capabilities(arg, sent.frame))) {
+      walk.covered.add(site)
+      return [settle(sent.frame, promise(sent.frame, external))]
+    }
+  }
   if (target.kind === 'builtin' && target.name === 'Error.super') {
     walk.externalCalls.add(site)
     if (args.some(arg => capabilities(arg,frame))) walk.report(site,'Error constructor receives a Prisma capability',frame)
@@ -239,7 +253,12 @@ function local(walk: Walker, target: Extract<Value,{ kind:'fn' }>, args: Value[]
     const async = 'isAsync' in node && node.isAsync()
     const result = paths.flatMap(path => path.kind !== 'next' ? [path] : Node.isBlock(body) ? (frame.stack.length === 0 ? walk.sequence(body.getStatements(),[path],true) : walk.exec(body, path)) :
       walk.eval(body, path).map(end => end.kind === 'next' ? { ...end, kind:'return' as const } : end))
-    return result.map(path => {
+    // An async function sends the builder it returns.
+    const settled = async && walk.builtQueries.length
+      ? result.flatMap(path => path.kind === 'return' || path.kind === 'next'
+        ? sendValue(walk, path).map(sent => sent.kind === 'next' || sent.kind === 'return' ? { ...sent, kind: path.kind } : sent) : [path])
+      : result
+    return settled.map(path => {
       for (const decl of restore) {
         const previous = frame.env.get(decl)
         if (previous) path.env.set(decl, previous)

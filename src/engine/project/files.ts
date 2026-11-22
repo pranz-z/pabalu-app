@@ -3,6 +3,7 @@ import { constants } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import ignore, { type Ignore } from 'ignore'
 import type { Diagnostic } from '../../shared/index.js'
+import { supabaseSql } from '../supabase/files.js'
 
 export const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/i
 const skip = new Set(['.git', 'node_modules', '.next', '.output', '.nuxt', '.turbo', '.vercel', '.pabalu', 'dist', 'build', 'out', 'coverage'])
@@ -65,7 +66,7 @@ export async function discover(root: string, diagnostics: Diagnostic[], fixedRoo
         }
         if (excluded) continue
         if (directory) stack.push({ directory: path, rules: active })
-        else if (entry.isFile() && (sourceExtension.test(path) || path.endsWith('.prisma') || path === 'tsconfig.json' || path === 'jsconfig.json' || path === 'package.json')) {
+        else if (entry.isFile() && (sourceExtension.test(path) || path.endsWith('.prisma') || supabaseSql(path) || /(?:^|\/)supabase\/migrations\/[^/]+\.sql$/i.test(path) || path === 'tsconfig.json' || path === 'jsconfig.json' || path === 'package.json')) {
           const content = await read(path)
           if (content !== undefined) files.set(path, content)
         }

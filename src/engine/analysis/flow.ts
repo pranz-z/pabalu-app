@@ -11,6 +11,7 @@ export class Flow {
   readonly edges: FlowEdge[] = []
   readonly reads = new Set<string>()
   readonly writes = new Map<string, Write>()
+  readonly mayRead = new Set<string>()
   readonly unknowns: Unknown[] = []
   private readonly nodeIds = new Map<Node, Map<string, string>>()
   private readonly unknownSites = new Map<string, string>()
@@ -34,7 +35,7 @@ export class Flow {
     return id
   }
 
-  step(site: Node, kind: FlowNode['kind'], text: string, frame?: Frame, detail?: Partial<Pick<FlowNode, 'model' | 'op' | 'query' | 'relatedTo' | 'call' | 'transactionSize' | 'transactionKey' | 'checkMode' | 'stopValue' | 'stopTarget'>>) {
+  step(site: Node, kind: FlowNode['kind'], text: string, frame?: Frame, detail?: Partial<Pick<FlowNode, 'model' | 'op' | 'attempt' | 'via' | 'query' | 'relatedTo' | 'call' | 'transactionSize' | 'transactionKey' | 'checkMode' | 'stopValue' | 'stopTarget'>>) {
     const context = frame?.stack.map(call => {
       const known = this.contextIds.get(call)
       if (known !== undefined) return known
@@ -92,17 +93,17 @@ export class Flow {
     return id
   }
 
-  read(site: Node, model: string, op: string, frame: Frame, detail?: { query?: QueryDetail; relatedTo?: string }) {
+  read(site: Node, model: string, op: string, frame: Frame, detail?: { query?: QueryDetail; relatedTo?: string; attempt?: boolean }) {
     this.reads.add(model)
     return this.step(site, 'read', model + '.' + op, frame, { model, op, ...detail })
   }
 
-  write(site: Node, model: string, op: string, frame: Frame, query?: QueryDetail) {
-    const key = model + '.' + op
-    this.writes.set(key, { model, op, conditional: true })
+  write(site: Node, model: string, op: string, frame: Frame, query?: QueryDetail, how: Pick<Write, 'attempt' | 'via'> = {}) {
+    const key = model + '.' + op + (how.via ? ':' + how.via : '')
+    this.writes.set(key, { model, op, conditional: true, ...how })
     frame.writes.add(key)
     frame.mayWrites.add(key)
-    return this.step(site, 'write', key, frame, { model, op, query })
+    return this.step(site, 'write', key, frame, { model, op, query, ...how })
   }
 
   finish(paths: Frame[], tails: Frame[]) {
@@ -112,7 +113,7 @@ export class Flow {
     // which excludes guard and catch exits encountered before the last statement.
     const successes = normal.length ? normal : tails
     for (const [key, write] of this.writes) {
-      write.conditional = successes.length === 0 || !successes.every(path => path.writes.has(key))
+      write.conditional = !!write.via || successes.length === 0 || !successes.every(path => path.writes.has(key))
     }
   }
 }

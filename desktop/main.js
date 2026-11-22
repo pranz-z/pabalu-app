@@ -124,7 +124,7 @@ function buildMenu() {
     { label: '&Help', submenu: [
       { label: 'About Pabalu', click: () => void dialog.showMessageBox(window, {
         title: 'About Pabalu', message: 'Pabalu ' + app.getVersion(),
-        detail: 'Kapampangan for "let them know".\n\nKnow what your AI built. Let it know what to change.\n\nReads Next.js App Router projects that use Prisma.\n\nCopyright 2026 Franz Michael Cayanan (pranz-z)\nApache License 2.0',
+        detail: 'Kapampangan for "let them know".\n\nKnow what your AI built. Let it know what to change.\n\nReads Next.js App Router projects that use Prisma or Supabase.\n\nCopyright 2026 Franz Michael Cayanan (pranz-z)\nApache License 2.0',
       }) },
     ] },
   ]))
