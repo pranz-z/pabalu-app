@@ -70,7 +70,7 @@ test('records steps, branches and caught stops, and removes unreachable effects'
 test('entries, triggers, schema locations, pages and hashes', async () => {
   const result = await scanProject(fixture({
     'package.json': '{"prisma":{"schema":"schema folder"}}',
-    'schema folder/post.prisma': '\uFEFF' + schema.replace(/\n/g,'\r\n'),
+    'schema folder/post.prisma': '\uFEFF' + schema.replace('  tags Tag[]', '  tagId String\n  tags Tag @relation(fields: [tagId], references: [id])').replace(/\n/g,'\r\n'),
     'schema folder/more.prisma': 'enum Status {\n OPEN\n}\nview Listing {\n id String @unique\n}\ntype Address {\n street String\n}',
     'db.ts': client,
     'actions.ts': prefix + `const a = () => ${query}; export {a as save}; export default function(){return a()}; export {helper as other} from './helper'; export const wrapped = wrap(a); declare function wrap(x:any):any`,
@@ -85,7 +85,7 @@ test('entries, triggers, schema locations, pages and hashes', async () => {
   expect(result.models.find(model => model.name === 'Post')?.line).toBe(3)
   expect(result.models.find(model => model.name === 'Listing')?.kind).toBe('view')
   expect(result.possibleRelations).toEqual([expect.objectContaining({ from: 'Post', to: 'Author', field: 'authorId' })])
-  expect(result.declaredRelations).toEqual(expect.arrayContaining([expect.objectContaining({ from: 'Post', to: 'Tag' })]))
+  expect(result.declaredRelations).toEqual([expect.objectContaining({ from: 'Post', field: 'tags', to: 'Tag' })])
   expect(result.pages).toEqual([expect.objectContaining({ route: '/[item]/with space' })])
   expect(result.symbolHashes['actions.ts#save']).toMatch(/^[a-f0-9]{64}$/)
   expect(result.symbolHashes['schema folder/post.prisma#Post']).toMatch(/^[a-f0-9]{64}$/)

@@ -1,9 +1,10 @@
 import { virtualRoot } from '../project/compiler.js'
-import { Node, type BindingName } from 'ts-morph'
+import { Node, type BindingName, type BindingElement, type ArrayBindingPattern, type ObjectBindingPattern } from 'ts-morph'
 import { annotatedTransaction, prismaModule } from '../project/prisma.js'
-import { accessedKey, bindingSource, functionNode, importSite, references } from '../project/syntax.js'
+import { accessedKey, bindingSource, functionNode, importSite, references, staticKey, type FunctionNode } from '../project/syntax.js'
 import type { Walker } from './walker.js'
-import { empty, opaque, properties, settle, shape, unknown, type Frame, type Value } from './values.js'
+import { joinValues } from './join.js'
+import { capabilities, clone, empty, properties, settle, shape, unknown, type Frame, type Value } from './values.js'
 
 const builtins = new Set(['Array','ArrayBuffer','BigInt','Boolean','Date','Error','EvalError','Function','Intl','JSON',
   'Map','Math','Number','Object','Promise','RangeError','ReferenceError','Reflect','RegExp','Set','String','Symbol',
@@ -46,9 +47,16 @@ function matchesAlias(node: Node, module: string) {
 
 export function resolveDeclaration(walk: Walker, node: Node, frame: Frame): Frame[] {
   const bound = frame.env.get(node)
-  if (bound) return [settle(frame, bound)]
+  if (bound) return walk.dispatch(node, bound, frame, (value, path) => {
+    if (value.kind !== 'unbound') {
+      path.env.set(node,value)
+      return [settle(path,value)]
+    }
+    path.env.delete(node)
+    return walk.resolve(node,path)
+  })
   const fn = functionNode(node)
-  if (fn) return [settle(frame, { kind: 'fn', node: fn })]
+  if (fn) return [settle(frame, functionValue(fn,frame))]
   if ((Node.isClassDeclaration(node) || Node.isClassExpression(node))) return [settle(frame, { kind: 'class', node })]
   if (Node.isSourceFile(node)) return [settle(frame, { kind: 'namespace', node })]
   if (Node.isExportAssignment(node)) return walk.eval(node.getExpression(), frame)
@@ -90,14 +98,18 @@ export function parameterValue(walk: Walker, node: Node): Value {
 export function bindPattern(walk: Walker, owner: Node, name: BindingName, value: Value, frame: Frame): Frame[] {
   frame.env.set(owner, value)
   if (!Node.isArrayBindingPattern(name) && !Node.isObjectBindingPattern(name)) return [settle(frame, value)]
+  return walk.dispatch(name,value,frame,(item,path) => destructure(walk,name,item,path))
+}
+
+function destructure(walk: Walker, name: ArrayBindingPattern | ObjectBindingPattern, value: Value, frame: Frame) {
   let paths = [frame]
   for (const element of name.getElements()) {
-    if (Node.isBindingElement(element)) paths = paths.flatMap(path => path.kind === 'next' ? bindElement(walk, element, value, path) : [path])
+    if (Node.isBindingElement(element)) paths = walk.merge(element,paths.flatMap(path => path.kind === 'next' ? bindElement(walk, element, value, path) : [path]))
   }
   return paths.map(path => path.kind === 'next' ? settle(path, value) : path)
 }
 
-function bindElement(walk: Walker, node: import('ts-morph').BindingElement, owner: Value, frame: Frame) {
+function bindElement(walk: Walker, node: BindingElement, owner: Value, frame: Frame) {
   const source = bindingSource(node)
   const key = source?.key
   let inputs: Frame[]
@@ -114,13 +126,47 @@ function bindElement(walk: Walker, node: import('ts-morph').BindingElement, owne
   }
   return inputs.flatMap(path => {
     if (path.kind !== 'next') return [path]
-    const initializer = node.getInitializer()
-    const candidates = initializer && path.value.kind === 'primitive' && path.value.value === undefined ? walk.eval(initializer, path) : [path]
-    return candidates.flatMap(candidate => candidate.kind === 'next' ? walk.bind(node, node.getNameNode(), candidate.value, candidate) : [candidate])
+    return walk.dispatch(node,path.value,path,(item, start) => {
+      const initializer = node.getInitializer()
+      const candidates = initializer && item.kind === 'primitive' && item.value === undefined
+        ? walk.eval(initializer,start) : [settle(start,item)]
+      return candidates.flatMap(candidate => candidate.kind === 'next'
+        ? walk.bind(node,node.getNameNode(),candidate.value,candidate) : [candidate])
+    })
   })
 }
 
-export function assign(walk: Walker, target: Node, value: Value, frame: Frame): Frame[] {
+const capturedBindings = new WeakMap<FunctionNode, Set<Node>>()
+const scopedBindings = new WeakMap<FunctionNode, Set<Node>>()
+
+export function functionValue(node: FunctionNode, frame: Frame): Extract<Value,{ kind:'fn' }> {
+  let referencesInBody = capturedBindings.get(node)
+  if (!referencesInBody && frame.env.size) {
+    referencesInBody = new Set()
+    const bindings = referencesInBody
+    node.forEachDescendant(child => {
+      if (Node.isIdentifier(child)) for (const decl of references(child)) bindings.add(decl)
+    })
+    capturedBindings.set(node,referencesInBody)
+  }
+  const closure = new Map([...frame.env].filter(([decl]) => referencesInBody?.has(decl)))
+  return { kind:'fn', node, closure:closure.size ? closure : undefined,
+    receiver:Node.isArrowFunction(node) ? frame.receiver : undefined }
+}
+
+export function functionScope(node: FunctionNode) {
+  let bindings = scopedBindings.get(node)
+  if (bindings) return bindings
+  const scope = new Set<Node>()
+  node.forEachDescendant((child,traversal) => {
+    if (functionNode(child)) { traversal.skip(); return }
+    if (Node.isVariableDeclaration(child) || Node.isBindingElement(child) || Node.isParameterDeclaration(child)) scope.add(child)
+  })
+  scopedBindings.set(node,scope)
+  return scope
+}
+
+export function assign(walk: Walker, target: Node, value: Value, frame: Frame, remove = false): Frame[] {
   if (Node.isIdentifier(target)) {
     const decl = references(target)[0]
     if (decl) frame.env.set(decl, value)
@@ -131,29 +177,63 @@ export function assign(walk: Walker, target: Node, value: Value, frame: Frame): 
     walk.report(target, 'Unresolved assignment target', frame)
     return [settle(frame, value)]
   }
-  return walk.eval(target.getExpression(), frame).flatMap(path => {
+  const keyNode = Node.isElementAccessExpression(target) ? target.getArgumentExpression() : undefined
+  return walk.eval(target.getExpression(),frame).flatMap(path => {
     if (path.kind !== 'next') return [path]
     const receiver = path.value
-    const keyNode = Node.isElementAccessExpression(target) ? target.getArgumentExpression() : undefined
-    const keys = keyNode ? walk.eval(keyNode, path) : [settle(path, empty)]
+    const keys = keyNode ? walk.eval(keyNode,path) : [settle(path,empty)]
     return keys.flatMap(candidate => {
       if (candidate.kind !== 'next') return [candidate]
-      const key = accessedKey(target) ?? (candidate.value.kind === 'primitive' && candidate.value.value != null ? String(candidate.value.value) : undefined)
-      if (receiver.kind === 'object' && key !== undefined) {
-        const setter = receiver.setters?.get(key)
-        if (setter) return walk.invoke(setter, [value], target, candidate, false, receiver).map(result => result.kind === 'next' ? settle(result, value) : result)
-        candidate.objects.set(receiver, new Map(properties(receiver, candidate)).set(key, value))
-      } else if (receiver.kind === 'object') {
-        candidate.objects.set(receiver, new Map([...properties(receiver, candidate)].map(([key]) => [key, unknown])))
-        walk.report(target, 'Dynamic property assignment obscures possible effects', candidate)
-      } else if (receiver.kind === 'builtin' && receiver.name === 'globalThis' && key) {
-        candidate.globals.set(key, value)
-      } else if (!opaque(receiver)) {
-        walk.report(target, 'Unresolved property assignment may reach a client or setter', candidate)
-      } else if (value.kind === 'client' || value.kind === 'delegate' || value.kind === 'operation' || value.kind === 'fn') {
-        walk.report(target, 'Assignment may escape a client or function', candidate)
-      }
-      return [settle(candidate, value)]
+      return walk.dispatch(target,receiver,candidate,(base, start) =>
+        walk.dispatch(target,start.value,start,(computed, keyPath) => {
+          const key = accessedKey(target) ?? (computed.kind === 'primitive' && computed.value != null ? String(computed.value) : undefined)
+          return writeProperty(walk,target,base,key,value,keyPath,remove)
+        }))
     })
   })
+}
+
+function writeProperty(walk: Walker, site: Node, receiver: Value, key: string | undefined, value: Value, frame: Frame, remove: boolean): Frame[] {
+  const setterCall = (setter: Value, path: Frame) => walk.invoke(setter,[value],site,path,false,receiver)
+    .map(result => result.kind === 'next' ? settle(result,value) : result)
+  if (receiver.kind === 'object') {
+    const fields = new Map(properties(receiver,frame))
+    if (key !== undefined) {
+      const setter = receiver.setters?.get(key)
+      if (setter && !remove && frame.objects.get(receiver)?.get(key) !== empty) return setterCall(setter,frame)
+      fields.set(key,value)
+      frame.objects.set(receiver,fields)
+      return [settle(frame,value)]
+    }
+    const setters = remove ? [] : [...(receiver.setters ?? [])]
+      .filter(([name]) => frame.objects.get(receiver)?.get(name) !== empty).flatMap(([, setter]) => setterCall(setter,clone(frame)))
+    for (const [name, previous] of fields) fields.set(name,joinValues([previous,value],() =>
+      walk.report(site,'Dynamic assignment may hide additional values',frame)))
+    frame.objects.set(receiver,fields)
+    if (capabilities(value,frame)) walk.report(site,'Dynamic assignment may store a Prisma client',frame)
+    walk.escapedAssignments.add(site)
+    return [settle(frame,value), ...setters]
+  }
+  if (receiver.kind === 'class' && key !== undefined) {
+    const member = receiver.node.getMembers().find(item =>
+      'isStatic' in item && item.isStatic() && 'getNameNode' in item && staticKey(item.getNameNode()) === key &&
+      (Node.isSetAccessorDeclaration(item) || Node.isPropertyDeclaration(item)))
+    if (member && Node.isSetAccessorDeclaration(member) && !remove) {
+      return setterCall(functionValue(member,frame),frame)
+    }
+    if (member && Node.isPropertyDeclaration(member)) {
+      frame.env.set(member,value)
+      return [settle(frame,value)]
+    }
+  }
+  if (receiver.kind === 'builtin' && receiver.name === 'globalThis' && key !== undefined) {
+    frame.globals.set(key,value)
+    if (!capabilities(value,frame)) walk.escapedAssignments.add(site)
+    return [settle(frame,value)]
+  }
+  if (capabilities(receiver,frame) || capabilities(value,frame)) {
+    walk.report(site,'Unresolved property assignment may reach a Prisma client or setter',frame)
+  }
+  walk.escapedAssignments.add(site)
+  return [settle(frame,value)]
 }

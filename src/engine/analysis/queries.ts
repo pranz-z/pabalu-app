@@ -1,14 +1,14 @@
 import type { Node } from 'ts-morph'
 import type { Model } from '../../shared/index.js'
 import type { Walker } from './walker.js'
-import { clone, empty, external, shape, type Frame, type Value } from './values.js'
+import { alternatives, clone, empty, external, promise, shape, type Frame, type Value } from './values.js'
 
 const reads = new Set(['findUnique', 'findUniqueOrThrow', 'findFirst', 'findFirstOrThrow', 'findMany', 'count', 'aggregate', 'groupBy'])
 const writes = new Set(['create', 'createMany', 'createManyAndReturn', 'update', 'updateMany', 'updateManyAndReturn', 'upsert', 'delete', 'deleteMany'])
 const relations = new Set(['include', 'select', 'where', 'orderBy'])
 const logical = new Set(['AND', 'OR', 'NOT', 'some', 'every', 'none', 'is', 'isNot'])
 
-export function prismaCall(walk: Walker, op: Extract<Value,{ kind:'operation' }>, args: Value[], site: Node, frame: Frame): Frame[] {
+export function prismaCall(walk: Walker, op: Extract<Value,{ kind:'operation' }>, args: Value[], site: Node, frame: Frame, observe: boolean): Frame[] {
   walk.covered.add(site)
   if (op.client) {
     if (op.name === '$extends') {
@@ -19,8 +19,8 @@ export function prismaCall(walk: Walker, op: Extract<Value,{ kind:'operation' }>
     if (op.name === '$transaction') {
       walk.flow.step(site, 'transaction', '$transaction', frame)
       const callback = args[0]
-      if (callback?.kind === 'fn') return walk.invoke(callback, [{kind: 'client'}], site, frame, true)
-      if (callback?.kind === 'array' && !callback.open) return [{ ...frame, value: { kind: 'promise', value: external } }]
+      if (callback && alternatives(callback).every(item => item.kind === 'fn')) return walk.invoke(callback, [{kind: 'client'}], site, frame, observe)
+      if (callback?.kind === 'array' && !callback.open) return [{ ...frame, value: promise(frame,external) }]
       walk.report(site, 'Unresolved Prisma transaction body or batch', frame)
       return [{ ...frame, value: external }]
     }
@@ -35,8 +35,8 @@ export function prismaCall(walk: Walker, op: Extract<Value,{ kind:'operation' }>
   const failure = frame.capture ? clone(frame) : undefined
   if (reads.has(op.name)) walk.flow.read(site, model.name, op.name, frame)
   else walk.flow.write(site, model.name, op.name, frame)
-  if (args[0]) {
-    const options = shape(args[0], frame)
+  for (const argument of args[0] ? alternatives(args[0]) : []) {
+    const options = shape(argument, frame)
     if (!options) walk.report(site, 'Cannot determine Prisma query options', frame)
     else {
       for (const [key,value] of options) {
@@ -47,8 +47,8 @@ export function prismaCall(walk: Walker, op: Extract<Value,{ kind:'operation' }>
       }
     }
   }
-  const result: Frame[] = [{ ...frame, value: { kind: 'promise', value: external } }]
-  if (failure) result.push({ ...failure, from: frame.from, value: { kind: 'promise', value: external, rejected: true } })
+  const result: Frame[] = [{ ...frame, value: promise(frame,external) }]
+  if (failure) result.push({ ...failure, predecessors: frame.predecessors, value: promise(failure,external,true) })
   return result
 }
 
@@ -57,6 +57,10 @@ function isAbsent(value: Value) {
 }
 
 function relationReads(walk: Walker, model: Model, value: Value, mode: string, site: Node, frame: Frame, depth = 0) {
+  if (value.kind === 'alternatives') {
+    for (const item of value.items) relationReads(walk, model, item, mode, site, frame, depth)
+    return
+  }
   if (isAbsent(value) || (value.kind === 'primitive' && value.value === true)) return
   if (depth >= 30) {
     walk.report(site, 'Prisma relation options exceed the analysis limit', frame)
@@ -78,17 +82,24 @@ function relationReads(walk: Walker, model: Model, value: Value, mode: string, s
     }
     const destination = model.fields.find(field => field.name === key)
     const target = destination && walk.models.get(destination.type)
-    if (!target || (isAbsent(child) && !(mode === 'where' && child.kind === 'primitive' && child.value === null))) continue
-    if (child.kind === 'unknown' || child.kind === 'external') {
-      walk.report(site, 'Cannot determine whether relation ' + key + ' is queried', frame)
-      continue
+    if (!target) continue
+    for (const option of alternatives(child)) {
+      if (isAbsent(option) && !(mode === 'where' && option.kind === 'primitive' && option.value === null)) continue
+      if (option.kind === 'unknown' || option.kind === 'external') {
+        walk.report(site,'Cannot determine whether relation ' + key + ' is queried',frame)
+        continue
+      }
+      if (target.kind !== 'type') walk.flow.read(site,target.name,mode,frame)
+      if (mode !== 'orderBy' || option.kind !== 'primitive') relationReads(walk,target,option,mode,site,frame,depth + 1)
     }
-    if (target.kind !== 'type') walk.flow.read(site, target.name, mode, frame)
-    if (mode !== 'orderBy' || child.kind !== 'primitive') relationReads(walk, target, child, mode, site, frame, depth + 1)
   }
 }
 
 function writeData(walk: Walker, model: Model, value: Value, site: Node, frame: Frame) {
+  if (value.kind === 'alternatives') {
+    for (const item of value.items) writeData(walk, model, item, site, frame)
+    return
+  }
   if (value === empty || isAbsent(value)) return
   if (value.kind === 'array' && !value.open) {
     for (const entry of value.entries) writeData(walk, model, entry, site, frame)
@@ -102,6 +113,6 @@ function writeData(walk: Walker, model: Model, value: Value, site: Node, frame: 
   for (const field of model.fields) {
     if (!fields.has(field.name) || !walk.models.has(field.type)) continue
     const data = fields.get(field.name)!
-    if (!isAbsent(data)) walk.report(site, 'Possible nested write through ' + model.name + '.' + field.name, frame)
+    if (alternatives(data).some(item => !isAbsent(item))) walk.report(site, 'Possible nested write through ' + model.name + '.' + field.name, frame)
   }
 }

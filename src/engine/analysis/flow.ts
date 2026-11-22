@@ -10,6 +10,7 @@ export class Flow {
   readonly writes = new Map<string, Write>()
   readonly unknowns: Unknown[] = []
   private readonly nodeIds = new Map<Node, Map<string, string>>()
+  private readonly unknownSites = new Map<string, string>()
   private readonly edgeIds = new Set<string>()
   private readonly contextIds = new Map<Node, number>()
 
@@ -24,20 +25,28 @@ export class Flow {
     const key = context + ':' + kind + ':' + text
     let byKind = this.nodeIds.get(site)
     if (!byKind) this.nodeIds.set(site, byKind = new Map())
-    let id = byKind.get(key)
-    if (!id) {
+    const position = kind === 'unknown' ? site.getSourceFile().getFilePath() + ':' + site.getStart() : undefined
+    let id = position ? this.unknownSites.get(position) : byKind.get(key)
+    if (id === undefined) {
       id = String(this.nodes.length)
       byKind.set(key, id)
       this.nodes.push({ id, kind, text, ...location(site), ...detail })
-      if (kind === 'unknown') this.unknowns.push({ ...location(site), reason: text })
+      if (position) {
+        this.unknownSites.set(position,id)
+        this.unknowns.push({ ...location(site), reason: text })
+      }
     }
     if (frame) {
-      const edge = frame.from + ':' + id + ':' + (frame.edge ?? '')
-      if (frame.from !== id && !this.edgeIds.has(edge)) {
-        this.edgeIds.add(edge)
-        this.edges.push({ from: frame.from, to: id, ...(frame.edge && { label: frame.edge }) })
+      for (const incoming of frame.predecessors.values()) {
+        const { from } = incoming
+        const label = frame.edge ?? incoming.label
+        const edge = from + ':' + id + ':' + (label ?? '')
+        if (from !== id && !this.edgeIds.has(edge)) {
+          this.edgeIds.add(edge)
+          this.edges.push({ from, to: id, ...(label && { label }) })
+        }
       }
-      frame.from = id
+      frame.predecessors = new Map([[id, {from:id}]])
       frame.edge = undefined
     }
     return id
@@ -52,11 +61,15 @@ export class Flow {
     const key = model + '.' + op
     this.writes.set(key, { model, op, conditional: true })
     frame.writes.add(key)
+    frame.mayWrites.add(key)
     this.step(site, 'write', key, frame, { model, op })
   }
 
-  finish(paths: Frame[]) {
-    const successes = paths.filter(path => path.kind === 'return' || path.kind === 'next')
+  finish(paths: Frame[], tails: Frame[]) {
+    const normal = paths.filter(path => path.kind === 'return' || path.kind === 'next')
+    // Redirect-only actions have no ordinary return. Use the explicit terminal fallthrough,
+    // which excludes guard and catch exits encountered before the last statement.
+    const successes = normal.length ? normal : tails
     for (const [key, write] of this.writes) {
       write.conditional = successes.length === 0 || !successes.every(path => path.writes.has(key))
     }

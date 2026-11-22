@@ -1,9 +1,10 @@
 import { Node, type Node as AstNode } from 'ts-morph'
 import { functionNode, references, staticKey } from '../project/syntax.js'
 import type { Walker } from './walker.js'
-import { parameterValue } from './bindings.js'
+import { joinValues } from './join.js'
+import { functionScope, functionValue, parameterValue } from './bindings.js'
 import { prismaCall } from './queries.js'
-import { capabilities, clone, empty, external, opaque, primitive, properties, settle, shape, truth, unknown, type Frame, type Value } from './values.js'
+import { alternatives, capabilities, clone, empty, external, opaque, primitive, promise, properties, settle, shape, truth, unknown, type Frame, type Value } from './values.js'
 
 const terminators = new Set(['redirect','permanentRedirect','notFound','forbidden','unauthorized'])
 const collections = new Set(['map','flatMap','filter','forEach','find','findIndex','some','every','reduce','reduceRight','sort','toSorted'])
@@ -26,12 +27,12 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
   switch (receiver.kind) {
     case 'object': {
       const item = properties(receiver, frame).get(key)
-      if (item?.kind === 'fn') {
-        const bound = { ...item, receiver }
-        if (read && Node.isGetAccessorDeclaration(item.node)) return walk.invoke(bound, [], site, frame, false)
-        return [settle(frame, bound)]
-      }
-      if (item) return [settle(frame, item)]
+      if (item) return walk.dispatch(site,item,frame,(value,path) => {
+        if (value.kind !== 'fn') return [settle(path,value)]
+        const bound = { ...value, receiver }
+        return read && Node.isGetAccessorDeclaration(value.node)
+          ? walk.invoke(bound,[],site,path,false) : [settle(path,bound)]
+      })
       return [settle(frame, receiver.open ? unknown : key === 'toString' ? { kind:'method', receiver, name:key } : empty)]
     }
     case 'array':
@@ -42,8 +43,8 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
       const candidate = receiver.node.getMembers().find(item => 'isStatic' in item && item.isStatic() && 'getNameNode' in item && staticKey(item.getNameNode()) === key)
       if (candidate) {
         const fn = functionNode(candidate)
-        if (fn && Node.isGetAccessorDeclaration(fn)) return walk.invoke({kind:'fn',node:fn,receiver}, [], site, frame, false)
-        if (fn) return [settle(frame,{kind:'fn',node:fn,receiver})]
+        if (fn && Node.isGetAccessorDeclaration(fn)) return walk.invoke({ ...functionValue(fn,frame), receiver }, [], site, frame, false)
+        if (fn) return [settle(frame,{ ...functionValue(fn,frame), receiver })]
         return walk.resolve(candidate, {...frame,receiver}).map(path => ({...path,receiver:frame.receiver}))
       }
       break
@@ -86,8 +87,8 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
 }
 
 export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode, frame: Frame, observe: boolean, receiver?: Value, construct = false): Frame[] {
-  if (target.kind === 'operation' && !['call','bind','apply'].includes(target.name)) return prismaCall(walk, target, args, site, frame)
-  if (target.kind === 'fn') return local(walk, target, args, site, frame, receiver, construct)
+  if (target.kind === 'operation' && !['call','bind','apply'].includes(target.name)) return prismaCall(walk, target, args, site, frame, observe)
+  if (target.kind === 'fn') return local(walk, target, args, site, frame, observe, receiver, construct)
   if (target.kind === 'class' && construct) return instantiate(walk, target, args, site, frame)
   if (target.kind === 'method') {
     const { receiver: base, name } = target
@@ -104,16 +105,20 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
     if (base.kind === 'promise' && ['then','catch','finally'].includes(name)) {
       const callback = args[base.rejected && name === 'then' ? 1 : 0]
       if (callback && (name === 'finally' || ((name === 'catch' && !!base.rejected) || (name === 'then' && (!base.rejected || args[1] !== undefined))))) {
-        return walk.invoke(callback, [base.value], site, frame, true).map(path => {
-          if (path.kind === 'throw') return { ...path, kind:'next', value:{ kind:'promise', value:path.value, rejected:true } }
-          return path.kind === 'next' && path.value.kind !== 'promise' ? settle(path, {kind:'promise',value:path.value}) : path
+        const start = clone(frame,{writes:new Set([...frame.writes,...base.writes])})
+        return walk.invoke(callback,[base.value],site,start,true).map(path => {
+          if (path.kind === 'throw' || path.kind === 'terminate') {
+            return { ...path, kind:'next', label:undefined, value:promise(path,path.value,true,path.label) }
+          }
+          if (path.kind !== 'next') return path
+          return settle(path,name === 'finally' ? promise(path,base.value,base.rejected,base.terminator) : promise(path,path.value))
         })
       }
       return [settle(frame, base)]
     }
   }
   if (target.kind === 'external' && target.module === 'next/navigation' && terminators.has(target.name ?? '')) {
-    return [walk.stop(site, frame, target.name + (site.getText().includes('(') ? site.getText().slice(site.getText().indexOf('(')) : '()'))]
+    return [walk.terminate(site,frame,target.name!)]
   }
   if (target.kind === 'external' && target.module === 'next-auth' && ['default','NextAuth'].includes(target.name ?? '')) {
     return [settle(frame, { kind:'external', module:'next-auth', auth:{ key:'*', config:args[0] ?? unknown } })]
@@ -122,12 +127,12 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
   if (construct && target.kind === 'external' && target.module === '@prisma/client' && target.name === 'PrismaClient') return [settle(frame, { kind:'client' })]
   if (construct && target.kind === 'builtin' && target.name === 'Promise') {
     const executor = args[0]
-    if (executor?.kind !== 'fn') {
+    if (!executor || !alternatives(executor).every(item => item.kind === 'fn')) {
       walk.report(site, 'Unresolved Promise executor', frame)
-      return [settle(frame, { kind:'promise',value:unknown })]
+      return [settle(frame, promise(frame,unknown))]
     }
     return walk.invoke(executor, [external, external], site, frame, false).map(path => ({
-      ...path, kind:'next', value:{kind:'promise',value:external,rejected:path.kind === 'throw'},
+      ...path, kind:'next', label:undefined, value:promise(path,external,path.kind === 'throw' || path.kind === 'terminate',path.label),
     }))
   }
   if (target.kind === 'external' || target.kind === 'builtin' || (target.kind === 'method' && externalReceiver(target.receiver))) {
@@ -153,60 +158,65 @@ function externalReceiver(receiver: Value): boolean {
   }
 }
 
-function local(walk: Walker, target: Extract<Value,{ kind:'fn' }>, args: Value[], site: AstNode, frame: Frame, receiver?: Value, construct = false): Frame[] {
-  walk.covered.add(site)
+function local(walk: Walker, target: Extract<Value,{ kind:'fn' }>, args: Value[], site: AstNode, frame: Frame, observe: boolean, receiver?: Value, construct = false): Frame[] {
   const { node } = target
   const body = node.getBody()
   if (!body || walk.active.has(node) || walk.active.size >= 45) {
     walk.report(site, 'Unavailable or recursive local call may reach additional effects', frame)
     return [settle(frame, unknown)]
   }
+  walk.covered.add(site)
   const instance: Value | undefined = construct ? { kind:'object', props:new Map() } : undefined
   const start = clone(frame, { receiver: instance ?? receiver ?? target.receiver, stack:[...frame.stack,site] })
-  for (const [decl,value] of target.closure ?? []) if (!start.env.has(decl)) start.env.set(decl,value)
-  const scoped = new Set<AstNode>()
-  node.forEachDescendant((child,traversal) => {
-    if (functionNode(child)) { traversal.skip(); return }
-    if (Node.isVariableDeclaration(child) || Node.isBindingElement(child) || Node.isParameterDeclaration(child)) {
-      scoped.add(child)
-      start.env.delete(child)
-    }
-  })
+  const scoped = functionScope(node)
+  const restore = new Set(scoped)
+  for (const [decl,value] of target.closure ?? []) {
+    if (start.env.has(decl)) continue
+    start.env.set(decl,value)
+    restore.add(decl)
+  }
+  for (const decl of scoped) start.env.delete(decl)
   const parameters = [...(target.bound ?? []), ...args]
   walk.active.add(node)
   try {
     let paths = [start]
     for (const [i,parameter] of node.getParameters().entries()) {
       const passed = parameter.isRestParameter() ? {kind:'array' as const, entries:parameters.slice(i)} : parameters[i]
-      paths = paths.flatMap(path => {
+      paths = walk.merge(parameter,paths.flatMap(path => {
         if (path.kind !== 'next') return [path]
-        const defaultValue = parameter.getInitializer()
-        const initial = defaultValue && (!passed || (passed.kind === 'primitive' && passed.value === undefined))
-          ? walk.eval(defaultValue, path) : [settle(path, !passed || passed.kind === 'unknown' ? parameterValue(walk,parameter) : passed)]
-        return initial.flatMap(candidate => {
-          if (candidate.kind !== 'next') return [candidate]
-          const self = candidate.receiver
-          if (Node.isConstructorDeclaration(node) && parameter.isParameterProperty() && self?.kind === 'object') {
-            candidate.objects.set(self, new Map(properties(self,candidate)).set(parameter.getName(),candidate.value))
-          }
-          return walk.bind(parameter, parameter.getNameNode(), candidate.value, candidate)
+        return walk.dispatch(parameter,passed ?? empty,path,(item,start) => {
+          const fallback = parameter.getInitializer()
+          const missing = item.kind === 'primitive' && item.value === undefined
+          const initial = fallback && missing ? walk.eval(fallback,start) :
+            [settle(start, (!passed || item.kind === 'unknown') ? parameterValue(walk,parameter) : item)]
+          return initial.flatMap(candidate => {
+            if (candidate.kind !== 'next') return [candidate]
+            const self = candidate.receiver
+            if (Node.isConstructorDeclaration(node) && parameter.isParameterProperty() && self?.kind === 'object') {
+              candidate.objects.set(self, new Map(properties(self,candidate)).set(parameter.getName(),candidate.value))
+            }
+            return walk.bind(parameter,parameter.getNameNode(),candidate.value,candidate)
+          })
         })
-      })
+      }))
     }
     const async = 'isAsync' in node && node.isAsync()
-    const result = paths.flatMap(path => path.kind !== 'next' ? [path] : Node.isBlock(body) ? walk.exec(body, path) :
+    const result = paths.flatMap(path => path.kind !== 'next' ? [path] : Node.isBlock(body) ? (frame.stack.length === 0 ? walk.sequence(body.getStatements(),[path],true) : walk.exec(body, path)) :
       walk.eval(body, path).map(end => end.kind === 'next' ? { ...end, kind:'return' as const } : end))
     return result.map(path => {
-      for (const decl of scoped) {
+      for (const decl of restore) {
         const previous = frame.env.get(decl)
         if (previous) path.env.set(decl, previous)
         else path.env.delete(decl)
       }
       const out = { ...path, receiver: frame.receiver, stack:frame.stack }
-      if (path.kind === 'throw' && async) return { ...out, kind:'next', value:{kind:'promise',value:path.value,rejected:true} }
+      if ((path.kind === 'throw' || path.kind === 'terminate') && async && !observe) {
+        return { ...out, kind:'next', label:undefined, value:promise(path,path.value,true,path.label) }
+      }
       if (path.kind !== 'return' && path.kind !== 'next') return out
       const value = instance && (path.kind !== 'return' || path.value.kind === 'primitive') ? instance : path.kind === 'return' ? path.value : empty
-      return { ...out, kind:'next', value: async && value.kind !== 'promise' ? {kind:'promise',value} : value }
+      return { ...out, kind:'next', value: async ? joinValues(alternatives(value).map(item => item.kind === 'promise' ? item : promise(path,item)),
+        () => walk.report(site,'Promise alternatives may hide additional effects',path)) : value }
     })
   } finally {
     walk.active.delete(node)
@@ -223,26 +233,26 @@ function instantiate(walk: Walker, target: Extract<Value,{ kind:'class' }>, args
     if (!('getNameNode' in item) || ('isStatic' in item && item.isStatic())) continue
     const name = staticKey(item.getNameNode())
     const fn = functionNode(item)
-    if (name && fn) (Node.isSetAccessorDeclaration(fn) ? setters : props).set(name, {kind:'fn',node:fn,receiver:instance})
+    if (name && fn) (Node.isSetAccessorDeclaration(fn) ? setters : props).set(name, { ...functionValue(fn,frame), receiver:instance })
   }
   let paths = [clone(frame, { receiver: instance })]
   for (const item of node.getProperties().filter(item => !item.isStatic())) {
     const name = staticKey(item.getNameNode()), init = item.getInitializer()
     if (!name) { walk.report(item, 'Dynamic class field may reach a Prisma effect', frame); continue }
-    paths = paths.flatMap(path => {
+    paths = walk.merge(item,paths.flatMap(path => {
       if (path.kind !== 'next') return [path]
       const values = init ? walk.eval(init, path) : [settle(path, empty)]
       return values.map(next => {
         if (next.kind === 'next') next.objects.set(instance, new Map(properties(instance, next)).set(name, next.value))
         return next
       })
-    })
+    }))
   }
   const ctor = node.getConstructors().find(item => !!item.getBody())
   return paths.flatMap(path => {
     if (path.kind !== 'next') return [path]
     if (!ctor) return [settle({ ...path, receiver:frame.receiver }, instance)]
-    return walk.invoke({kind:'fn',node:ctor},args,site,path,false,instance).map(end =>
+    return walk.invoke(functionValue(ctor,frame),args,site,path,false,instance).map(end =>
       end.kind === 'next' ? settle({...end,receiver:frame.receiver}, end.value.kind === 'object' ? end.value : instance) : end)
   })
 }
@@ -256,17 +266,20 @@ function collection(walk: Walker, base: Value, name: string, args: Value[], site
   if (exact && (items.length === 0 || (name.startsWith('reduce') && items.length === 1 && args.length === 1) || (['sort','toSorted'].includes(name) && items.length < 2))) {
     return [settle(frame, external)]
   }
-  const input = name.startsWith('reduce') || ['sort','toSorted'].includes(name) ? [unknown, items[0] ?? unknown] : [items[0] ?? unknown, exact ? primitive(0) : unknown, base]
+  const item = items.length ? joinValues(items,() => walk.report(site,'Collection values may hide additional effects',frame)) : unknown
+  const index = exact && items.length === 1 ? primitive(0) : unknown
+  const input = name.startsWith('reduce') || ['sort','toSorted'].includes(name) ? [unknown,item] : [item,index,base]
   const results = walk.invoke(callback, input, site, clone(frame, { edge:'item' }), false)
   const runnable = results.map(path => path.kind !== 'next' ? path : settle(path, name === 'map' ? {kind:'array',entries:[path.value],open:true} : external))
   return [...(exact && !['sort','toSorted'].includes(name) ? [] : [settle(clone(frame, {edge:'empty'}),external)]), ...runnable]
 }
 
 function externalCall(walk: Walker, target: Value, args: Value[], site: AstNode, frame: Frame): Frame[] {
+  walk.externalCalls.add(site)
   // A package participates in app database effects only through capabilities the app hands it.
   // The independent reference sweep checks callback bodies originating in those arguments.
   const risk = args.some(arg => capabilities(arg, frame)) || capabilities(target, frame)
-  if (risk) walk.report(site, 'External call may receive or retain a Prisma client', frame)
+  if (risk) walk.report(site, 'External call may reach Prisma effects through a passed or retained client', frame)
   walk.flow.step(site, 'external', site.getText().slice(0,180), frame)
   const value: Value = { kind:'external', ...(risk && {risk:true}) }
   return [
@@ -290,7 +303,7 @@ function auth(walk: Walker, boundary: NonNullable<Extract<Value,{kind:'external'
     const fields = shape(section,frame)
     if (!fields) { walk.report(site,'Unresolved NextAuth ' + key,frame); continue }
     for (const fn of fields.values()) {
-      paths = walk.limit(site, paths.flatMap(path => path.kind !== 'next' ? [path] : [path, ...walk.invoke(fn, [],site,clone(path),true).map(end => walk.observe(end))]))
+      paths = walk.merge(site, paths.flatMap(path => path.kind !== 'next' ? [path] : [path, ...walk.invoke(fn, [],site,clone(path),true)]))
     }
   }
   return paths.map(path => path.kind === 'next' ? settle(path,external) : path)

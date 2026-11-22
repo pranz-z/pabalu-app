@@ -2,12 +2,13 @@ import { Node, SyntaxKind, type Project } from 'ts-morph'
 import type { Model } from '../../shared/index.js'
 import type { Entry } from '../entries/index.js'
 import { functionNode, accessedKey, isWriteOperator, references, unwrap } from '../project/syntax.js'
+import { joinValues, mergeFrames } from './join.js'
 import { Flow } from './flow.js'
 import { evaluate } from './expressions.js'
 import { execute, sequence } from './statements.js'
 import { invoke, member } from './invocations.js'
 import { bindPattern, resolveDeclaration } from './bindings.js'
-import { capabilities, clone, empty, unknown, type Frame, type Value } from './values.js'
+import { alternatives, capabilities, clone, empty, hasPendingEdge, settle, unknown, type Frame, type Value } from './values.js'
 
 export interface Context {
   models: Map<string, Model>
@@ -40,7 +41,10 @@ export function context(project: Project, models: Model[], generated: Set<string
 
 export class Walker {
   readonly flow = new Flow()
+  readonly escapedAssignments = new Set<Node>()
+  readonly externalCalls = new Set<Node>()
   readonly covered = new Set<Node>()
+  private readonly tails: Frame[] = []
   private readonly dead = new Set<Node>()
   private readonly reached = new Set<Node>()
   readonly active = new Set<Node>()
@@ -49,8 +53,21 @@ export class Walker {
   readonly eval = evaluate.bind(null, this)
   readonly exec = execute.bind(null, this)
   readonly sequence = sequence.bind(null, this)
-  readonly invoke = invoke.bind(null, this)
-  readonly member = member.bind(null, this)
+  invoke(target: Value, args: Value[], site: Node, frame: Frame, observe: boolean, receiver?: Value, construct = false) {
+    return this.dispatch(site, target, frame, (item, path) => {
+      const outcomes = invoke(this, item, args, site, path, observe, receiver, construct)
+      return observe ? outcomes.flatMap(outcome => this.observe(outcome)) : outcomes
+    })
+  }
+
+  member(receiver: Value, key: string | undefined, site: Node, frame: Frame) {
+    return this.dispatch(site, receiver, frame, (item, path) => member(this, item, key, site, path))
+  }
+
+  dispatch(site: Node, value: Value, frame: Frame, run: (item: Value, path: Frame) => Frame[]): Frame[] {
+    const items = alternatives(value)
+    return this.merge(site, items.flatMap(item => run(item, items.length === 1 ? frame : clone(frame))))
+  }
   readonly resolve = resolveDeclaration.bind(null, this)
   readonly bind = bindPattern.bind(null, this)
   private budget = 30_000
@@ -64,38 +81,45 @@ export class Walker {
   }
 
   walk(entry: Entry) {
-    const id = this.flow.step(entry.site, 'entry', entry.name)
-    const frame: Frame = { kind: 'next', value: empty, env: new Map(), globals: new Map(), objects: new Map(), writes: new Set(), from: id, capture: false, stack: [] }
+    const id = this.flow.step(entry.site, 'entry', entry.name)!
+    const frame: Frame = { kind: 'next', value: empty, env: new Map(), globals: new Map(), objects: new Map(), writes: new Set(), mayWrites: new Set(), predecessors: new Map([[id, {from:id}]]), capture: false, stack: [] }
     const roots = entry.roots.filter(root => !functionNode(root) || !!functionNode(root)?.getBody())
     if (!roots.length) {
       this.report(entry.site, 'Unresolved entry ' + entry.name, frame)
       return
     }
-    const paths = this.limit(entry.site, roots.flatMap(root => {
+    const paths = this.merge(entry.site, roots.flatMap(root => {
       const start = clone(frame)
       const targets = Node.isExportAssignment(root) ? this.eval(root.getExpression(), start) : this.resolve(root, start)
       return targets.flatMap(path => {
         if (path.kind !== 'next') return [path]
-        if (path.value.kind !== 'fn' && !(path.value.kind === 'external' && path.value.auth?.key === 'handlers')) {
-          this.report(entry.site, 'Unresolved entry callable ' + entry.name, path)
-          return [path]
-        }
-        return this.invoke(path.value, [], entry.site, path, true).map(result => {
-          const end = this.observe(result)
-          if (end.kind === 'next' && end.edge) this.flow.step(root.getLastToken() ?? root,'stop','complete',end)
-          return end
+        return this.dispatch(entry.site,path.value,path,(target,start) => {
+          if (target.kind !== 'fn' && !(target.kind === 'external' && target.auth?.key === 'handlers')) {
+            this.report(entry.site,'Unresolved entry callable ' + entry.name,start)
+            return [start]
+          }
+          return this.invoke(target,[],entry.site,start,true).map(result => {
+            if (result.kind === 'next' && hasPendingEdge(result)) this.flow.step(root.getLastToken() ?? root,'stop','complete',result)
+            return result
+          })
         })
       })
     }))
     for (const path of paths) {
       if (path.kind === 'next' && capabilities(path.value,path)) this.report(entry.site,'Entry result may expose a Prisma client or capability',path)
     }
-    this.flow.finish(paths)
+    this.flow.finish(paths,this.tails)
   }
 
-  observe(frame: Frame): Frame {
-    if (frame.kind !== 'next' || frame.value.kind !== 'promise') return frame
-    return { ...frame, kind: frame.value.rejected ? 'throw' : 'next', value: frame.value.value }
+  observe(frame: Frame): Frame[] {
+    if (frame.kind !== 'next') return [frame]
+    const items = alternatives(frame.value)
+    return items.map(value => {
+      const path = items.length === 1 ? frame : clone(frame)
+      if (value.kind !== 'promise') return settle(path,value)
+      return { ...path, kind:value.terminator ? 'terminate' : value.rejected ? 'throw' : 'next',
+        label:value.terminator, value:value.value, writes:new Set([...frame.writes,...value.writes]) }
+    })
   }
 
   visit(site: Node, frame: Frame, run: () => Frame[]): Frame[] {
@@ -106,18 +130,14 @@ export class Walker {
     }
     this.depth++
     try {
-      return this.limit(site, run())
+      return this.merge(site, run())
     } finally {
       this.depth--
     }
   }
 
-  limit(site: Node, paths: Frame[]): Frame[] {
-    if (paths.length <= 96) return paths
-    this.report(site, 'Path limit may reach additional effects', paths[0])
-    const merged = clone(paths[0], { value: unknown })
-    this.flow.writes.forEach(write => merged.writes.delete(write.model + '.' + write.op))
-    return [merged, ...paths.slice(1, 95)]
+  merge(site: Node, paths: Frame[]): Frame[] {
+    return mergeFrames(paths, path => this.report(site, 'Value alternatives may hide additional effects', path))
   }
 
   markDead(node: Node) {
@@ -138,8 +158,18 @@ export class Walker {
   }
 
   report(node: Node, reason: string, frame?: Frame) {
-    this.covered.add(node)
     this.flow.step(node, 'unknown', reason, frame)
+  }
+
+  recordTail(paths: Frame[]) {
+    const outcomes = paths.flatMap(path => path.kind === 'return' ? this.observe({...path,kind:'next'}) : [path])
+    if (outcomes.length && outcomes.every(path => path.kind === 'terminate' && path.label === 'redirect')) this.tails.push(...outcomes)
+  }
+
+  terminate(node: Node, frame: Frame, name: string) {
+    const text = node.getText()
+    this.flow.step(node, 'stop', name + (text.includes('(') ? text.slice(text.indexOf('(')) : '()'), frame)
+    return { ...frame, kind:'terminate' as const, label:name === 'permanentRedirect' ? 'redirect' : name }
   }
 
   stop(node: Node, frame: Frame, text = node.getText()) {
@@ -149,7 +179,7 @@ export class Walker {
 
   branch(node: Node, frame: Frame, yes: boolean | undefined, truthy: (path: Frame) => Frame[], falsy: (path: Frame) => Frame[]) {
     this.flow.step(node, 'check', node.getText(), frame)
-    return this.limit(node, [
+    return this.merge(node, [
       ...(yes !== false ? truthy(clone(frame, { edge: 'true' })) : []),
       ...(yes !== true ? falsy(clone(frame, { edge: 'false' })) : []),
     ])
@@ -160,14 +190,21 @@ export class Walker {
     for (const node of nodes) {
       const spread = Node.isSpreadElement(node)
       const next = active.flatMap(item => item.frame.kind !== 'next' ? [item] : this.eval(spread ? node.getExpression() : node, item.frame).map(path => {
-        const value = path.value
-        return { frame: path, values: [...item.values, ...(spread && value.kind === 'array' ? value.entries : [value])], open: item.open || (spread && (value.kind !== 'array' || !!value.open)) }
+        if (!spread) return { ...item, frame:path, values:[...item.values,path.value] }
+        const variants = alternatives(path.value)
+        const first = variants[0]
+        if (first.kind === 'array' && variants.every((value): value is Extract<Value,{kind:'array'}> =>
+          value.kind === 'array' && !value.open && value.entries.length === first.entries.length)) {
+          const entries = first.entries.map((_,index) => joinValues(variants.map(value => value.entries[index]),
+            () => this.report(node,'Spread arguments may hide additional values',path)))
+          return { ...item, frame:path, values:[...item.values,...entries] }
+        }
+        const known = first.kind === 'array' && variants.length === 1 ? first.entries : [path.value]
+        return { frame:path, values:[...item.values,...known], open:true }
       }))
-      if (next.length > 96) {
-        this.report(node, 'Argument path limit may reach additional effects', next[0].frame)
-        return next.slice(0, 96).map(item => ({ ...item, open: true }))
-      }
-      active = next
+      const continuing = next.find(item => item.frame.kind === 'next')
+      const stopped = this.merge(node, next.filter(item => item.frame.kind !== 'next').map(item => item.frame))
+      active = [...(continuing ? [continuing] : []), ...stopped.map(frame => ({frame, values:[], open:false}))]
     }
     return active
   }

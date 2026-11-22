@@ -55,6 +55,8 @@ function schemaPaths(files: Map<string, string>, diagnostics: Diagnostic[]) {
 export function readSchema(files: Map<string, string>, diagnostics: Diagnostic[]) {
   const models: Model[] = []
   const generated = new Set<string>()
+  const owningFields = new Map<Model, Set<string>>()
+  let userModels = 0
   const foreignKeys = new Map<Model, Set<string>>()
   const symbolHashes: Record<string, string> = Object.create(null)
   for (const file of schemaPaths(files, diagnostics)) {
@@ -80,6 +82,9 @@ export function readSchema(files: Map<string, string>, diagnostics: Diagnostic[]
         const model: Model = { file, line: block.location?.startLine ?? 1, name: block.name, kind: block.type, fields: [] }
         const usedScalars = new Set<string>()
         foreignKeys.set(model, usedScalars)
+        const owners = new Set<string>()
+        owningFields.set(model, owners)
+        if (model.kind === 'model' && model.name === 'User') userModels++
         const mapping = block.properties.find(item => item.type === 'attribute' && item.name === 'map')
         if (mapping?.type === 'attribute' && mapping.args[0]) model.mappedName = unquote(format(mapping.args[0].value))
         for (const property of block.properties) {
@@ -87,6 +92,7 @@ export function readSchema(files: Map<string, string>, diagnostics: Diagnostic[]
           for (const argument of property.attributes?.find(attr => attr.name === 'relation')?.args ?? []) {
             const item = argument.value
             if (!item || typeof item !== 'object' || Array.isArray(item) || item.type !== 'keyValue' || item.key !== 'fields') continue
+            owners.add(property.name)
             const value = item.value
             const names = Array.isArray(value) ? value : value && typeof value === 'object' && value.type === 'array' ? value.args : []
             for (const name of names) if (typeof name === 'string') usedScalars.add(name)
@@ -115,16 +121,19 @@ export function readSchema(files: Map<string, string>, diagnostics: Diagnostic[]
   }
 
   const tables = new Map(models.filter(model => model.kind !== 'type').map(model => [model.name.toLowerCase(), model]))
+  const user = userModels === 1 ? models.find(model => model.kind === 'model' && model.name === 'User') : undefined
+  const actorColumns = /^(?:author|owner|creator|reporter|assignee|created_?by|updated_?by)$/i
   const declaredRelations: Relation[] = []
   const possibleRelations: Relation[] = []
   for (const model of tables.values()) {
     for (const field of model.fields) {
       const target = tables.get(field.type.toLowerCase())
       if (target) {
+        if (!owningFields.get(model)?.has(field.name)) continue
         declaredRelations.push({ file: field.file, line: field.line, from: model.name, field: field.name, to: target.name })
-      } else if (field.name !== 'id' && /(?:Id|_id)$/.test(field.name)) {
+      } else if (!field.list && field.name !== 'id') {
         const name = field.name.replace(/(?:Id|_id)$/, '').toLowerCase()
-        const possible = tables.get(name)
+        const possible = (name !== field.name.toLowerCase() ? tables.get(name) : undefined) ?? (actorColumns.test(name) ? user : undefined)
         if (possible && !foreignKeys.get(model)?.has(field.name)) {
           possibleRelations.push({ file: field.file, line: field.line, from: model.name, field: field.name, to: possible.name })
         }

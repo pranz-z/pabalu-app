@@ -1,17 +1,22 @@
 import { Node, SyntaxKind, type Project } from 'ts-morph'
 import type { Entry } from '../entries/index.js'
 import { modulePaths, virtualRoot } from '../project/compiler.js'
-import { accessedKey, bindingSource, functionNode, importSite, references } from '../project/syntax.js'
+import { accessedKey, bindingSource, functionNode, importSite, isWriteOperator, references } from '../project/syntax.js'
 import { authReference, authSections, buildOrigins, isAuthFactory } from './origins.js'
 
 export interface Coverage {
   covered: ReadonlySet<Node>
   unreachable: ReadonlySet<Node>
+  externalCalls: ReadonlySet<Node>
+  escapedAssignments: ReadonlySet<Node>
 }
 
 export function createSweep(project: Project, generated: ReadonlySet<string>) {
   const origins = buildOrigins(project, generated)
   function scan(entry: Entry, coverage: Coverage, report: (node: Node, reason: string) => void) {
+    const calls: { node:Node; target:Node; args:Node[]; eager:boolean }[] = []
+    const inspected: Node[] = []
+    const providers: { node:Node; key:string; sections:Node[] }[] = []
     const visited = new Set<Node>()
     const eagerVisited = new Set<Node>()
     const pending: { node: Node; eager: boolean }[] = entry.roots.map(node => ({node,eager:false}))
@@ -33,11 +38,9 @@ export function createSweep(project: Project, generated: ReadonlySet<string>) {
       if (scope?.config) {
         for (const section of authSections(scope.config, new Set(['callbacks','events']))) push(section)
         if (scope.key === 'signIn' || scope.key === 'handlers') {
-          const providers = authSections(scope.config, new Set(['providers']))
-          if (providers.some(provider => origins.reachesThroughCallback(provider, coverage.unreachable))) {
-            report(node, 'NextAuth ' + scope.key + ' may reach an effect in authorize')
-          }
-          for (const provider of providers) push(provider)
+          const sections = authSections(scope.config,new Set(['providers']))
+          providers.push({node,key:scope.key,sections})
+          for (const provider of sections) push(provider)
         }
       } else if (reference) {
         for (const decl of references(node)) {
@@ -69,22 +72,9 @@ export function createSweep(project: Project, generated: ReadonlySet<string>) {
           for (const arg of args) push(arg, true)
           continue
         }
-        if (!coverage.covered.has(node)) {
-          if (origins.capability(target) || args.some(arg => origins.capability(arg, true))) {
-            report(node, 'Reference sweep may reach a Prisma effect or pass a Prisma client')
-          } else if (!eager && args.some(arg => origins.reachesThroughCallback(arg, coverage.unreachable))) {
-            report(node, 'Escaped callback may reach a Prisma effect')
-          }
-        }
+        calls.push({node,target,args,eager})
       }
-
-      if (property && !coverage.covered.has(node) && origins.capability(node.getExpression())) {
-        const parent = node.getParent()
-        const partOfCall = (Node.isCallExpression(parent) && parent.getExpression() === node) ||
-          (Node.isTaggedTemplateExpression(parent) && parent.getTag() === node)
-        const partOfAccess = (Node.isPropertyAccessExpression(parent) || Node.isElementAccessExpression(parent)) && parent.getExpression() === node
-        if (!partOfCall && !partOfAccess) report(node, 'Reference sweep may reach an untracked Prisma client access')
-      }
+      if (property || (Node.isBinaryExpression(node) && coverage.escapedAssignments.has(node.getLeft()))) inspected.push(node)
       const receiver = property ? node.getExpression() : undefined
       const namespace = receiver && importSite(receiver)
       const literalNamespaceMember = namespace?.name === '*' && namespace.source && accessedKey(node) !== undefined
@@ -93,6 +83,52 @@ export function createSweep(project: Project, generated: ReadonlySet<string>) {
         if ((scope || literalNamespaceMember) && child === receiver) return
         push(child)
       })
+    }
+
+    // Parameter origins are tied to call sites from this feature. An independently
+    // reachable callback can also run a branch the precise walk skipped locally.
+    const scopedCalls = new Map<Node, boolean>()
+    const { capability, reachesThroughCallback } = origins.forEntry(call => {
+      const known = scopedCalls.get(call)
+      if (known !== undefined) return known
+      const inScope = visited.has(call) || eagerVisited.has(call) ||
+        !!call.getFirstAncestor(ancestor => !!functionNode(ancestor) && visited.has(ancestor))
+      scopedCalls.set(call,inScope)
+      return inScope
+    })
+    const escaped = new Map<Node, boolean>()
+    const reachesCallback = (node: Node) => {
+      const previous = escaped.get(node)
+      if (previous !== undefined) return previous
+      const result = reachesThroughCallback(node,coverage.unreachable)
+      escaped.set(node,result)
+      return result
+    }
+
+    for (const {node, key, sections} of providers) {
+      if (sections.some(reachesCallback)) report(node,'NextAuth ' + key + ' may reach an effect in authorize')
+    }
+    for (const {node, target, args, eager} of calls) {
+      if (!coverage.covered.has(node) || coverage.externalCalls.has(node)) {
+        if (capability(target) || args.some(arg => capability(arg, true))) {
+          report(node, 'Reference sweep may reach a Prisma effect or pass a Prisma client')
+        } else if (!eager && args.some(reachesCallback)) {
+          report(node, 'Escaped callback may reach a Prisma effect')
+        }
+      }
+    }
+    for (const node of inspected) {
+      if (Node.isBinaryExpression(node) && isWriteOperator(node.getOperatorToken().getKind()) &&
+          coverage.escapedAssignments.has(node.getLeft()) && reachesCallback(node.getRight())) {
+        report(node.getLeft(),'Assigned callback may reach a Prisma effect')
+      }
+      if ((Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node)) && !coverage.covered.has(node) && capability(node.getExpression())) {
+        const parent = node.getParent()
+        const partOfCall = (Node.isCallExpression(parent) && parent.getExpression() === node) ||
+          (Node.isTaggedTemplateExpression(parent) && parent.getTag() === node)
+        const partOfAccess = (Node.isPropertyAccessExpression(parent) || Node.isElementAccessExpression(parent)) && parent.getExpression() === node
+        if (!partOfCall && !partOfAccess) report(node, 'Reference sweep may reach an untracked Prisma client access')
+      }
     }
   }
   return { scan }

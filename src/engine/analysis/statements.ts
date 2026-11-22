@@ -1,16 +1,22 @@
-import { Node, type Node as AstNode } from 'ts-morph'
-import { functionNode } from '../project/syntax.js'
+import { Node, SyntaxKind, VariableDeclarationKind, type Block, type Node as AstNode } from 'ts-morph'
+import { functionNode, references, unwrap } from '../project/syntax.js'
+import { joinValues, sameValue } from './join.js'
 import { assign, parameterValue } from './bindings.js'
 import type { Walker } from './walker.js'
-import { capabilities, clone, empty, primitive, settle, truth, unknown, type Frame, type Value } from './values.js'
+import { alternatives, clone, empty, hasPendingEdge, primitive, properties, settle, truth, unknown, type Frame, type Value } from './values.js'
 
-export function sequence(walk: Walker, statements: AstNode[], paths: Frame[]) {
+export function sequence(walk: Walker, statements: AstNode[], paths: Frame[], entryBody = false) {
   for (const node of statements) {
     if (!paths.some(path => path.kind === 'next')) {
       walk.markDead(node)
       continue
     }
-    paths = walk.limit(node,paths.flatMap(frame => frame.kind === 'next' ? walk.exec(node,frame) : [frame]))
+    const advancing = paths.filter(path => path.kind === 'next').flatMap(path => walk.exec(node,path))
+    if (entryBody && node === statements.at(-1) && (Node.isExpressionStatement(node) || Node.isReturnStatement(node))) {
+      walk.recordTail(advancing)
+    }
+    const completions = advancing.map(path => path.kind === 'next' ? settle(path,empty) : path)
+    paths = walk.merge(node,[...paths.filter(path => path.kind !== 'next'),...completions])
   }
   return paths
 }
@@ -21,7 +27,12 @@ export function execute(walk: Walker, node: AstNode, frame: Frame): Frame[] {
 }
 
 function statement(walk: Walker, node: AstNode, frame: Frame): Frame[] {
-  if (Node.isBlock(node)) return walk.sequence(node.getStatements(),[frame])
+  if (Node.isBlock(node)) {
+    const paths = walk.sequence(node.getStatements(),[frame])
+    const locals = blockScope(node)
+    for (const path of paths) for (const local of locals) path.env.delete(local)
+    return paths
+  }
   if (Node.isExpressionStatement(node)) return walk.eval(node.getExpression(),frame)
   if (Node.isVariableStatement(node)) return walk.sequence(node.getDeclarations(),[frame])
   if (Node.isVariableDeclaration(node)) {
@@ -31,7 +42,7 @@ function statement(walk: Walker, node: AstNode, frame: Frame): Frame[] {
   }
   if (Node.isReturnStatement(node)) {
     const expression = node.getExpression()
-    return (expression ? walk.eval(expression,frame,true) : [settle(frame,empty)]).map(path =>
+    return (expression ? walk.eval(expression,frame) : [settle(frame,empty)]).map(path =>
       path.kind === 'next' ? completeReturn(walk, node, path) : path)
   }
   if (Node.isThrowStatement(node)) {
@@ -44,9 +55,10 @@ function statement(walk: Walker, node: AstNode, frame: Frame): Frame[] {
     return walk.eval(cond,frame).flatMap(path => path.kind !== 'next' ? [path] :
       walk.branch(cond,path,truth(path.value), yes => {
         if (otherwise) walk.markDead(otherwise)
-        return walk.exec(then,yes)
+        return walk.exec(then,narrow(cond,yes,true))
       }, no => {
         walk.markDead(then)
+        narrow(cond,no,false)
         return otherwise ? walk.exec(otherwise,no) : [no]
       }))
   }
@@ -73,8 +85,39 @@ function statement(walk: Walker, node: AstNode, frame: Frame): Frame[] {
   return [frame]
 }
 
+const blockScopes = new WeakMap<Block, AstNode[]>()
+
+function blockScope(block: Block) {
+  let declarations = blockScopes.get(block)
+  if (declarations) return declarations
+  declarations = block.getStatements().flatMap(node =>
+    Node.isVariableStatement(node) && node.getDeclarationKind() !== VariableDeclarationKind.Var
+      ? node.getDeclarations().flatMap(declaration => bindings(declaration)) : [])
+  blockScopes.set(block,declarations)
+  return declarations
+}
+
+function bindings(node: import('ts-morph').VariableDeclaration | import('ts-morph').ParameterDeclaration) {
+  return [node, ...node.getNameNode().getDescendants().filter(Node.isBindingElement)]
+}
+
+function narrow(input: AstNode, frame: Frame, expected: boolean): Frame {
+  const node = unwrap(input)
+  if (Node.isPrefixUnaryExpression(node) && node.getOperatorToken() === SyntaxKind.ExclamationToken) {
+    return narrow(node.getOperand(),frame,!expected)
+  }
+  if (!Node.isIdentifier(node)) return frame
+  const decl = references(node).find(item => frame.env.has(item))
+  const previous = decl && frame.env.get(decl)
+  if (decl && previous?.kind === 'alternatives') {
+    const items = alternatives(previous).filter(item => truth(item) !== !expected)
+    if (items.length) frame.env.set(decl,joinValues(items))
+  }
+  return frame
+}
+
 function completeReturn(walk: Walker, site: AstNode, path: Frame): Frame {
-  if (path.edge) walk.flow.step(site, 'stop', 'return', path)
+  if (hasPendingEdge(path)) walk.flow.step(site, 'stop', 'return', path)
   return { ...path, kind:'return' }
 }
 
@@ -82,17 +125,22 @@ function attempt(walk: Walker, node: import('ts-morph').TryStatement, frame: Fra
   const catcher = node.getCatchClause(), finalizer = node.getFinallyBlock()
   let paths = walk.exec(node.getTryBlock(),clone(frame,{capture:!!catcher || frame.capture}))
   if (catcher) {
-    if (!paths.some(path => path.kind === 'throw')) walk.markDead(catcher)
-    paths = paths.flatMap(path => {
-      if (path.kind !== 'throw') return [{...path,capture:frame.capture}]
-      const open = {...resume(path),edge:'catch',capture:frame.capture}
-      const variable = catcher.getVariableDeclaration()
-      const starts = variable ? walk.bind(variable,variable.getNameNode(),path.value,open) : [open]
-      return starts.flatMap(start => walk.exec(catcher.getBlock(),start))
-    })
+    if (!paths.some(path => path.kind === 'throw' || path.kind === 'terminate')) walk.markDead(catcher)
+    const failures = paths.filter(path => path.kind === 'throw' || path.kind === 'terminate')
+    const catches = walk.merge(catcher,failures.map(path => ({...resume(path),edge:'catch',capture:frame.capture})))
+    paths = [
+      ...paths.filter(path => path.kind !== 'throw' && path.kind !== 'terminate').map(path => ({...path,capture:frame.capture})),
+      ...catches.flatMap(path => {
+        const variable = catcher.getVariableDeclaration()
+        const starts = variable ? walk.bind(variable,variable.getNameNode(),path.value,path) : [path]
+        const results = starts.flatMap(start => walk.exec(catcher.getBlock(),start))
+        if (variable) for (const result of results) for (const binding of bindings(variable)) result.env.delete(binding)
+        return results
+      }),
+    ]
   }
   if (finalizer) {
-    paths = paths.flatMap(path => {
+    paths = walk.merge(finalizer,paths).flatMap(path => {
       if (path.kind === 'diverge') return [path]
       return walk.exec(finalizer,{...resume(path),edge:'finally'}).map(end =>
         end.kind !== 'next' ? end : {...end,kind:path.kind,label:path.label,value:path.value})
@@ -103,32 +151,38 @@ function attempt(walk: Walker, node: import('ts-morph').TryStatement, frame: Fra
 
 function switchPaths(walk: Walker, node: import('ts-morph').SwitchStatement, frame: Frame) {
   const clauses = node.getClauses()
-  function body(index: number,path: Frame) {
-    return walk.sequence(clauses.slice(index).flatMap(clause => clause.getStatements()),[path])
-      .map(end => end.kind === 'break' && !end.label ? resume(end) : end)
-  }
   return walk.eval(node.getExpression(),frame).flatMap(start => {
     if (start.kind !== 'next') return [start]
     const selected = start.value
-    let pending = [start]
-    const paths: Frame[] = []
+    let pending: Frame[] = [start]
+    let stopped: Frame[] = []
+    const entries = new Map<number, Frame[]>()
     const fallback = clauses.findIndex(Node.isDefaultClause)
     for (const [index,clause] of clauses.entries()) {
       if (!Node.isCaseClause(clause)) continue
-      pending = pending.flatMap(path => {
-        if (path.kind !== 'next') { paths.push(path); return [] }
-        return walk.eval(clause.getExpression(),path).flatMap(candidate => {
-          if (candidate.kind !== 'next') { paths.push(candidate); return [] }
+      pending = walk.merge(clause, pending.flatMap(path =>
+        walk.eval(clause.getExpression(),path).flatMap(candidate => {
+          if (candidate.kind !== 'next') { stopped.push(candidate); return [] }
           const value = candidate.value
           const match = selected.kind === 'primitive' && value.kind === 'primitive' ? selected.value === value.value : undefined
           walk.flow.step(clause.getExpression(),'check',clause.getExpression().getText(),candidate)
-          if (match !== false) paths.push(...body(index,clone(candidate,{edge:'case ' + clause.getExpression().getText()})))
+          if (match !== false) entries.set(index, [clone(candidate,{edge:'case ' + clause.getExpression().getText()})])
           return match === true ? [] : [clone(candidate,{edge:'no match'})]
-        })
-      })
+        })))
     }
-    const results = paths.concat(pending.flatMap(path => fallback < 0 ? [path] : body(fallback,{...path,edge:'default'})))
-    return results
+    if (fallback >= 0) entries.set(fallback, pending.map(path => ({...path, edge:'default'})))
+    else stopped.push(...pending)
+    let fallthrough: Frame[] = []
+    for (const [index,clause] of clauses.entries()) {
+      const incoming = walk.merge(clause, [...fallthrough, ...(entries.get(index) ?? [])])
+      fallthrough = []
+      for (const end of walk.sequence(clause.getStatements(),incoming)) {
+        if (end.kind === 'next') fallthrough.push(end)
+        else stopped.push(end.kind === 'break' && !end.label ? resume(end) : end)
+      }
+      stopped = walk.merge(clause, stopped)
+    }
+    return [...stopped,...fallthrough]
   })
 }
 
@@ -142,72 +196,140 @@ function loop(walk: Walker, node: Loop, frame: Frame): Frame[] {
   const increment = Node.isForStatement(node) ? node.getIncrementor() : undefined
   const cond = Node.isForStatement(node) ? node.getCondition() : node.getExpression()
   const body = node.getStatement()
-  const literalForever = !cond || Node.isTrueLiteral(cond)
   const labelOwner = node.getParent()
   const label = Node.isLabeledStatement(labelOwner) ? labelOwner.getLabel().getText() : undefined
   const initial = init && Node.isVariableDeclarationList(init) ? walk.sequence(init.getDeclarations(),[frame]) : init ? walk.eval(init,frame) : [frame]
-  function iteration(path: Frame, round: number, firstDo = false, previous?: Frame): Frame[] {
-    if (path.kind !== 'next') return [path]
-    const enter = (open: Frame): Frame[] => {
-      if (round >= 3) {
-        if (previous && sameState(open,previous)) return [{...open,kind:'diverge'}]
-        // Values can change between iterations. Preserve the possibility of a later exit.
-        walk.report(node,'Loop analysis limit may reach additional effects',open)
-        if (literalForever) return [{...open,kind:'diverge'}, clone(open)]
-        return [open]
-      }
-      const snapshot = clone(open)
-      return walk.exec(body,open).flatMap(end => {
-        if (end.kind === 'break' && (!end.label || end.label === label)) return [resume(end)]
+  return initial.flatMap(start => {
+    if (start.kind !== 'next') return [start]
+    function iteration(path: Frame, firstDo: boolean) {
+      const exits: Frame[] = []
+      const enter = (open: Frame) => walk.exec(body,open).flatMap(end => {
+        if (end.kind === 'break' && (!end.label || end.label === label)) {
+          exits.push(resume(end))
+          return []
+        }
         if (end.kind !== 'next' && (end.kind !== 'continue' || (end.label && end.label !== label))) return [end]
         const step = resume(end)
-        return (increment ? walk.eval(increment,step) : [step]).flatMap(next => iteration(next,round + 1,false,snapshot))
+        return increment ? walk.eval(increment,step) : [step]
       })
+      const back = firstDo || !cond ? enter(path) : walk.eval(cond,path).flatMap(candidate => {
+        if (candidate.kind !== 'next') return [candidate]
+        return walk.branch(cond,candidate,truth(candidate.value),enter,no => {
+          walk.markDead(body)
+          exits.push(no)
+          return []
+        })
+      })
+      const joined = walk.merge(node,back)
+      return { exits:[...exits, ...joined.filter(end => end.kind !== 'next')], back:joined.find(end => end.kind === 'next') }
     }
-    if (firstDo || !cond) return enter(path)
-    return walk.eval(cond,path).flatMap(candidate => {
-      if (candidate.kind !== 'next') return [candidate]
-      return walk.branch(cond,candidate,truth(candidate.value),enter,no => {
-        if (round === 0) walk.markDead(body)
-        return [no]
-      })
-    })
+    return loopDataflow(walk,node,start,iteration,Node.isDoStatement(node))
+  })
+}
+
+function loopDataflow(
+  walk: Walker, site: AstNode, start: Frame,
+  iteration: (path: Frame, first: boolean) => { exits: Frame[]; back?: Frame },
+  first: boolean,
+) {
+  const { exits:initialExits, back } = iteration(start,first)
+  let exits = initialExits
+  let header = back && loopHeader(back)
+  for (let round = 0; header && round < 16; round++) {
+    const step = iteration(clone(header),false)
+    exits = walk.merge(site,[...exits,...step.exits])
+    if (!step.back) return exits
+    const joined = walk.merge(site,[header,loopHeader(step.back)])[0]
+    if (sameState(header,joined)) return [...exits,{ ...joined, kind:'diverge' as const }]
+    header = joined
   }
-  return initial.flatMap(path => iteration(path,0,Node.isDoStatement(node)))
+  if (header) {
+    walk.report(site,'Loop state did not stabilize and may reach additional effects',header)
+    return [...exits, { ...header, kind:'diverge' as const }]
+  }
+  return exits
+}
+
+function loopHeader(path: Frame) {
+  const frame = settle(path,empty)
+  if (!frame.objects.size) return frame
+  const live = new Set<Value>()
+  const pending = [...frame.env.values(), ...frame.globals.values(), ...(frame.receiver ? [frame.receiver] : [])]
+  while (pending.length) {
+    const value = pending.pop()!
+    if (live.has(value)) continue
+    live.add(value)
+    if (value.kind === 'object') {
+      pending.push(...properties(value,frame).values(), ...(value.setters?.values() ?? []))
+    } else if (value.kind === 'alternatives') pending.push(...value.items)
+    else if (value.kind === 'array') pending.push(...value.entries)
+    else if (value.kind === 'promise') pending.push(value.value)
+    else if (value.kind === 'external' && value.auth) pending.push(value.auth.config)
+    else if (value.kind === 'method') pending.push(value.receiver)
+    else if (value.kind === 'fn') {
+      pending.push(...(value.closure?.values() ?? []), ...(value.bound ?? []))
+      if (value.receiver) pending.push(value.receiver)
+    }
+  }
+  frame.objects = new Map([...frame.objects].filter(([object]) => live.has(object)))
+  return frame
 }
 
 function sameState(left: Frame, right: Frame) {
-  const equal = (a: Value, b: Value | undefined) => a === b || (a.kind === 'primitive' && b?.kind === 'primitive' && Object.is(a.value,b.value))
-  return left.env.size === right.env.size && [...left.env].every(([key,value]) => equal(value,right.env.get(key))) &&
-    left.globals.size === right.globals.size && [...left.globals].every(([key,value]) => equal(value,right.globals.get(key))) &&
-    left.objects.size === right.objects.size && [...left.objects].every(([key,value]) => value === right.objects.get(key)) &&
-    left.writes.size === right.writes.size && [...left.writes].every(key => right.writes.has(key))
+  const equal = (a: Value, b: Value | undefined) => b !== undefined && sameValue(a,b)
+  const sameMap = <K>(a: Map<K,Value>, b: Map<K,Value> | undefined) =>
+    b !== undefined && a.size === b.size && [...a].every(([key,value]) => equal(value,b.get(key)))
+  return sameMap(left.env,right.env) && sameMap(left.globals,right.globals) &&
+    left.objects.size === right.objects.size && [...left.objects].every(([key,value]) => sameMap(value,right.objects.get(key))) &&
+    left.predecessors.size === right.predecessors.size && [...left.predecessors.keys()].every(edge => right.predecessors.has(edge)) &&
+    left.writes.size === right.writes.size && [...left.writes].every(key => right.writes.has(key)) &&
+    left.mayWrites.size === right.mayWrites.size && [...left.mayWrites].every(key => right.mayWrites.has(key))
 }
 
 function iterator(walk: Walker, node: import('ts-morph').ForOfStatement | import('ts-morph').ForInStatement, frame: Frame) {
   const body = node.getStatement()
   const binding = node.getInitializer()
+  const owner = node.getParent()
+  const label = Node.isLabeledStatement(owner) ? owner.getLabel().getText() : undefined
+  const declaration = Node.isVariableDeclarationList(binding) ? binding.getDeclarations()[0] : undefined
   return walk.eval(node.getExpression(),frame).flatMap(start => {
     if (start.kind !== 'next') return [start]
-    const sequence = start.value
-    const exact = Node.isForOfStatement(node) && sequence.kind === 'array' && !sequence.open
-    const values: Value[] = exact ? sequence.entries : [unknown]
-    if (!values.length) { walk.markDead(body); return [start] }
+    const iterable = start.value
+    const exact = Node.isForOfStatement(node) && iterable.kind === 'array' && !iterable.open
+    if (exact && !iterable.entries.length) { walk.markDead(body); return [start] }
     walk.flow.step(node.getExpression(),'check',node.getExpression().getText(),start)
-    let paths = [clone(start,{edge:'item'})]
-    const stopped: Frame[] = exact ? [] : [clone(start,{edge:'empty'})]
-    for (const item of values.slice(0,24)) {
-      paths = walk.limit(node,paths.flatMap(path => {
-        if (path.kind !== 'next') { stopped.push(path); return [] }
-        const decl = Node.isVariableDeclarationList(binding) ? binding.getDeclarations()[0] : undefined
-        const inputs = decl ? walk.bind(decl,decl.getNameNode(),item,path) : assign(walk,binding,item,path)
-        return inputs.flatMap(input => walk.exec(body,input)).flatMap(end => {
-          if (end.kind === 'break' && !end.label) { stopped.push(resume(end)); return [] }
-          return [end.kind === 'continue' && !end.label ? resume(end) : end]
-        })
-      }))
+
+    function item(path: Frame, value: Value) {
+      const inputs = declaration ? walk.bind(declaration,declaration.getNameNode(),value,path) : assign(walk,binding,value,path)
+      const exits: Frame[] = []
+      const continuing: Frame[] = []
+      for (const end of inputs.flatMap(input => walk.exec(body,input))) {
+        if (end.kind === 'next' || (end.kind === 'continue' && (!end.label || end.label === label))) {
+          continuing.push(resume(end))
+        } else {
+          exits.push(end.kind === 'break' && (!end.label || end.label === label) ? resume(end) : end)
+        }
+      }
+      return { exits, back:walk.merge(node,continuing)[0] }
     }
-    if (values.length > 24 && paths.some(path => path.kind === 'next')) walk.report(node,'Iterator analysis limit may reach additional effects',paths[0])
-    return [...stopped,...paths]
+
+    const first = clone(start,{edge:'item'})
+    if (!exact) {
+      const outcomes = loopDataflow(walk,node,first,path => {
+        const step = item(path,unknown)
+        if (step.back) step.exits.push(clone(step.back,{edge:'done'}))
+        return step
+      },false)
+      return [clone(start,{edge:'empty'}), ...outcomes]
+    }
+    let continuing: Frame | undefined = first
+    let exits: Frame[] = []
+    for (const value of iterable.entries) {
+      if (!continuing) break
+      const step = item(continuing,value)
+      exits = walk.merge(node,[...exits,...step.exits])
+      continuing = step.back
+    }
+    return continuing ? [...exits,continuing] : exits
   })
 }

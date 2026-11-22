@@ -6,18 +6,25 @@ const queryNames = /^(?:find\w*|count|aggregate\w*|groupBy|create\w*|update\w*|u
 
 export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
   const assignments = new Map<Node, Node[]>()
+  const argumentsByParameter = new Map<Node, {call:Node; argument:Node}[]>()
   const members = new Map<string, Node[]>()
   const propertyWrites = new Map<Node, Node[]>()
   const returns = new Map<Node, Node[]>()
   const transactionParameters = new Set<Node>()
 
-  function candidates(target: Node, seen = new Set<Node>()): Node[] {
+  function candidates(target: Node, seen = new Set<Node>(), inScope: (call: Node) => boolean = () => true): Node[] {
     target = unwrap(target)
     if (seen.has(target) || seen.size >= 20) return []
     seen.add(target)
     if (functionNode(target)) return [target]
-    if (Node.isVariableDeclaration(target) && target.getInitializer()) return candidates(target.getInitializerOrThrow(),seen)
-    return references(target).flatMap(declaration => candidates(declaration,seen))
+    if (Node.isVariableDeclaration(target) && target.getInitializer()) return candidates(target.getInitializerOrThrow(),seen,inScope)
+    if (Node.isConditionalExpression(target)) return [target.getWhenTrue(),target.getWhenFalse()].flatMap(node => candidates(node,seen,inScope))
+    return [...references(target),...(assignments.get(target) ?? []),...argumentsFor(target,inScope)]
+      .flatMap(declaration => candidates(declaration,seen,inScope))
+  }
+
+  function argumentsFor(parameter: Node, inScope: (call: Node) => boolean) {
+    return (argumentsByParameter.get(parameter) ?? []).filter(({call}) => inScope(call)).map(({argument}) => argument)
   }
 
   for (const source of project.getSourceFiles()) {
@@ -32,7 +39,11 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
         for (const candidate of candidates(node.getExpression())) {
           functionNode(candidate)?.getParameters().forEach((parameter,index) => {
             const argument = node.getArguments()[index]
-            if (argument) assignments.set(parameter, [...(assignments.get(parameter) ?? []), argument])
+            if (argument) {
+              const values = argumentsByParameter.get(parameter) ?? []
+              values.push({call:node,argument})
+              argumentsByParameter.set(parameter,values)
+            }
           })
         }
       }
@@ -61,108 +72,154 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
     })
   }
 
-  function capability(start: Node, contents = false) {
-    const seen = new Set<Node>()
-    const pending = [start]
-    while (pending.length && seen.size < 260) {
-      let node = unwrap(pending.pop()!)
-      if (seen.has(node)) continue
-      seen.add(node)
-      if (Node.isAwaitExpression(node)) node = unwrap(node.getExpression())
-      if (Node.isParameterDeclaration(node) &&
-          (transactionParameters.has(node) || annotatedTransaction(node,generated))) return true
-      if (Node.isNewExpression(node)) {
-        const target = node.getExpression()
-        const imported = importSite(target)
-        if (imported?.name === 'PrismaClient' && prismaModule(target,imported.module,generated)) return true
-        if (!imported && /(?:^|\.)PrismaClient$/.test(target.getText()) && !references(target).length) return true
-        pending.push(...references(target).filter(decl => Node.isVariableDeclaration(decl)))
-        if (contents) pending.push(...node.getArguments(), ...references(target))
-      } else if (Node.isCallExpression(node)) {
-        const target = unwrap(node.getExpression())
-        const name = accessedKey(target)
-        if (name === '$extends' && (Node.isPropertyAccessExpression(target) || Node.isElementAccessExpression(target))) pending.push(target.getExpression())
-        else if (!name || !queryNames.test(name)) {
-          for (const candidate of [target, ...references(target)]) {
-            const fn = functionNode(candidate)
-            const body = fn?.getBody()
-            if (body && !Node.isBlock(body)) pending.push(body)
-            pending.push(...(returns.get(candidate) ?? []))
-            if (Node.isVariableDeclaration(candidate) && candidate.getInitializer()) {
-              const init = candidate.getInitializerOrThrow()
-              if (functionNode(init)) pending.push(...(returns.get(init) ?? []), ...(!Node.isBlock(functionNode(init)!.getBody() ?? init) ? [functionNode(init)!.getBody() ?? init] : []))
-            }
-          }
-          if (contents) pending.push(...node.getArguments())
-        }
-      } else if (Node.isIdentifier(node)) {
-        pending.push(...references(node))
-      } else if (Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node)) {
-        const receiver = node.getExpression()
-        const key = accessedKey(node)
-        pending.push(...references(node), receiver)
-        if (key) pending.push(...(members.get(receiver.getText() === 'globalThis' ? 'globalThis.' + key : key) ?? []))
-        for (const declaration of references(receiver)) {
-          if (!Node.isVariableDeclaration(declaration)) continue
-          const init = declaration.getInitializer()
-          if (!init || !Node.isObjectLiteralExpression(init)) continue
-          const properties = key ? [init.getProperty(key)].filter(item => item !== undefined) : init.getProperties()
-          pending.push(...properties)
-        }
-      } else if (Node.isVariableDeclaration(node) || Node.isPropertyDeclaration(node) || Node.isPropertyAssignment(node) || Node.isParameterDeclaration(node) || Node.isExportAssignment(node)) {
-        const init = Node.isExportAssignment(node) ? node.getExpression() : node.getInitializer()
-        if (init) pending.push(init)
-      } else if (Node.isShorthandPropertyAssignment(node)) {
-        pending.push(node.getNameNode())
-      } else if (Node.isBindingElement(node)) {
-        const binding = bindingSource(node)
-        if (binding) pending.push(binding.owner)
-      } else if (Node.isBinaryExpression(node)) {
-        const operator = node.getOperatorToken().getKind()
-        if (operator === SyntaxKind.BarBarToken || operator === SyntaxKind.QuestionQuestionToken || operator === SyntaxKind.AmpersandAmpersandToken || isWriteOperator(operator)) pending.push(node.getLeft(), node.getRight())
-      } else if (Node.isConditionalExpression(node)) {
-        pending.push(node.getWhenTrue(), node.getWhenFalse())
-      } else if (contents && (Node.isObjectLiteralExpression(node) || Node.isArrayLiteralExpression(node) || Node.isSpreadAssignment(node) || Node.isSpreadElement(node))) {
-        node.forEachChild(child => { pending.push(child) })
-      } else if (Node.isThisExpression(node)) {
-        const owner = node.getFirstAncestor(ancestor => Node.isClassDeclaration(ancestor) || Node.isClassExpression(ancestor))
-        if (owner && (Node.isClassDeclaration(owner) || Node.isClassExpression(owner)) && contents) pending.push(...owner.getProperties())
-      }
-      pending.push(...(assignments.get(node) ?? []))
-      if (contents) pending.push(...(propertyWrites.get(node) ?? []))
-    }
-    return pending.length > 0
-  }
+  function forEntry(inScope: (call: Node) => boolean) {
+    const directCapabilities = new WeakMap<Node, boolean>()
+    const containedCapabilities = new WeakMap<Node, boolean>()
 
-  function reachesThroughCallback(start: Node, unreachable: ReadonlySet<Node>) {
-    const expanded = new Set<Node>()
-    const inspected = new Set<Node>()
-    const queue: { node: Node; callable: boolean }[] = [{node:start,callable:false}]
-    while (queue.length && inspected.size + expanded.size < 600) {
-      const { node, callable } = queue.pop()!
-      if (!callable && unreachable.has(node) && !functionNode(node)) continue
-      const inside = callable || !!functionNode(node)
-      const visited = inside ? inspected : expanded
-      if (visited.has(node)) continue
-      visited.add(node)
-      const enqueue = (value: Node) => queue.push({node:value,callable:inside})
-      if (inside && (Node.isCallExpression(node) || Node.isTaggedTemplateExpression(node) || Node.isNewExpression(node))) {
-        const target = Node.isTaggedTemplateExpression(node) ? node.getTag() : node.getExpression()
-        const args = Node.isTaggedTemplateExpression(node) ? [node.getTemplate()] : node.getArguments()
-        if (capability(target) || args.some(arg => capability(arg,true))) return true
-      }
-      if (inside && Node.isReturnStatement(node) && node.getExpression() && capability(node.getExpressionOrThrow(),true)) return true
-      if (Node.isIdentifier(node) || Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node)) {
-        for (const declaration of references(node)) if (declaration.getSourceFile().getFilePath().startsWith('/project/')) enqueue(declaration)
-      }
-      const binding = bindingSource(node)
-      if (binding) enqueue(binding.owner)
-      for (const value of assignments.get(node) ?? []) enqueue(value)
-      for (const value of propertyWrites.get(node) ?? []) enqueue(value)
-      if (Node.isCallExpression(node) && !inside && capability(node.getExpression())) continue
-      node.forEachChild(child => { if (!Node.isTypeNode(child)) enqueue(child) })
+    function capability(start: Node, contents = false) {
+      const cache = contents ? containedCapabilities : directCapabilities
+      const known = cache.get(start)
+      if (known !== undefined) return known
+      const found = traceCapability(start,contents)
+      cache.set(start,found)
+      return found
     }
-    return queue.length > 0
+
+    function traceCapability(start: Node, contents: boolean) {
+      const seen = new Set<Node>()
+      const pending = [start]
+      while (pending.length && seen.size < 30_000) {
+        let node = unwrap(pending.pop()!)
+        if (seen.has(node)) continue
+        seen.add(node)
+        if (Node.isAwaitExpression(node)) node = unwrap(node.getExpression())
+        if (Node.isParameterDeclaration(node) &&
+            (transactionParameters.has(node) || annotatedTransaction(node,generated))) return true
+        if (Node.isNewExpression(node)) {
+          const target = node.getExpression()
+          const imported = importSite(target)
+          if (imported?.name === 'PrismaClient' && prismaModule(target,imported.module,generated)) return true
+          if (!imported && /(?:^|\.)PrismaClient$/.test(target.getText()) && !references(target).length) return true
+          pending.push(...references(target).filter(decl => Node.isVariableDeclaration(decl)))
+          if (contents) pending.push(...node.getArguments(), ...references(target))
+        } else if (Node.isCallExpression(node)) {
+          const target = unwrap(node.getExpression())
+          const name = accessedKey(target)
+          if (name === '$extends' && (Node.isPropertyAccessExpression(target) || Node.isElementAccessExpression(target))) pending.push(target.getExpression())
+          else if (!name || !queryNames.test(name)) {
+            for (const candidate of [target, ...references(target)]) {
+              const fn = functionNode(candidate)
+              const body = fn?.getBody()
+              if (body && !Node.isBlock(body)) pending.push(body)
+              pending.push(...(returns.get(candidate) ?? []))
+              if (Node.isVariableDeclaration(candidate) && candidate.getInitializer()) {
+                const init = candidate.getInitializerOrThrow()
+                if (functionNode(init)) pending.push(...(returns.get(init) ?? []), ...(!Node.isBlock(functionNode(init)!.getBody() ?? init) ? [functionNode(init)!.getBody() ?? init] : []))
+              }
+            }
+            if (contents) pending.push(...node.getArguments())
+          }
+        } else if (Node.isIdentifier(node)) {
+          pending.push(...references(node))
+        } else if (Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node)) {
+          const receiver = node.getExpression()
+          const key = accessedKey(node)
+          pending.push(...references(node), receiver)
+          if (key) pending.push(...(members.get(receiver.getText() === 'globalThis' ? 'globalThis.' + key : key) ?? []))
+          for (const declaration of references(receiver)) {
+            if (!Node.isVariableDeclaration(declaration)) continue
+            const init = declaration.getInitializer()
+            if (!init || !Node.isObjectLiteralExpression(init)) continue
+            const properties = key ? [init.getProperty(key)].filter(item => item !== undefined) : init.getProperties()
+            pending.push(...properties)
+          }
+        } else if (Node.isVariableDeclaration(node) || Node.isPropertyDeclaration(node) || Node.isPropertyAssignment(node) || Node.isParameterDeclaration(node) || Node.isExportAssignment(node)) {
+          const init = Node.isExportAssignment(node) ? node.getExpression() : node.getInitializer()
+          if (init) pending.push(init)
+        } else if (Node.isShorthandPropertyAssignment(node)) {
+          pending.push(node.getNameNode())
+        } else if (Node.isBindingElement(node)) {
+          const binding = bindingSource(node)
+          if (binding) pending.push(binding.owner)
+        } else if (Node.isBinaryExpression(node)) {
+          const operator = node.getOperatorToken().getKind()
+          if (operator === SyntaxKind.BarBarToken || operator === SyntaxKind.QuestionQuestionToken || operator === SyntaxKind.AmpersandAmpersandToken || isWriteOperator(operator)) pending.push(node.getLeft(), node.getRight())
+        } else if (Node.isConditionalExpression(node)) {
+          pending.push(node.getWhenTrue(), node.getWhenFalse())
+        } else if (contents && (Node.isObjectLiteralExpression(node) || Node.isArrayLiteralExpression(node) || Node.isSpreadAssignment(node) || Node.isSpreadElement(node))) {
+          node.forEachChild(child => { pending.push(child) })
+        } else if (Node.isThisExpression(node)) {
+          const owner = node.getFirstAncestor(ancestor => Node.isClassDeclaration(ancestor) || Node.isClassExpression(ancestor))
+          if (owner && (Node.isClassDeclaration(owner) || Node.isClassExpression(owner)) && contents) pending.push(...owner.getProperties())
+        }
+        pending.push(...(assignments.get(node) ?? []), ...argumentsFor(node,inScope))
+        if (contents) pending.push(...(propertyWrites.get(node) ?? []))
+      }
+      return pending.length > 0
+    }
+
+    function reachesThroughCallback(start: Node, unreachable: ReadonlySet<Node>) {
+      const values = new Set<Node>()
+      const bodies = new Set<Node>()
+      const queue: { node: Node; executing: boolean }[] = [{node:start,executing:false}]
+      while (queue.length && values.size + bodies.size < 30_000) {
+        const item = queue.pop()!
+        const { executing } = item
+        const node = unwrap(item.node)
+        if (!executing && unreachable.has(node) && !functionNode(node)) continue
+        const visited = executing ? bodies : values
+        if (visited.has(node)) continue
+        visited.add(node)
+        const enqueue = (value: Node, execute = executing) => queue.push({node:value,executing:execute})
+        const fn = functionNode(node)
+        if (fn) {
+          const body = fn.getBody()
+          if (body) {
+            if (!Node.isBlock(body) && capability(body,true)) return true
+            enqueue(body,true)
+          }
+          continue
+        }
+        if (Node.isCallExpression(node) || Node.isTaggedTemplateExpression(node) || Node.isNewExpression(node)) {
+          const target = Node.isTaggedTemplateExpression(node) ? node.getTag() : node.getExpression()
+          const args = Node.isTaggedTemplateExpression(node) ? [node.getTemplate()] : node.getArguments()
+          if (executing) {
+            if (capability(target) || args.some(arg => capability(arg,true))) return true
+            enqueue(target)
+            for (const arg of args) enqueue(arg)
+          } else if (!capability(target)) {
+            const local = candidates(target,new Set(),inScope)
+            for (const candidate of local) {
+              const body = functionNode(candidate)?.getBody()
+              if (body && !Node.isBlock(body)) enqueue(body)
+              for (const value of returns.get(candidate) ?? []) enqueue(value)
+            }
+            // Opaque wrappers can return an argument or a value containing it.
+            if (!local.length) for (const arg of args) enqueue(arg)
+          }
+          continue
+        }
+        if (executing && Node.isReturnStatement(node) && node.getExpression() && capability(node.getExpressionOrThrow(),true)) return true
+        if (Node.isIdentifier(node) || Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node)) {
+          const decls = references(node).filter(decl => decl.getSourceFile().getFilePath().startsWith('/project/'))
+          for (const declaration of decls) enqueue(declaration)
+          if (!executing && Node.isIdentifier(node)) continue
+        }
+        const binding = bindingSource(node)
+        if (binding) enqueue(binding.owner)
+        for (const value of [...(assignments.get(node) ?? []), ...argumentsFor(node,inScope)]) enqueue(value)
+        for (const value of propertyWrites.get(node) ?? []) enqueue(value)
+        node.forEachChild(child => {
+          if (Node.isTypeNode(child) || (!executing && Node.isIdentifier(child) &&
+            (Node.isVariableDeclaration(node) || Node.isPropertyAssignment(node) || Node.isParameterDeclaration(node) ||
+             Node.isPropertyAccessExpression(node)) && node.getNameNode() === child)) return
+          enqueue(child)
+        })
+      }
+      return queue.length > 0
+    }
+
+    return { capability, reachesThroughCallback }
   }
 
   function memberDeclarations(node: Node) {
@@ -170,7 +227,7 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
     return name ? members.get(name) ?? [] : []
   }
 
-  return { capability, reachesThroughCallback, assignments, memberDeclarations }
+  return { forEntry, assignments, memberDeclarations }
 }
 
 export function authReference(node: Node) {

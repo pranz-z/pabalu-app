@@ -4,6 +4,8 @@ import type { FunctionNode } from '../project/syntax.js'
 
 export type Value =
   | { kind: 'unknown' }
+  | { kind: 'unbound' }
+  | { kind: 'alternatives'; items: Value[] }
   | { kind: 'external'; module?: string; name?: string; risk?: boolean; auth?: { key: string; config: Value } }
   | { kind: 'builtin'; name: string }
   | { kind: 'primitive'; value: string | number | boolean | null | undefined }
@@ -18,8 +20,9 @@ export type Value =
   | { kind: 'operation'; model?: string; name: string; client?: boolean }
   | { kind: 'cache'; name: string }
   | { kind: 'method'; receiver: Value; name: string }
-  | { kind: 'promise'; value: Value; rejected?: boolean }
+  | { kind: 'promise'; value: Value; rejected?: boolean; terminator?: string; writes: ReadonlySet<string> }
 
+export const unbound: Value = { kind: 'unbound' }
 export const unknown: Value = { kind: 'unknown' }
 export const external: Value = { kind: 'external' }
 export const client: Value = { kind: 'client' }
@@ -27,14 +30,15 @@ export const primitive = (value: Extract<Value, { kind: 'primitive' }>['value'])
 export const empty = primitive(undefined)
 
 export interface Frame {
-  kind: 'next' | 'return' | 'throw' | 'break' | 'continue' | 'diverge'
+  kind: 'next' | 'return' | 'throw' | 'terminate' | 'break' | 'continue' | 'diverge'
   label?: string
   value: Value
   env: Map<Node, Value>
   globals: Map<string, Value>
   objects: Map<Value, Map<string, Value>>
   writes: Set<string>
-  from: string
+  mayWrites: Set<string>
+  predecessors: Map<string, { from: string; label?: string }>
   edge?: string
   capture: boolean
   receiver?: Value
@@ -42,7 +46,7 @@ export interface Frame {
 }
 
 export function clone(frame: Frame, patch: Partial<Frame> = {}): Frame {
-  return { ...frame, env: new Map(frame.env), globals: new Map(frame.globals), objects: new Map(frame.objects), writes: new Set(frame.writes), ...patch }
+  return { ...frame, env: new Map(frame.env), globals: new Map(frame.globals), objects: new Map(frame.objects), writes: new Set(frame.writes), mayWrites: new Set(frame.mayWrites), ...patch }
 }
 
 export function settle(frame: Frame, value: Value = empty): Frame {
@@ -50,14 +54,41 @@ export function settle(frame: Frame, value: Value = empty): Frame {
 }
 
 export function truth(value: Value): boolean | undefined {
+  if (value.kind === 'alternatives') return common(value.items.map(truth))
   if (value.kind === 'primitive') return Boolean(value.value)
   if (value.kind === 'object' || value.kind === 'array' || value.kind === 'client' || value.kind === 'fn' || value.kind === 'class') return true
+}
+
+export function promise(frame: Frame, value: Value, rejected = false, terminator?: string): Value {
+  return { kind:'promise', value, rejected, terminator, writes:new Set(frame.writes) }
+}
+
+export function hasPendingEdge(frame: Frame) {
+  return frame.edge !== undefined || [...frame.predecessors.values()].some(edge => edge.label !== undefined)
+}
+
+export function alternatives(value: Value): Value[] {
+  return value.kind === 'alternatives' ? value.items : [value]
+}
+
+function common(values: (boolean | undefined)[]) {
+  return values.every(value => value === values[0]) ? values[0] : undefined
+}
+
+export function nullish(value: Value): boolean | undefined {
+  if (value.kind === 'alternatives') return common(value.items.map(nullish))
+  if (value.kind === 'primitive') return value.value == null
+  if (value.kind === 'cache') return true
+  if (opaque(value) || value.kind === 'method') return undefined
+  return false
 }
 
 export function capabilities(value: Value, frame: Frame, seen = new Set<Value>()): boolean {
   if (seen.has(value)) return false
   if (seen.size >= 200) return true
   seen.add(value)
+  if (value.kind === 'alternatives') return value.items.some(item => capabilities(item,frame,seen))
+  if (value.kind === 'promise') return capabilities(value.value,frame,seen)
   if (value.kind === 'client' || value.kind === 'delegate' || value.kind === 'operation') return true
   if (value.kind === 'external') return !!value.risk
   if (value.kind === 'method') return capabilities(value.receiver, frame, seen)
