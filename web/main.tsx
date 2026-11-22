@@ -1,0 +1,94 @@
+import { useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import '@xyflow/react/dist/style.css'
+import './style.css'
+import type { LocalState, ScanStatus } from '../src/shared/local.js'
+import { defaults, type Preferences, type Settings } from '../src/shared/preferences.js'
+import { api, bootstrap } from './api.js'
+import { Onboarding, ProjectPicker, type ProjectChoice } from './Onboarding.js'
+import { Workspace } from './Workspace.js'
+
+function LocalApp() {
+  const [state, setState] = useState<LocalState>()
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const [refresh, setRefresh] = useState(0)
+  const shouldPoll = (state: LocalState) => state.scan.phase === 'scanning' || Boolean(state.previewPending && !state.settings.onboarded)
+  const poll = !state || shouldPoll(state)
+
+  useEffect(() => {
+    if (!poll || busy) return
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function request() {
+      try {
+        const next = await api<LocalState>('state', undefined, controller.signal)
+        if (controller.signal.aborted) return
+        setState(next)
+        setError('')
+        if (shouldPoll(next)) timer = setTimeout(request, 650)
+      } catch (error) {
+        if (!controller.signal.aborted) setError((error as Error).message)
+      }
+    }
+    void request()
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [poll, busy, refresh])
+
+  async function save(settings: Settings) {
+    const next = await api<Settings>('preferences', settings)
+    setState(previous => previous && { ...previous, settings: next })
+  }
+
+  async function choose(choice: ProjectChoice) {
+    const scan = await api<ScanStatus>('scan', choice)
+    setState(previous => previous && { ...previous, scan })
+    setPicking(false)
+  }
+
+  async function perform(task: () => Promise<void>, message = '') {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await task()
+      setNotice(message)
+    } catch (error) { setError((error as Error).message) }
+    finally { setBusy(false) }
+  }
+
+  let content
+  if (!state) content = <main className="setup"><h1>Codebase Explainer</h1>
+    {!error ? <p role="status">Connecting to the local server…</p> : <button onClick={() => setRefresh(refresh + 1)}>Try again</button>}
+  </main>
+  else if (!state.settings.onboarded) content = <Onboarding state={state}
+    preview={state.scan.phase === 'ready' && state.scan.project.facts.features.length ? state.scan.project : state.preview} busy={busy}
+    onFinish={(value: Preferences, choice?: ProjectChoice) => void perform(async () => {
+      if (choice) await choose(choice)
+      await save({ ...state.settings, onboarded: true, preferences: value })
+    })} />
+  else if (picking || state.scan.phase === 'idle' || state.scan.phase === 'error') content = <main className="setup">
+    <h1>Open a project</h1>
+    {state.scan.phase === 'error' && <p className="warning" role="alert">{state.scan.message}</p>}
+    <ProjectPicker folder={state.folder} busy={busy || state.scan.phase === 'scanning'} onChoose={choice => void perform(() => choose(choice))} />
+    {state.scan.phase === 'ready' && <button onClick={() => setPicking(false)}>Back to project</button>}
+  </main>
+  else if (state.scan.phase === 'scanning') content = <main className="setup">
+    <h1>Scanning project</h1><p role="status">{state.scan.message}</p>
+    {error && <button onClick={() => setRefresh(refresh + 1)}>Retry connection</button>}
+  </main>
+  else content = <Workspace project={state.scan.project} settings={state.settings} saving={busy}
+    save={settings => void perform(() => save(settings), 'Settings saved.')} onOpenProject={() => setPicking(true)} />
+
+  return <>
+    {error && <p className="app-message warning" role="alert">{error}</p>}
+    {notice && <p className="app-message" role="status">{notice} <button className="text-button" onClick={() => setNotice('')}>Dismiss</button></p>}
+    {content}
+  </>
+}
+
+createRoot(document.getElementById('root')!).render(bootstrap.mode === 'export'
+  ? <Workspace project={bootstrap.project} settings={defaults} saving={false} save={() => {}} />
+  : <LocalApp />)

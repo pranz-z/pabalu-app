@@ -1,0 +1,102 @@
+import { useEffect, useState } from 'react'
+import { glossary } from '../src/explain/glossary.js'
+import { explainStep, humanName, unknownSummary } from '../src/explain/index.js'
+import type { Feature, FlowNode, Location, Model, ProjectFacts } from '../src/shared/index.js'
+import type { ProjectView, Snippet } from '../src/shared/local.js'
+import type { Preferences } from '../src/shared/preferences.js'
+import { api, bootstrap } from './api.js'
+
+export function preferredFeature(features: Feature[]) {
+  return features.find(feature => feature.nodes.some(node => node.kind === 'transaction')) ??
+    features.find(feature => feature.writes.length > 0) ?? features[0]
+}
+
+export function StepExplanation({ data, node, preferences }: {
+  data: ReturnType<typeof explainStep>; node: FlowNode; preferences: Preferences
+}) {
+  return <div className="step-explanation">
+    <h3>{data.what}</h3>
+    {(preferences.explanations !== 'off' || node.kind === 'unknown') && <dl>
+      {preferences.explanations === 'full' && <><dt>What</dt><dd>{data.what}.</dd></>}
+      <dt>Rules</dt><dd>{data.rules || 'No additional rule was recorded for this step.'}</dd>
+      {preferences.explanations === 'full' && <>
+        <dt>Why</dt><dd>{data.why.length ? data.why.map((comment, i) => <blockquote key={i}>{comment}</blockquote>) : 'No reason recorded.'}</dd>
+      </>}
+      {preferences.explanations !== 'off' && <><dt>Concept</dt><dd>{data.concept}{preferences.glossary && <span className="glossary-hint">{glossary[data.concept]}</span>}</dd></>}
+    </dl>}
+    {node.kind !== 'entry' && node.kind !== 'unknown' && <code className="code-detail">{node.text}</code>}
+  </div>
+}
+
+export function Source({ project, site }: { project: ProjectView; site: Location }) {
+  const source = project.sources.find(source => source.file === site.file)
+  const id = source?.id
+  const key = id ? id + ':' + site.line : ''
+  const [result, setResult] = useState<{ key: string; snippet?: Snippet; error?: string }>()
+  useEffect(() => {
+    if (!id || bootstrap.mode !== 'local') return
+    const request = new AbortController()
+    void api<Snippet>('source?id=' + encodeURIComponent(id) + '&line=' + site.line, undefined, request.signal)
+      .then(snippet => setResult({ key, snippet }), (error: Error) => {
+        if (!request.signal.aborted) setResult({ key, error: error.message })
+      })
+    return () => request.abort()
+  }, [id, key, site.line])
+  const current = result?.key === key ? result : undefined
+  const snippet = bootstrap.mode === 'export' ? project.snippets?.[key] : current?.snippet
+  return <section className="source">
+    <h3>Source</h3>
+    <p className="location">{site.file}:{site.line}</p>
+    {snippet ? <pre tabIndex={0} aria-label="Source code"><code>{snippet.lines.map((line, i) => {
+      const number = snippet.start + i
+      return <span key={number} className={number === site.line ? 'source-active' : ''}><span className="line-number">{number}</span> {line}{'\n'}</span>
+    })}</code></pre> :
+      <p className="muted" role="status">{current?.error || (!id || bootstrap.mode === 'export' ? 'A source excerpt is unavailable for this location.' : 'Loading source…')}</p>}
+  </section>
+}
+
+export function ModelDetails({ model, facts, onFeature }: { model: Model; facts: ProjectFacts; onFeature: (id: string) => void }) {
+  const uses = facts.features.filter(feature => feature.reads.includes(model.name) || feature.writes.some(write => write.model === model.name))
+  const links = facts.possibleRelations.filter(relation => relation.from === model.name || relation.to === model.name)
+  const relations = facts.declaredRelations.filter(relation => relation.from === model.name || relation.to === model.name)
+  return <>
+    <h3>{model.name}</h3>
+    <p className="muted">{model.kind === 'model' ? 'Model' : model.kind === 'view' ? 'Database view' : 'Composite type'}{model.mappedName && ' · Stored as ' + model.mappedName}</p>
+    <dl className="field-list">{model.fields.map(field => <div key={field.name}>
+      <dt>{field.name}</dt><dd>{field.type}{field.list ? '[]' : ''}{field.optional ? ' · Optional' : ''}{field.default && ' · Default: ' + field.default}</dd>
+    </div>)}</dl>
+    {relations.length > 0 && <><h4>Declared relations</h4><ul>{relations.map((link, index) => <li key={index}>{link.from}.{link.field} → {link.to}</li>)}</ul></>}
+    {links.length > 0 && <><h4>Possible links</h4><ul>{links.map((link, index) => <li key={index}>{link.from}.{link.field} → {link.to}. Possible link, not enforced by the database.</li>)}</ul></>}
+    {uses.length > 0 && <><h4>Features using this model</h4><ul className="link-list">{uses.map(feature => <li key={feature.id}>
+      <button className="text-button" onClick={() => onFeature(feature.id)}>{humanName(feature.name)}</button>
+    </li>)}</ul></>}
+  </>
+}
+
+export function Guess({ feature, models, answer, onAnswer }: {
+  feature: Feature; models: Model[]; answer?: string[]; onAnswer: (answer: string[]) => void
+}) {
+  const choices = [...new Set([...models.filter(model => model.kind === 'model').map(model => model.name), ...feature.writes.map(write => write.model)])].sort()
+  const [selected, setSelected] = useState<string[]>([])
+  const writes = [...new Set(feature.writes.map(write => write.model))]
+  if (answer) {
+    const matched = writes.filter(model => answer.includes(model)), missed = writes.filter(model => !answer.includes(model))
+    const extra = answer.filter(model => !writes.includes(model))
+    return <section className="reading-block" aria-label="Guess results">
+      <h3>Guess results</h3>
+      <p>Correct: {matched.join(', ') || 'None'}. Missed: {missed.join(', ') || 'None'}.</p>
+      {extra.length > 0 && <p>No write found for: {extra.join(', ')}.</p>}
+      {!writes.length && !answer.length && <p>No writes were found for this feature.</p>}
+      {feature.unknowns.length > 0 && <p className="warning">The answer may be incomplete. {unknownSummary(feature.unknowns.length)}</p>}
+    </section>
+  }
+  return <form className="guess" onSubmit={event => { event.preventDefault(); onAnswer(selected) }}>
+    <fieldset><legend>Which tables will this feature write to?</legend>
+    <p>Pick every table you think changes, or leave all boxes empty.</p>
+    {choices.map(name => <label className="choice" key={name}><input type="checkbox" checked={selected.includes(name)}
+      onChange={event => setSelected(event.target.checked ? [...selected, name] : selected.filter(item => item !== name))} /> {name}</label>)}
+    </fieldset>
+    {feature.unknowns.length > 0 && <p className="warning">There are unknown effects. The answer may be incomplete.</p>}
+    <button className="primary">Check answer</button>
+  </form>
+}

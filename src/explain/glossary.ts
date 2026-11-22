@@ -1,0 +1,25 @@
+export const glossary = {
+  'Feature': 'A piece of server code that a page or an HTTP request can start.',
+  'Server action': 'A function that runs on the server. A form or another function can call it.',
+  'HTTP route': 'A URL where the server handles a request such as GET or POST.',
+  'Trigger': 'A place in the code that starts a feature.',
+  'Condition': 'A yes-or-no test that decides which code runs next.',
+  'Branch': 'One path the code can take after a decision.',
+  'Guard': 'A check that stops a path early when a requirement fails.',
+  'Error handler': 'Code that catches an error and decides what to do next.',
+  'Redirect': 'A response that sends the browser to a different location.',
+  'Control flow': 'The order in which steps can run.',
+  'Database read': 'Looking up saved data or calculating a result from it.',
+  'Database write': 'Adding, changing, or removing saved data.',
+  'Table': 'A collection of rows with the same kinds of fields.',
+  'Field': 'A named piece of data in a row.',
+  'Model': 'A description of the shape of data used by Prisma.',
+  'Relation': 'A connection declared in the schema between two models.',
+  'Possible link': 'A field name suggests a connection, but no relation is declared.',
+  'Transaction': 'A group of database operations that succeed or roll back together.',
+  'External call': 'A request to code provided by a package or the platform.',
+  'Unknown': 'The scanner reached code it could not verify. There may be additional effects.',
+  'Conditional write': 'A change that runs on some paths through the feature.',
+} as const
+
+export type Concept = keyof typeof glossary

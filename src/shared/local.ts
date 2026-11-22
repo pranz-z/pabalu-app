@@ -1,0 +1,38 @@
+import type { ProjectFacts } from './index.js'
+import type { Settings } from './preferences.js'
+
+export interface SourceFile {
+  id: string
+  file: string
+  lines: number
+}
+
+export interface Snippet {
+  start: number
+  lines: string[]
+}
+
+export interface ProjectView {
+  name: string
+  facts: ProjectFacts
+  sources: SourceFile[]
+  snippets?: Record<string, Snippet>
+}
+
+export type ScanStatus =
+  | { phase: 'idle' }
+  | { phase: 'scanning'; message: string }
+  | { phase: 'ready'; project: ProjectView }
+  | { phase: 'error'; message: string }
+
+export interface LocalState {
+  settings: Settings
+  scan: ScanStatus
+  hasPath: boolean
+  folder: string
+  preview?: ProjectView
+  previewPending?: boolean
+}
+
+export type Bootstrap = { mode: 'local' } | { mode: 'export'; project: ProjectView }
+

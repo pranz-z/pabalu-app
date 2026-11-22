@@ -1,16 +1,18 @@
 {
   "name": "codebase-explainer",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Diagrams and plain explanations of a Next.js + Prisma project, from the code itself.",
   "type": "module",
+  "bin": { "codebase-explainer": "dist/cli/index.js" },
+  "files": ["dist", "sample"],
   "engines": {
     "node": ">=22.12"
   },
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "build": "echo \"build arrives in phase 2\"",
+    "build": "tsc -p tsconfig.build.json && vite build --config web/vite.config.ts",
     "check": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {

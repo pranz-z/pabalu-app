@@ -25,6 +25,7 @@ export interface FlowNode extends Location {
   id: string
   kind: 'entry' | 'check' | 'stop' | 'read' | 'write' | 'transaction' | 'external' | 'unknown'
   text: string
+  comments?: string[]
   model?: string
   op?: string
 }

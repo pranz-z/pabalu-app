@@ -8,9 +8,10 @@ import { accessedKey, importSite } from './project/syntax.js'
 import { readSchema } from './schema/index.js'
 import { createSweep } from './sweep/index.js'
 
-export async function scanProject(root: string): Promise<ProjectFacts> {
+export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<string, string>) => void): Promise<ProjectFacts> {
   const diagnostics: ProjectFacts['diagnostics'] = []
   const { files } = await discover(root, diagnostics)
+  onFiles?.(files)
   const { models, generated, declaredRelations, possibleRelations, symbolHashes: schemaHashes } = readSchema(files, diagnostics)
   const project = compiler(files, diagnostics)
   const { entries, pages, symbolHashes } = discoverEntries(project)

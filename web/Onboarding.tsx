@@ -1,0 +1,103 @@
+import { useEffect, useRef, useState } from 'react'
+import { explainStep } from '../src/explain/index.js'
+import type { LocalState, ProjectView } from '../src/shared/local.js'
+import { preset, type Preferences, type PresetName } from '../src/shared/preferences.js'
+import { StepExplanation, preferredFeature } from './Reading.js'
+
+export type ProjectChoice = { choice: 'cwd' | 'sample' } | { choice: 'path'; path: string }
+
+export function PreferenceFields({ value, onChange }: { value: Preferences; onChange: (value: Preferences) => void }) {
+  return <div className="preference-fields">
+    <label>Opens on<select value={value.opensOn} onChange={event => onChange({ ...value, opensOn: event.target.value as Preferences['opensOn'] })}>
+      <option value="learn">Learn</option><option value="design">Design</option>
+    </select></label>
+    <label>Explanations<select value={value.explanations} onChange={event => onChange({ ...value, explanations: event.target.value as Preferences['explanations'] })}>
+      <option value="full">Full</option><option value="short">Short</option><option value="off">Off</option>
+    </select></label>
+    <label>Diagram detail<select value={value.detail} onChange={event => onChange({ ...value, detail: event.target.value as Preferences['detail'] })}>
+      <option value="main">Main steps</option><option value="every">Every step</option>
+    </select></label>
+    <label className="choice"><input type="checkbox" checked={value.glossary} onChange={event => onChange({ ...value, glossary: event.target.checked })} /> Glossary hints</label>
+    <label className="choice"><input type="checkbox" checked={value.guessFirst} onChange={event => onChange({ ...value, guessFirst: event.target.checked })} /> Guess first</label>
+  </div>
+}
+
+export function ProjectPicker({ folder, onChoose, busy }: { folder: string; onChoose: (choice: ProjectChoice) => void; busy: boolean }) {
+  const [path, setPath] = useState('')
+  const [url, setUrl] = useState('')
+  const [message, setMessage] = useState('')
+  return <div className="picker">
+    <div className="button-row">
+      <button className="primary" disabled={busy} onClick={() => onChoose({ choice: 'cwd' })}>Use this folder</button>
+      <button disabled={busy} onClick={() => onChoose({ choice: 'sample' })}>Open the sample app</button>
+    </div>
+    <p className="muted">Current folder: {folder}</p>
+    <form onSubmit={event => { event.preventDefault(); if (path.trim()) onChoose({ choice: 'path', path }) }}>
+      <label htmlFor="project-path">Local folder path</label>
+      <div className="input-row"><input id="project-path" value={path} disabled={busy} onChange={event => setPath(event.target.value)} maxLength={4096} required />
+      <button disabled={busy}>Open folder</button></div>
+    </form>
+    <form onSubmit={event => { event.preventDefault(); setMessage('Opening a GitHub URL arrives in the next phase. Choose a local folder or the sample app.') }}>
+      <label htmlFor="repository-url">GitHub URL</label>
+      <div className="input-row"><input id="repository-url" type="url" value={url} onChange={event => setUrl(event.target.value)} required />
+      <button>Open GitHub URL</button></div>
+    </form>
+    <button type="button" onClick={() => setMessage('GitHub login isn’t configured yet. Continue with a local folder or the sample app.')}>My repos</button>
+    {message && <p role="status">{message}</p>}
+  </div>
+}
+
+export function Onboarding({ state, preview, onFinish, busy }: {
+  state: LocalState; preview?: ProjectView; onFinish: (value: Preferences, choice?: ProjectChoice) => void; busy: boolean
+}) {
+  const [page, setPage] = useState(1)
+  const [value, setValue] = useState(() => preset('beginner'))
+  const [customize, setCustomize] = useState(false)
+  const [login, setLogin] = useState(false)
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => { heading.current?.focus() }, [page])
+  const choosePreset = (name: PresetName) => { setValue(preset(name)); setCustomize(false) }
+  function next(preferences: Preferences) {
+    setValue(preferences)
+    if (state.hasPath) onFinish(preferences)
+    else setPage(3)
+  }
+  const feature = preview && preferredFeature(preview.facts.features)
+  const step = feature && (feature.nodes.find(node => node.kind === 'check' && node.comments?.length) ?? feature.nodes.find(node => node.kind === 'check') ?? feature.nodes.find(node => node.kind === 'write') ?? feature.nodes[0])
+  const title = page === 1 ? 'Start' : page === 2 ? 'How should it look?' : 'Project'
+  return <main className="setup">
+    <p className="muted">Codebase Explainer</p>
+    <h1 ref={heading} tabIndex={-1}>{title}</h1>
+    {page === 1 && <>
+      <p>Explore how a project works, from the pages that start a feature to the tables it changes.</p>
+      <div className="button-row">
+        <button className="primary" onClick={() => setPage(2)}>Continue as guest</button>
+        <button onClick={() => setLogin(true)}>Log in with GitHub</button>
+      </div>
+      {login && <p role="status">GitHub login isn’t configured yet. Continue as a guest to open local projects.</p>}
+    </>}
+    {page === 2 && <>
+      <div className="button-row" aria-label="View presets">
+        <button aria-pressed={!customize && value.preset === 'beginner'} onClick={() => choosePreset('beginner')}>Beginner</button>
+        <button aria-pressed={!customize && value.preset === 'senior'} onClick={() => choosePreset('senior')}>Senior</button>
+        <button aria-pressed={customize} onClick={() => setCustomize(true)}>Customize</button>
+      </div>
+      {customize && <PreferenceFields value={value} onChange={setValue} />}
+      <section className={'preview ' + (value.opensOn === 'design' ? 'dense' : '')} aria-label="Live preview">
+        <h2>Live preview</h2>
+        <p className="muted">{value.opensOn === 'learn' ? 'Learn' : 'Design'} · {value.detail === 'main' ? 'Main steps' : 'Every step'}</p>
+        {feature && step ? <StepExplanation data={explainStep(feature, step)} node={step} preferences={value} />
+          : <p role="status">{state.previewPending || state.scan.phase === 'scanning' ? 'Loading a real step for the preview…' : 'No preview is available. Continue to open a project.'}</p>}
+      </section>
+      <div className="button-row">
+        <button className="primary" disabled={busy} onClick={() => next(value)}>Continue</button>
+        <button disabled={busy} onClick={() => next(preset('beginner'))}>Skip</button>
+        <button disabled={busy} onClick={() => setPage(1)}>Back</button>
+      </div>
+    </>}
+    {page === 3 && <>
+      <ProjectPicker folder={state.folder} busy={busy} onChoose={choice => onFinish(value, choice)} />
+      <button disabled={busy} onClick={() => setPage(2)}>Back</button>
+    </>}
+  </main>
+}

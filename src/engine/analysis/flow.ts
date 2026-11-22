@@ -1,4 +1,4 @@
-import type { Node } from 'ts-morph'
+import { Node } from 'ts-morph'
 import type { FlowEdge, FlowNode, Unknown, Write } from '../../shared/index.js'
 import { location } from '../project/compiler.js'
 import type { Frame } from './values.js'
@@ -30,7 +30,8 @@ export class Flow {
     if (id === undefined) {
       id = String(this.nodes.length)
       byKind.set(key, id)
-      this.nodes.push({ id, kind, text, ...location(site), ...detail })
+      const comments = authorComments(site)
+      this.nodes.push({ id, kind, text, ...location(site), ...detail, ...(comments.length ? { comments } : {}) })
       if (position) {
         this.unknownSites.set(position,id)
         this.unknowns.push({ ...location(site), reason: text })
@@ -74,4 +75,25 @@ export class Flow {
       write.conditional = successes.length === 0 || !successes.every(path => path.writes.has(key))
     }
   }
+}
+
+function authorComments(site: Node): string[] {
+  try {
+    for (let current: Node | undefined = site; current && !Node.isBlock(current) && !Node.isSourceFile(current); current = current.getParent()) {
+      const leading = current.getLeadingCommentRanges()
+      if (!leading.length) continue
+      const source = current.getSourceFile()
+      let nextLine = current.getStartLineNumber()
+      const attached: string[] = []
+      for (const comment of leading.toReversed()) {
+        if (nextLine - source.getLineAndColumnAtPos(comment.getEnd()).line > 1) break
+        attached.push(comment.getText().slice(0, 4000))
+        nextLine = source.getLineAndColumnAtPos(comment.getPos()).line
+      }
+      return attached.reverse()
+    }
+  } catch {
+    // A comment lookup must never interrupt analysis.
+  }
+  return []
 }

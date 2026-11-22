@@ -1,0 +1,48 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Workshop {
+  id          String        @id
+  title       String
+  seats       Int
+  instructorId String
+  instructor  Instructor    @relation(fields: [instructorId], references: [id])
+  bookings    Booking[]
+}
+
+model Instructor {
+  id         String     @id
+  name       String
+  workshops  Workshop[]
+}
+
+model Booking {
+  id         String    @id @default(cuid())
+  email      String
+  workshopId String
+  workshop   Workshop  @relation(fields: [workshopId], references: [id])
+  receipt    Receipt?
+}
+
+model Receipt {
+  id        String  @id @default(cuid())
+  bookingId String  @unique
+  booking   Booking @relation(fields: [bookingId], references: [id])
+  amount    Int
+}
+
+model WaitlistEntry {
+  id         String @id @default(cuid())
+  workshopId String
+  email      String
+}
+
+model StudioNote {
+  id      String @id @default(cuid())
+  message String
+}
