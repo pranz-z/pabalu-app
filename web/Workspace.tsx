@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react'
 import { CircleHelp, Database, GitBranch, Map as MapIcon, Menu, Settings as SettingsIcon, TriangleAlert } from 'lucide-react'
-import { diagramSummary, explainStep, featureSummary, humanName } from '../src/explain/index.js'
+import { countOf, diagramSummary, featureName, featureStory, featureSummary, list, stepHeadline } from '../src/explain/index.js'
+import { explainTeachingStep, preferredFeature } from '../src/explain/steps.js'
 import type { Location } from '../src/shared/index.js'
 import type { ProjectView } from '../src/shared/local.js'
 import { preset, type Settings } from '../src/shared/preferences.js'
 import { Canvas } from './Canvas.js'
 import { appGraph, databaseGraph, flowGraph, mapGroups, mapPageSize, overviewPageSize, type Selection } from './graphs.js'
 import { PreferenceFields } from './Onboarding.js'
-import { Guess, ModelDetails, preferredFeature, Source, StepExplanation } from './Reading.js'
+import { Guess, ModelDetails, Source, StepExplanation } from './Reading.js'
 
 type View = 'feature' | 'map' | 'database' | 'unknowns' | 'settings'
 
@@ -26,6 +27,7 @@ export function Workspace({ project, settings, save, onOpenProject, saving }: {
   const [group, setGroup] = useState('')
   const [mapPage, setMapPage] = useState(0)
   const [modelFocus, setModelFocus] = useState('')
+  const [expandedModels, setExpandedModels] = useState(new Set<string>())
   const [diagnostic, setDiagnostic] = useState<Location>()
   const [answers, setAnswers] = useState<Record<string, string[]>>({})
   const [showSteps, setShowSteps] = useState(false)
@@ -35,21 +37,25 @@ export function Workspace({ project, settings, save, onOpenProject, saving }: {
   const graph = useMemo(() => {
     if (view === 'feature' && feature) return flowGraph(feature, settings.preferences.detail === 'main', dense, expanded)
     if (view === 'map') return appGraph(facts, groups, group, mapPage, dense)
-    if (view === 'database') return databaseGraph(facts, dense)
-  }, [view, feature, settings.preferences.detail, dense, expanded, facts, groups, group, mapPage])
+    if (view === 'database') return databaseGraph(facts, dense, expandedModels)
+  }, [view, feature, settings.preferences.detail, dense, expanded, facts, groups, group, mapPage, expandedModels])
   const selectedModel = selection?.kind === 'model' ? facts.models.find(model => model.name === selection.id) : undefined
   const selectedPage = selection?.kind === 'page' ? facts.pages.find(page => page.file === selection.id) : undefined
-  const chosenSteps = feature && selection?.kind === 'step' ? feature.nodes.filter(node => selection.ids.includes(node.id)) : []
-  const step = chosenSteps.find(node => node.id === supportingId) ?? chosenSteps[0] ?? feature?.nodes[0]
+  const steps = graph?.steps ?? []
+  const active = selection?.kind === 'step' ? steps.find(step => selection.ids.some(id => step.ids.includes(id)))
+    : selection?.kind === 'step-summary' ? steps.find(step => step.id === selection.id) : steps.find(step => step.guard) ?? steps[0]
+  const chosenSteps = feature && active ? (active.details ?? active.ids).flatMap(id => feature.nodes.find(node => node.id === id) ?? []) : []
+  const explicitId = supportingId || (selection?.kind === 'step' && selection.ids.length === 1 && active?.kind !== 'helper' ? selection.ids[0] : '')
+  const step = chosenSteps.find(node => node.id === explicitId) ?? (active?.kind === 'helper' ? undefined : chosenSteps[0])
   const allUnknowns = facts.features.flatMap(feature => feature.unknowns.map(unknown => ({ unknown, feature })))
   const guess = view === 'feature' && feature && mode === 'learn' && settings.preferences.guessFirst
   const answer = feature ? answers[feature.id] : undefined
   const guessing = guess && !answer
   const search = query.trim().toLowerCase()
-  const filtered = facts.features.filter(item => !search || (humanName(item.name) + ' ' + item.name + ' ' + item.file + ' ' + item.reads.join(' ') + ' ' + item.writes.map(write => write.model).join(' ')).toLowerCase().includes(search))
+  const filtered = facts.features.filter(item => !search || (featureName(item) + ' ' + item.name + ' ' + item.file + ' ' + item.reads.join(' ') + ' ' + item.writes.map(write => write.model).join(' ')).toLowerCase().includes(search))
   const shown = showSteps || search ? filtered : filtered.slice(0, 20)
   const pageCount = Math.max(1, Math.ceil((groups.get(group)?.features.size ?? groups.size) / (group ? mapPageSize : overviewPageSize)))
-  const currentTitle = view === 'feature' && feature ? humanName(feature.name)
+  const currentTitle = view === 'feature' && feature ? featureName(feature)
     : { feature: 'Features', map: 'App map', database: 'Database', unknowns: 'Unknowns', settings: 'Settings' }[view]
 
   function navigate(next: View) {
@@ -75,7 +81,9 @@ export function Workspace({ project, settings, save, onOpenProject, saving }: {
     else if (item.kind === 'group') focusGroup(item.id)
     else { setSelection(item); setSupportingId('') }
   }
-  const selectedId = view === 'feature' ? chosenSteps[0]?.id ?? step?.id : view === 'database' ? selectedModel?.name
+  const selectedId = view === 'feature'
+    ? (step?.id && graph?.nodes.some(node => node.id === 'exit:' + step.id) ? 'exit:' + step.id : active?.id)
+    : view === 'database' ? selectedModel?.name
     : selectedModel ? 'model:' + selectedModel.name : selectedPage ? 'page:' + selectedPage.file : undefined
 
   return <div className={'workspace ' + (dense ? 'dense' : '')}>
@@ -100,24 +108,24 @@ export function Workspace({ project, settings, save, onOpenProject, saving }: {
       {!shown.length && <p className="muted">{search ? 'No matching features.' : 'No features found.'}</p>}
       <ul className="feature-list">{shown.map(item => <li key={item.id}>
         <button title={item.file} aria-current={view === 'feature' && item.id === featureId ? 'page' : undefined} onClick={() => openFeature(item.id)}>
-          <span>{humanName(item.name)}</span><small>{item.file}</small>
+          <span>{featureName(item)}</span><small dir="rtl"><bdi>{item.file}</bdi></small>
         </button>
       </li>)}</ul>
       {!search && filtered.length > 20 && <button onClick={() => setShowSteps(!showSteps)}>{showSteps ? 'Show fewer features' : 'Show all ' + filtered.length + ' features'}</button>}
     </nav>
     <main className="content" id="workspace-content" tabIndex={-1}>
       <div className="view-heading"><h1>{currentTitle}</h1>
-        {view === 'feature' && feature && <p className="location">{feature.file}:{feature.line}</p>}
+        {view === 'feature' && feature && <p className="location path" title={feature.file + ':' + feature.line}><bdi>{feature.file}:{feature.line}</bdi></p>}
       </div>
       {view === 'settings' ? <SettingsPanel settings={settings} save={save} saving={saving} /> :
         view === 'unknowns' ? <section className="full-panel" aria-label="Scan findings">
           <h2>Unknown effects</h2>
           {!allUnknowns.length && <p>No unknown effects were reported. Open a feature to see its known effects.</p>}
           <ul className="findings">{allUnknowns.map(({ unknown, feature }, index) => <li key={index}>
-            <p className="warning">Unknown · {humanName(feature.name)}</p>
+            <p className="warning">Unknown · {featureName(feature)}</p>
             <p>{unknown.reason}</p>
             <button className="text-button location" onClick={() => setDiagnostic(unknown)}>{unknown.file}:{unknown.line}</button>
-            <button className="text-button" onClick={() => openFeature(feature.id)}>Open {humanName(feature.name)}</button>
+            <button className="text-button" onClick={() => openFeature(feature.id)}>Open {featureName(feature)}</button>
           </li>)}</ul>
           <h2>Scan diagnostics</h2>
           {facts.diagnostics.length ? <ul className="findings">{facts.diagnostics.map((item, index) => <li key={index}>
@@ -127,7 +135,7 @@ export function Workspace({ project, settings, save, onOpenProject, saving }: {
           {diagnostic && <Source project={project} site={diagnostic} />}
         </section> :
           <div className="diagram-layout">
-            <div className="diagram-column">
+            <div className={'diagram-column' + (graph?.scrollHeight ? ' diagram-scroll' : '')}>
               {!facts.features.length && <p className="banner">No features found. Open a Next.js App Router folder with route handlers or server actions.</p>}
               {!facts.models.length && <p className="banner">No schema models found. Check that the project has a readable Prisma schema.</p>}
               {!!facts.diagnostics.length && <p className="banner">
@@ -153,6 +161,7 @@ export function Workspace({ project, settings, save, onOpenProject, saving }: {
                 </select></label>
                 {facts.possibleRelations.length > 0 && <span className="legend"><i />Possible link</span>}
               </div>}
+              {view === 'feature' && expanded.size > 0 && <div className="diagram-toolbar"><button onClick={() => { setExpanded(new Set()); setSelection(undefined); setSupportingId('') }}>Collapse expanded steps</button></div>}
               {guessing && feature && <Guess key={feature.id} feature={feature} models={facts.models} onAnswer={answer => setAnswers({ ...answers, [feature.id]: answer })} />}
               {!guessing && graph && <Canvas graph={graph} selected={selectedId} focusId={view === 'database' ? modelFocus : undefined}
                 label={view === 'map' ? 'App map canvas' : view === 'database' ? 'Database diagram' : 'Feature flowchart'} onSelect={select} />}
@@ -163,26 +172,35 @@ export function Workspace({ project, settings, save, onOpenProject, saving }: {
                 {feature.unknowns.length > 0 && <p className="warning"><TriangleAlert aria-hidden /> {feature.unknowns.length} unknown {feature.unknowns.length === 1 ? 'effect' : 'effects'}. <button className="text-button" onClick={() => navigate('unknowns')}>View unknowns</button></p>}
                 {!guessing && <>
                   {guess && answer && <Guess key={feature.id} feature={feature} models={facts.models} answer={answer} onAnswer={() => {}} />}
-                  {settings.preferences.explanations !== 'off' && <section className="reading-block"><h2>Feature summary</h2>
-                    <ul>{featureSummary(feature).map(line => <li key={line}>{line}</li>)}</ul>
-                    {settings.preferences.explanations === 'full' && feature.triggers.length > 0 && <details><summary>Trigger locations</summary><ul>
-                      {feature.triggers.map((trigger, index) => <li className="location" key={index}>{trigger.file}:{trigger.line}</li>)}
-                    </ul></details>}
+                  {settings.preferences.explanations !== 'off' && <section className="reading-block"><h2>What happens</h2>
+                    <p className="feature-story">{featureStory(feature)}</p>
+                    <details><summary>Data effects and trigger locations</summary>
+                      <ul>{featureSummary(feature).map(line => <li key={line}>{line}</li>)}</ul>
+                      {feature.triggers.length > 0 && <ul>{feature.triggers.map((trigger, index) =>
+                        <li className="location" key={index}>{trigger.file}:{trigger.line}</li>)}</ul>}
+                    </details>
                   </section>}
                   <section className="reading-block">
-                    <h2>{chosenSteps.length > 1 ? 'Supporting steps' : 'Selected step'}</h2>
-                    {chosenSteps.length > 1 && <div className="fold-controls">
-                      <label>Step in this group <select value={step?.id} onChange={event => setSupportingId(event.target.value)}>
-                        {chosenSteps.map(node => <option key={node.id} value={node.id}>{explainStep(feature, node).what} · Line {node.line}</option>)}
-                      </select></label>
-                      <button onClick={() => {
-                        setExpanded(new Set([...expanded, ...chosenSteps.map(node => node.id)]))
-                        setSelection({ kind: 'step', ids: [step?.id ?? chosenSteps[0].id] })
-                      }}>Expand these steps</button>
-                    </div>}
-                    {step && <>
-                      <StepExplanation data={explainStep(feature, step)} node={step} preferences={settings.preferences} />
-                      <Source project={project} site={step} />
+                    <h2>Steps</h2>
+                    <ol className="step-list">{steps.map(item => <li key={item.id}>
+                      <button className="text-button" aria-current={active?.id === item.id ? 'step' : undefined}
+                        onClick={() => select(!item.ids.length ? { kind: 'step-summary', id: item.id } : { kind: 'step', ids: item.ids })}>{item.title}</button>
+                    </li>)}</ol>
+                    {active && <>
+                      <h2>Selected step</h2>
+                      {(chosenSteps.length > 1 || active.helper) && <div className="fold-controls">
+                        <label>Step detail <select value={step?.id ?? ''} onChange={event => setSupportingId(event.target.value)}>
+                          {active.helper && <option value="">Helper overview</option>}
+                          {chosenSteps.map(node => <option key={node.id} value={node.id}>{stepHeadline(feature, node)} · Line {node.line}</option>)}
+                        </select></label>
+                        {active.helper && <button onClick={() => {
+                          setExpanded(new Set([...expanded, active.helper!]))
+                          const target = step ?? chosenSteps.find(node => node.kind !== 'external') ?? chosenSteps[0]
+                          setSelection(target && { kind: 'step', ids: [target.id] })
+                        }}>Expand {active.title}</button>}
+                      </div>}
+                      <StepExplanation data={explainTeachingStep(feature, active, step)} node={step} preferences={settings.preferences} />
+                      <Source project={project} site={step ?? active.site} />
                     </>}
                   </section>
                   {onOpenProject && !settings.guessOffered && mode === 'learn' && <section className="reading-block"><h2><CircleHelp aria-hidden /> Guess first</h2>
@@ -197,12 +215,18 @@ export function Workspace({ project, settings, save, onOpenProject, saving }: {
               {(view === 'map' || view === 'database') && <>
                 {settings.preferences.explanations !== 'off' && <section className="reading-block"><h2>{view === 'map' ? 'App map summary' : 'Database summary'}</h2>
                   <ul>{diagramSummary(facts, view).map(line => <li key={line}>{line}</li>)}</ul>
+                  <details><summary>Tables read and written</summary>
+                    <p>Reads {list(facts.features.flatMap(feature => feature.reads)) || 'none'}.</p>
+                    <p>Writes {list(facts.features.flatMap(feature => feature.writes.map(write => write.model))) || 'none'}.</p>
+                  </details>
                 </section>}
-                {selectedModel && <section className="reading-block"><h2>Model details</h2><ModelDetails model={selectedModel} facts={facts} onFeature={openFeature} />
+                {selectedModel && <section className="reading-block"><h2>Model details</h2>{view === 'database' && selectedModel.fields.length > 4 && <button onClick={() => {
+                    setExpandedModels(previous => { const next = new Set(previous); if (!next.delete(selectedModel.name)) next.add(selectedModel.name); return next })
+                  }}>{expandedModels.has(selectedModel.name) ? 'Show fewer fields on diagram' : 'Show all fields on diagram'} ({countOf(selectedModel.fields.length, 'field')})</button>}<ModelDetails model={selectedModel} facts={facts} onFeature={openFeature} />
                   <Source project={project} site={selectedModel} />
                 </section>}
                 {selectedPage && <section className="reading-block"><h2>Page details</h2><p>{selectedPage.route}</p><Source project={project} site={selectedPage} /></section>}
-                {!selection && <p className="muted">{view === 'map' ? 'Choose a route group to see pages, features and the data they touch.' : 'Choose a model to see fields and relations.'}</p>}
+                {!selection && <p className="muted">{view === 'map' ? group ? 'Choose a feature to follow its steps, or choose a table to see its fields.' : 'Choose a route group to see pages, features and the data they touch.' : 'Choose a model to see fields and relations.'}</p>}
               </>}
             </aside>
           </div>}

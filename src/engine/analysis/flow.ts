@@ -1,9 +1,11 @@
 import { Node } from 'ts-morph'
-import type { FlowEdge, FlowNode, Unknown, Write } from '../../shared/index.js'
+import type { FlowEdge, FlowNode, QueryDetail, Unknown, Write } from '../../shared/index.js'
 import { location } from '../project/compiler.js'
+import { condition, describe } from './teaching.js'
 import type { Frame } from './values.js'
 
 export class Flow {
+  readonly exits = new Set<string>()
   readonly nodes: FlowNode[] = []
   readonly edges: FlowEdge[] = []
   readonly reads = new Set<string>()
@@ -14,7 +16,7 @@ export class Flow {
   private readonly edgeIds = new Set<string>()
   private readonly contextIds = new Map<Node, number>()
 
-  step(site: Node, kind: FlowNode['kind'], text: string, frame?: Frame, detail?: { model: string; op: string }) {
+  step(site: Node, kind: FlowNode['kind'], text: string, frame?: Frame, detail?: Partial<Pick<FlowNode, 'model' | 'op' | 'query' | 'relatedTo' | 'call' | 'transactionSize' | 'transactionKey' | 'checkMode' | 'stopValue' | 'stopTarget'>>) {
     const context = frame?.stack.map(call => {
       const known = this.contextIds.get(call)
       if (known !== undefined) return known
@@ -31,10 +33,29 @@ export class Flow {
       id = String(this.nodes.length)
       byKind.set(key, id)
       const comments = authorComments(site)
-      this.nodes.push({ id, kind, text, ...location(site), ...detail, ...(comments.length ? { comments } : {}) })
+      const frames = frame?.displayFrames ?? []
+      const description = kind === 'check' && !['optional', 'nullish', 'switch'].includes(detail?.checkMode ?? '')
+        ? describe(() => ({ yes: condition(site), no: condition(site, true) })) : undefined
+      this.nodes.push({ id, kind, text, ...location(site), ...detail,
+        ...(frames.length && { frames }), ...(description && { condition: description }),
+        ...(comments.length && { comments }),
+      })
       if (position) {
         this.unknownSites.set(position,id)
         this.unknowns.push({ ...location(site), reason: text })
+      }
+    } else {
+      const existing = this.nodes[Number(id)]
+      if (existing.stopTarget !== detail?.stopTarget) existing.stopTarget = undefined
+      if (existing.query && JSON.stringify(existing.query) !== JSON.stringify(detail?.query)) existing.query = undefined
+      if (existing.call && JSON.stringify(existing.call) !== JSON.stringify(detail?.call)) {
+        const before = existing.call, next = detail?.call
+        existing.call = before.name === next?.name && before.module === next.module
+          ? { name: before.name, module: before.module, plumbing: before.plumbing && next.plumbing } : undefined
+      }
+      if (kind === 'check' && detail?.checkMode === undefined && existing.checkMode !== undefined) {
+        existing.checkMode = undefined
+        existing.condition = describe(() => ({ yes: condition(site), no: condition(site, true) }))
       }
     }
     if (frame) {
@@ -53,21 +74,22 @@ export class Flow {
     return id
   }
 
-  read(site: Node, model: string, op: string, frame: Frame) {
+  read(site: Node, model: string, op: string, frame: Frame, detail?: { query?: QueryDetail; relatedTo?: string }) {
     this.reads.add(model)
-    this.step(site, 'read', model + '.' + op, frame, { model, op })
+    return this.step(site, 'read', model + '.' + op, frame, { model, op, ...detail })
   }
 
-  write(site: Node, model: string, op: string, frame: Frame) {
+  write(site: Node, model: string, op: string, frame: Frame, query?: QueryDetail) {
     const key = model + '.' + op
     this.writes.set(key, { model, op, conditional: true })
     frame.writes.add(key)
     frame.mayWrites.add(key)
-    this.step(site, 'write', key, frame, { model, op })
+    return this.step(site, 'write', key, frame, { model, op, query })
   }
 
   finish(paths: Frame[], tails: Frame[]) {
     const normal = paths.filter(path => path.kind === 'return' || path.kind === 'next')
+    for (const path of normal) for (const edge of path.predecessors.values()) this.exits.add(edge.from)
     // Redirect-only actions have no ordinary return. Use the explicit terminal fallthrough,
     // which excludes guard and catch exits encountered before the last statement.
     const successes = normal.length ? normal : tails

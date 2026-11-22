@@ -45,6 +45,7 @@ export interface Frame {
   capture: boolean
   receiver?: Value
   stack: Node[]
+  displayFrames?: import('../../shared/index.js').CallFrame[]
 }
 
 export function clone(frame: Frame, patch: Partial<Frame> = {}): Frame {

@@ -2,6 +2,7 @@ import { Node, SyntaxKind, VariableDeclarationKind, type Block, type Node as Ast
 import { functionNode, references, unwrap } from '../project/syntax.js'
 import { joinValues, sameValue } from './join.js'
 import { assign, parameterValue } from './bindings.js'
+import { callFrame } from './teaching.js'
 import type { Walker } from './walker.js'
 import { alternatives, clone, empty, hasPendingEdge, primitive, properties, settle, truth, unknown, type Frame, type Value } from './values.js'
 
@@ -117,8 +118,20 @@ function narrow(input: AstNode, frame: Frame, expected: boolean): Frame {
 }
 
 function completeReturn(walk: Walker, site: AstNode, path: Frame): Frame {
-  if (hasPendingEdge(path)) walk.flow.step(site, 'stop', 'return', path)
+  if (hasPendingEdge(path)) walk.flow.step(site, 'stop', 'return', path, { stopValue: returnValue(site) })
   return { ...path, kind:'return' }
+}
+
+function returnValue(site: AstNode) {
+  if (!Node.isReturnStatement(site)) return
+  const expression = site.getExpression()
+  if (!expression) return
+  if (Node.isNullLiteral(expression)) return 'null'
+  if (Node.isObjectLiteralExpression(expression)) {
+    const property = expression.getProperty('error')
+    const value = property && Node.isPropertyAssignment(property) && property.getInitializer()
+    if (value && Node.isStringLiteral(value)) return value.getLiteralText()
+  }
 }
 
 function attempt(walk: Walker, node: import('ts-morph').TryStatement, frame: Frame): Frame[] {
@@ -165,7 +178,7 @@ function switchPaths(walk: Walker, node: import('ts-morph').SwitchStatement, fra
           if (candidate.kind !== 'next') { stopped.push(candidate); return [] }
           const value = candidate.value
           const match = selected.kind === 'primitive' && value.kind === 'primitive' ? selected.value === value.value : undefined
-          walk.flow.step(clause.getExpression(),'check',clause.getExpression().getText(),candidate)
+          walk.flow.step(clause.getExpression(),'check',clause.getExpression().getText(),candidate,{ checkMode: 'switch' })
           if (match !== false) entries.set(index, [clone(candidate,{edge:'case ' + clause.getExpression().getText()})])
           return match === true ? [] : [clone(candidate,{edge:'no match'})]
         })))
@@ -192,6 +205,9 @@ function resume(path: Frame): Frame {
 
 type Loop = import('ts-morph').ForStatement | import('ts-morph').WhileStatement | import('ts-morph').DoStatement
 function loop(walk: Walker, node: Loop, frame: Frame): Frame[] {
+  const outer = frame.displayFrames
+  const retry = retryRoutine(node)
+  if (retry) frame = { ...frame, displayFrames: [...(outer ?? []), callFrame(node, node, 'Retry on error', frame, 'retry')] }
   const init = Node.isForStatement(node) ? node.getInitializer() : undefined
   const increment = Node.isForStatement(node) ? node.getIncrementor() : undefined
   const cond = Node.isForStatement(node) ? node.getCondition() : node.getExpression()
@@ -218,13 +234,27 @@ function loop(walk: Walker, node: Loop, frame: Frame): Frame[] {
           walk.markDead(body)
           exits.push(no)
           return []
-        })
+        }, 'loop')
       })
       const joined = walk.merge(node,back)
       return { exits:[...exits, ...joined.filter(end => end.kind !== 'next')], back:joined.find(end => end.kind === 'next') }
     }
     return loopDataflow(walk,node,start,iteration,Node.isDoStatement(node))
-  })
+  }).map(path => retry ? { ...path, displayFrames: outer } : path)
+}
+
+function retryRoutine(node: Loop) {
+  const condition = Node.isForStatement(node) ? node.getCondition() : node.getExpression()
+  if (condition && condition.getKind() !== SyntaxKind.TrueKeyword) return false
+  const body = node.getStatement()
+  const statements = Node.isBlock(body) ? body.getStatements() : [body]
+  const attempt = statements.length === 1 && statements[0]
+  if (!attempt || !Node.isTryStatement(attempt) || attempt.getFinallyBlock()) return false
+  const catcher = attempt.getCatchClause()
+  const success = attempt.getTryBlock().getStatements().at(-1)
+  if (!catcher || !success || !Node.isReturnStatement(success) || !success.getExpression()) return false
+  const failure = catcher.getBlock().getStatements().at(-1)
+  return !failure || !(Node.isReturnStatement(failure) || Node.isThrowStatement(failure) || Node.isBreakStatement(failure))
 }
 
 function loopDataflow(

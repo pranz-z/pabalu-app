@@ -1,5 +1,6 @@
 import { Node, type Node as AstNode } from 'ts-morph'
 import { functionNode, importSite, references, staticKey, unwrap } from '../project/syntax.js'
+import { callFrame, describe, externalDetail, withDisplayFrame } from './teaching.js'
 import type { Walker } from './walker.js'
 import { joinValues } from './join.js'
 import { errorBuiltins, functionScope, functionValue, parameterValue } from './bindings.js'
@@ -145,7 +146,9 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
     }
   }
   if (target.kind === 'external' && target.module === 'next/navigation' && terminators.has(target.name ?? '')) {
-    return [walk.terminate(site,frame,target.name!)]
+    const targetArgument = args[0]
+    const destination = targetArgument?.kind === 'primitive' && typeof targetArgument.value === 'string' ? targetArgument.value : undefined
+    return [walk.terminate(site,frame,target.name!,destination)]
   }
   if (target.kind === 'external' && target.module === 'next-auth' && ['default','NextAuth'].includes(target.name ?? '')) {
     return [settle(frame, { kind:'external', module:'next-auth', auth:{ key:'*', config:args[0] ?? unknown } })]
@@ -195,7 +198,12 @@ function local(walk: Walker, target: Extract<Value,{ kind:'fn' }>, args: Value[]
   }
   walk.covered.add(site)
   const instance: Value | undefined = construct ? { kind:'object', props:new Map() } : undefined
-  const start = clone(frame, { receiver: instance ?? receiver ?? target.receiver, stack:[...frame.stack,site] })
+  const parent = node.getParent()
+  const name = ('getName' in node ? node.getName() : undefined) ??
+    (Node.isVariableDeclaration(parent) || Node.isPropertyAssignment(parent) ? parent.getName() : undefined)
+  const display = frame.stack.length && name ? callFrame(site, node, name, frame) : undefined
+  const start = withDisplayFrame(frame, display, displayFrames =>
+    clone(frame, { receiver: instance ?? receiver ?? target.receiver, stack:[...frame.stack,site], displayFrames }))
   const scoped = functionScope(node)
   const restore = new Set(scoped)
   for (const [decl,value] of target.closure ?? []) {
@@ -237,7 +245,7 @@ function local(walk: Walker, target: Extract<Value,{ kind:'fn' }>, args: Value[]
         if (previous) path.env.set(decl, previous)
         else path.env.delete(decl)
       }
-      const out = { ...path, receiver: frame.receiver, stack:frame.stack }
+      const out = { ...path, receiver: frame.receiver, stack:frame.stack, displayFrames:frame.displayFrames }
       if ((path.kind === 'throw' || path.kind === 'terminate') && async && !observe) {
         return { ...out, kind:'next', label:undefined, value:promise(path,path.value,true,path.label) }
       }
@@ -318,11 +326,12 @@ function externalCall(walk: Walker, target: Value, args: Value[], site: AstNode,
   // The independent reference sweep checks callback bodies originating in those arguments.
   const risk = args.some(arg => capabilities(arg, frame)) || capabilities(target, frame)
   if (risk) walk.report(site, 'External call may reach Prisma effects through a passed or retained client', frame)
-  walk.flow.step(site, 'external', site.getText().slice(0,180), frame)
+  const call = describe(() => externalDetail(site, target, args, risk))
+  walk.flow.step(site, 'external', site.getText().slice(0,180), frame, { call })
   const value = risk ? { kind:'external' as const, risk:true } : dataResult(target,site)
   return [
     settle(frame,value),
-    ...(frame.capture ? [walk.stop(site,clone(frame),'Call may throw')] : []),
+    ...(frame.capture ? [walk.stop(site,clone(frame),'Call may throw',call)] : []),
   ]
 }
 
@@ -357,7 +366,8 @@ function dataResult(target: Value, site: AstNode): Value {
 
 function auth(walk: Walker, boundary: NonNullable<Extract<Value,{kind:'external'}>['auth']>, args: Value[], site: AstNode, frame: Frame): Frame[] {
   if (args.some(arg => capabilities(arg,frame))) walk.report(site,'NextAuth call receives a Prisma client',frame)
-  walk.flow.step(site,'external','NextAuth.' + boundary.key,frame)
+  const display = callFrame(site, site, boundary.key, frame, 'auth')
+  walk.flow.step(site,'external','NextAuth.' + boundary.key,frame, { call: { module: 'next-auth', name: boundary.key, boundaryKey: display.key } })
   const config = shape(boundary.config,frame)
   if (!config) {
     walk.report(site,'Unresolved NextAuth callbacks or events',frame)
@@ -370,7 +380,8 @@ function auth(walk: Walker, boundary: NonNullable<Extract<Value,{kind:'external'
     const fields = shape(section,frame)
     if (!fields) { walk.report(site,'Unresolved NextAuth ' + key,frame); continue }
     for (const fn of fields.values()) {
-      paths = walk.merge(site, paths.flatMap(path => path.kind !== 'next' ? [path] : [path, ...walk.invoke(fn, [],site,clone(path),true)]))
+      paths = walk.merge(site, paths.flatMap(path => path.kind !== 'next' ? [path] : [path, ...withDisplayFrame(path, display, displayFrames => walk.invoke(fn, [], site, clone(path, { displayFrames }), true)
+        .map(result => ({ ...result, displayFrames: path.displayFrames })))]))
     }
   }
   return paths.map(path => path.kind === 'next' ? settle(path,external) : path)

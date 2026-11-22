@@ -1,30 +1,26 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { glossary } from '../src/explain/glossary.js'
-import { explainStep, humanName, unknownSummary } from '../src/explain/index.js'
+import { explainStep, featureName, unknownSummary } from '../src/explain/index.js'
 import type { Feature, FlowNode, Location, Model, ProjectFacts } from '../src/shared/index.js'
 import type { ProjectView, Snippet } from '../src/shared/local.js'
 import type { Preferences } from '../src/shared/preferences.js'
 import { api, bootstrap } from './api.js'
 
-export function preferredFeature(features: Feature[]) {
-  return features.find(feature => feature.nodes.some(node => node.kind === 'transaction')) ??
-    features.find(feature => feature.writes.length > 0) ?? features[0]
-}
-
 export function StepExplanation({ data, node, preferences }: {
-  data: ReturnType<typeof explainStep>; node: FlowNode; preferences: Preferences
+  data: ReturnType<typeof explainStep>; node?: FlowNode; preferences: Preferences
 }) {
   return <div className="step-explanation">
-    <h3>{data.what}</h3>
-    {(preferences.explanations !== 'off' || node.kind === 'unknown') && <dl>
-      {preferences.explanations === 'full' && <><dt>What</dt><dd>{data.what}.</dd></>}
+    <h3>{data.title}</h3>
+    {(preferences.explanations !== 'off' || node?.kind === 'unknown') && <dl>
+      {preferences.explanations === 'full' && <><dt>What</dt><dd>{data.what}</dd></>}
+      {(preferences.explanations === 'short' || node?.kind === 'unknown' && preferences.explanations === 'off') && <><dt>What</dt><dd>{data.what}</dd></>}
       <dt>Rules</dt><dd>{data.rules || 'No additional rule was recorded for this step.'}</dd>
       {preferences.explanations === 'full' && <>
         <dt>Why</dt><dd>{data.why.length ? data.why.map((comment, i) => <blockquote key={i}>{comment}</blockquote>) : 'No reason recorded.'}</dd>
       </>}
       {preferences.explanations !== 'off' && <><dt>Concept</dt><dd>{data.concept}{preferences.glossary && <span className="glossary-hint">{glossary[data.concept]}</span>}</dd></>}
     </dl>}
-    {node.kind !== 'entry' && node.kind !== 'unknown' && <code className="code-detail">{node.text}</code>}
+    {node && node.kind !== 'entry' && node.kind !== 'unknown' && <code className="code-detail">{node.text}</code>}
   </div>
 }
 
@@ -44,12 +40,18 @@ export function Source({ project, site }: { project: ProjectView; site: Location
   }, [id, key, site.line])
   const current = result?.key === key ? result : undefined
   const snippet = bootstrap.mode === 'export' ? project.snippets?.[key] : current?.snippet
+  const code = useRef<HTMLPreElement>(null)
+  const active = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const panel = code.current, line = active.current
+    if (panel && line) panel.scrollTop = Math.max(0, line.offsetTop - panel.clientHeight / 2 + line.offsetHeight / 2)
+  }, [snippet, site.line])
   return <section className="source">
     <h3>Source</h3>
-    <p className="location">{site.file}:{site.line}</p>
-    {snippet ? <pre tabIndex={0} aria-label="Source code"><code>{snippet.lines.map((line, i) => {
+    <p className="location path" title={site.file + ':' + site.line}><bdi>{site.file}:{site.line}</bdi></p>
+    {snippet ? <pre ref={code} tabIndex={0} aria-label="Source code"><code>{snippet.lines.map((line, i) => {
       const number = snippet.start + i
-      return <span key={number} className={number === site.line ? 'source-active' : ''}><span className="line-number">{number}</span> {line}{'\n'}</span>
+      return <span key={number} ref={number === site.line ? active : undefined} className={number === site.line ? 'source-active' : ''}><span className="line-number">{number}</span> {line}</span>
     })}</code></pre> :
       <p className="muted" role="status">{current?.error || (!id || bootstrap.mode === 'export' ? 'A source excerpt is unavailable for this location.' : 'Loading source…')}</p>}
   </section>
@@ -68,7 +70,7 @@ export function ModelDetails({ model, facts, onFeature }: { model: Model; facts:
     {relations.length > 0 && <><h4>Declared relations</h4><ul>{relations.map((link, index) => <li key={index}>{link.from}.{link.field} → {link.to}</li>)}</ul></>}
     {links.length > 0 && <><h4>Possible links</h4><ul>{links.map((link, index) => <li key={index}>{link.from}.{link.field} → {link.to}. Possible link, not enforced by the database.</li>)}</ul></>}
     {uses.length > 0 && <><h4>Features using this model</h4><ul className="link-list">{uses.map(feature => <li key={feature.id}>
-      <button className="text-button" onClick={() => onFeature(feature.id)}>{humanName(feature.name)}</button>
+      <button className="text-button" onClick={() => onFeature(feature.id)}>{featureName(feature)}</button>
     </li>)}</ul></>}
   </>
 }

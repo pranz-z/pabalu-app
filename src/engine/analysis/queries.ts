@@ -1,5 +1,6 @@
 import type { Node } from 'ts-morph'
 import type { Model } from '../../shared/index.js'
+import { callFrame, describe, queryDetail, withDisplayFrame } from './teaching.js'
 import type { Walker } from './walker.js'
 import { alternatives, clone, data, empty, external, promise, shape, type Frame, type Value } from './values.js'
 
@@ -22,9 +23,13 @@ export function prismaCall(walk: Walker, op: Extract<Value,{ kind:'operation' }>
       return [{ ...frame, value: { kind: 'client' } }]
     }
     if (op.name === '$transaction') {
-      walk.flow.step(site, 'transaction', '$transaction', frame)
       const callback = args[0]
-      if (callback && alternatives(callback).every(item => item.kind === 'fn')) return walk.invoke(callback, [{kind: 'client'}], site, frame, observe)
+      const display = callFrame(site, site, '$transaction', frame, 'transaction')
+      walk.flow.step(site, 'transaction', '$transaction', frame, { transactionKey: display.key, transactionSize: callback?.kind === 'array' && !callback.open ? callback.entries.length : undefined })
+      if (callback && alternatives(callback).every(item => item.kind === 'fn')) {
+        return withDisplayFrame(frame, display, displayFrames => walk.invoke(callback, [{kind: 'client'}], site, { ...frame, displayFrames }, observe)
+          .map(result => ({ ...result, displayFrames: frame.displayFrames })))
+      }
       if (callback?.kind === 'array' && !callback.open) return [{ ...frame, value: promise(frame,external) }]
       walk.report(site, 'Unresolved Prisma transaction body or batch', frame)
       return [{ ...frame, value: external }]
@@ -39,14 +44,15 @@ export function prismaCall(walk: Walker, op: Extract<Value,{ kind:'operation' }>
   }
   walk.queryCalls.add(site)
   const failure = frame.capture ? clone(frame) : undefined
-  if (reads.has(op.name)) walk.flow.read(site, model.name, op.name, frame)
-  else walk.flow.write(site, model.name, op.name, frame)
+  const query = describe(() => queryDetail(op.name, args, frame))
+  const queryId = reads.has(op.name) ? walk.flow.read(site, model.name, op.name, frame, { query })
+    : walk.flow.write(site, model.name, op.name, frame, query)
   for (const argument of args[0] ? alternatives(args[0]) : []) {
     const options = shape(argument, frame)
     if (!options) walk.report(site, 'Cannot determine Prisma query options', frame)
     else {
       for (const [key,value] of options) {
-        if (relations.has(key)) relationReads(walk, model, value, key, site, frame)
+        if (relations.has(key)) relationReads(walk, model, value, key, site, frame, queryId)
         if (writes.has(op.name) && (key === 'data' || (op.name === 'upsert' && (key === 'create' || key === 'update')))) {
           writeData(walk, model, value, site, frame)
         }
@@ -62,9 +68,9 @@ function isAbsent(value: Value) {
   return value.kind === 'primitive' && (value.value === false || value.value === null || value.value === undefined)
 }
 
-function relationReads(walk: Walker, model: Model, value: Value, mode: string, site: Node, frame: Frame, depth = 0) {
+function relationReads(walk: Walker, model: Model, value: Value, mode: string, site: Node, frame: Frame, queryId: string, depth = 0) {
   if (value.kind === 'alternatives') {
-    for (const item of value.items) relationReads(walk, model, item, mode, site, frame, depth)
+    for (const item of value.items) relationReads(walk, model, item, mode, site, frame, queryId, depth)
     return
   }
   if (isAbsent(value) || (value.kind === 'primitive' && value.value === true)) return
@@ -73,7 +79,7 @@ function relationReads(walk: Walker, model: Model, value: Value, mode: string, s
     return
   }
   if (value.kind === 'array') {
-    for (const entry of value.entries) relationReads(walk, model, entry, mode, site, frame, depth + 1)
+    for (const entry of value.entries) relationReads(walk, model, entry, mode, site, frame, queryId, depth + 1)
     if (!value.open) return
   }
   const fields = shape(value, frame)
@@ -83,7 +89,7 @@ function relationReads(walk: Walker, model: Model, value: Value, mode: string, s
   }
   for (const [key, child] of fields) {
     if (relations.has(key) || logical.has(key) || (key === '_count' && mode !== 'orderBy')) {
-      relationReads(walk, model, child, relations.has(key) ? key : mode, site, frame, depth + 1)
+      relationReads(walk, model, child, relations.has(key) ? key : mode, site, frame, queryId, depth + 1)
       continue
     }
     const destination = model.fields.find(field => field.name === key)
@@ -95,8 +101,8 @@ function relationReads(walk: Walker, model: Model, value: Value, mode: string, s
         walk.report(site,'Cannot determine whether relation ' + key + ' is queried',frame)
         continue
       }
-      if (target.kind !== 'type') walk.flow.read(site,target.name,mode,frame)
-      if (mode !== 'orderBy' || option.kind !== 'primitive') relationReads(walk,target,option,mode,site,frame,depth + 1)
+      if (target.kind !== 'type') walk.flow.read(site,target.name,mode,frame,{ relatedTo: queryId })
+      if (mode !== 'orderBy' || option.kind !== 'primitive') relationReads(walk,target,option,mode,site,frame,queryId,depth + 1)
     }
   }
 }

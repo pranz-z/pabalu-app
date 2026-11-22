@@ -46,7 +46,7 @@ function expression(walk: Walker, input: AstNode, frame: Frame, observe: boolean
       }, no => {
         walk.markDead(node.getWhenTrue())
         return walk.eval(node.getWhenFalse(), no, observe)
-      }))
+      }, 'value'))
   }
   if (Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node)) {
     const argument = Node.isElementAccessExpression(node) ? node.getArgumentExpression() : undefined
@@ -70,7 +70,7 @@ function expression(walk: Walker, input: AstNode, frame: Frame, observe: boolean
           })
         }
         return node.hasQuestionDotToken() && nullish(receiver) === undefined
-          ? walk.branch(node,start,undefined,access,no => [settle(no,empty)]) : access(start)
+          ? walk.branch(node,start,undefined,access,no => [settle(no,empty)], 'optional') : access(start)
       })
     })
   }
@@ -97,7 +97,7 @@ function expression(walk: Walker, input: AstNode, frame: Frame, observe: boolean
           return [settle(candidate, empty)]
         }
         return node.hasQuestionDotToken() && nullish(callee) === undefined
-          ? walk.branch(node,candidate,undefined,yes => run(callee,yes),no => [settle(no,empty)])
+          ? walk.branch(node,candidate,undefined,yes => run(callee,yes),no => [settle(no,empty)], 'optional')
           : run(callee,candidate)
       })
     })
@@ -165,7 +165,7 @@ function binary(walk: Walker, node: import('ts-morph').BinaryExpression, frame: 
         const items = alternatives(initial).filter(value => test(value) !== and.has(op))
         return [settle(p,items.length ? joinValues(items) : initial)]
       }
-      return walk.branch(left,path,condition,and.has(op) ? next : skip,and.has(op) ? skip : next)
+      return walk.branch(left,path,condition,and.has(op) ? next : skip,and.has(op) ? skip : next, coalesce.has(op) ? 'nullish' : 'value')
     }
     return walk.eval(right,path,observe).flatMap(result => {
       if (result.kind !== 'next' || op === SyntaxKind.CommaToken) return [result]

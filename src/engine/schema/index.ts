@@ -102,9 +102,18 @@ export function readSchema(files: Map<string, string>, diagnostics: Diagnostic[]
           model.fields.push({
             name: property.name, type: format(property.fieldType), optional: !!property.optional, list: !!property.array,
             file, line: property.location?.startLine ?? model.line,
+            ...(property.attributes?.some(attr => attr.name === 'id' || attr.name === 'unique') && { key: true }),
             ...(defaultArg && { default: format(defaultArg.value) }),
             ...(mapArg && { mappedName: unquote(format(mapArg.value)) }),
           })
+        }
+        for (const field of model.fields) if (usedScalars.has(field.name)) field.foreignKey = true
+        for (const attribute of block.properties) {
+          if (attribute.type !== 'attribute' || !['id', 'unique'].includes(attribute.name)) continue
+          const value = attribute.args[0]?.value
+          const items = Array.isArray(value) ? value : value && typeof value === 'object' && value.type === 'array' ? value.args : []
+          for (const field of model.fields) if (items.some(item => typeof item === 'string' ? item === field.name
+            : item && typeof item === 'object' && !Array.isArray(item) && item.type === 'function' && item.name === field.name)) field.key = true
         }
         if (models.some(existing => existing.name === model.name)) diagnostics.push({ file, line: model.line, message: 'Duplicate Prisma type ' + model.name })
         else models.push(model)

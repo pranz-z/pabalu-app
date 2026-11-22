@@ -29,14 +29,14 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
     } catch {
       walker.report(entry.site,'Unable to complete the reference sweep. Additional effects may be reachable.')
     }
-    const { reads, writes, nodes, edges, unknowns } = walker.flow
-    const { id, name, file, line, triggers } = entry
+    const { reads, writes, nodes, edges, unknowns, exits } = walker.flow
+    const { id, name, file, line, triggers, route, method } = entry
     const entryNode = nodes.find(node => node.kind === 'entry')
     if (entryNode) {
       const connected = new Set(edges.map(edge => edge.to))
       for (const node of nodes) if (node.kind === 'unknown' && !connected.has(node.id)) edges.push({from:entryNode.id,to:node.id,label:'may reach'})
     }
-    return { id, name, file, line, triggers, reads:[...reads], writes:[...writes.values()], nodes, edges, unknowns }
+    return { id, name, file, line, triggers, route, method, exits: [...exits], reads:[...reads], writes:[...writes.values()], nodes, edges, unknowns }
   })
   detectUnsupported(project.getSourceFiles(), diagnostics)
   return { features, models, declaredRelations, possibleRelations, pages, symbolHashes:{...schemaHashes,...symbolHashes}, diagnostics }

@@ -1,4 +1,4 @@
-import type { Feature, FlowNode, ProjectFacts } from '../shared/index.js'
+import type { Feature, FlowNode, ProjectFacts, QueryField } from '../shared/index.js'
 import type { Concept } from './glossary.js'
 
 export function humanName(name: string) {
@@ -7,49 +7,224 @@ export function humanName(name: string) {
   return words ? words[0].toUpperCase() + words.slice(1) : 'Unnamed feature'
 }
 
-const actions = new Map(Object.entries({
-  create: 'Create a row', createMany: 'Create rows', createManyAndReturn: 'Create rows and return them',
-  update: 'Update a row', updateMany: 'Update matching rows', updateManyAndReturn: 'Update matching rows and return them',
-  upsert: 'Create or update a row', delete: 'Delete a row', deleteMany: 'Delete matching rows',
-  findUnique: 'Look up a row', findUniqueOrThrow: 'Look up a required row',
-  findFirst: 'Find the first matching row', findFirstOrThrow: 'Find a required matching row',
-  findMany: 'Find matching rows', aggregate: 'Calculate totals or other statistics', groupBy: 'Group rows and calculate results',
-  count: 'Count rows', connect: 'Link rows', disconnect: 'Unlink rows', set: 'Replace links',
-  connectOrCreate: 'Find or create a row and link it',
-}))
+export function featureName(feature: Feature) {
+  return feature.method && feature.route ? feature.method + ' ' + feature.route
+    : humanName(feature.name).replace(/ action$/i, '')
+}
 
-function stopWhat(text: string) {
-  if (/^(?:permanentRedirect|redirect)\(/.test(text)) return 'Send the browser to another location'
-  if (text.startsWith('notFound(')) return 'Show a not-found response'
-  if (text.startsWith('forbidden(')) return 'Deny access'
-  if (text.startsWith('unauthorized(')) return 'Require authorization'
-  if (text === 'return') return 'Return from this function'
-  if (text === 'complete') return 'Finish this path'
-  return 'Raise an error'
+const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
+const upper = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+const sentence = (text: string) => /[.!?]["”]?$/.test(text) ? text : text + '.'
+export const list = (items: string[]) => new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format([...new Set(items)])
+export const countOf = (count: number, unit: string) => count + ' ' + unit + (count === 1 ? '' : 's')
+
+export function entryHeadline(feature: Feature) {
+  if (feature.route && feature.method) return 'A request arrives: ' + featureName(feature)
+  const submit = feature.triggers.find(trigger => trigger.kind === 'action' || trigger.kind === 'formAction')
+  if (submit) return 'Someone submits ' + (submit.label ?? featureName(feature))
+  if (feature.triggers.some(trigger => trigger.kind === 'event')) return 'A page event starts ' + featureName(feature)
+  if (feature.triggers.some(trigger => trigger.kind === 'call')) return 'The app calls ' + featureName(feature)
+  return 'Run ' + featureName(feature)
+}
+
+function quoted(message: string) {
+  return JSON.stringify(message)
 }
 
 export function stopDetail(node: FlowNode) {
-  return node.text.match(/^(?:(?:new\s+)?(?:Error|TypeError|RangeError)|(?:permanentRedirect|redirect))\(\s*(['"])([^'"\r\n]*)\1\s*\)$/)?.[2] ?? node.text
+  return node.stopTarget ?? node.text.match(/^(?:(?:new\s+)?(?:Error|TypeError|RangeError)|(?:permanentRedirect|redirect))\(\s*(['"])(.*?)\1\s*\)$/s)?.[2] ?? node.text
 }
 
-export function stepHeadline(feature: Feature, node: FlowNode): string {
-  switch (node.kind) {
-    case 'entry': return 'Start ' + humanName(feature.name).toLowerCase()
-    case 'check': return 'Check a condition'
-    case 'stop': return stopWhat(node.text)
-    case 'read': case 'write': {
-      const action = actions.get(node.op ?? '') ?? (node.kind === 'read' ? 'Read data' : 'Change data')
-      return node.model ? action + ' in ' + node.model : action
+export function stopHeadline(node: FlowNode) {
+  const text = node.text, detail = stopDetail(node)
+  if (/^(?:permanentRedirect|redirect)\(/.test(text)) return detail === text ? 'Redirect to the destination in code' : 'Go to ' + detail
+  if (text.startsWith('notFound(')) return 'Return a not-found response'
+  if (text.startsWith('forbidden(')) return 'Deny access'
+  if (text.startsWith('unauthorized(')) return 'Require authorization'
+  if (text === 'return') return node.stopValue === 'null' ? 'Return no value' : node.stopValue !== undefined ? 'Return an error result' : 'Return from this function'
+  if (text === 'complete') return 'Finish this path'
+  if (text === 'Call may throw') return node.call?.name ? 'If ' + node.call.name + ' throws' : 'If the call throws'
+  return detail === text ? 'Throw the error shown in code' : 'Raise an error: ' + detail
+}
+
+export function plumbing(node: FlowNode) {
+  return node.kind === 'external' && !!node.call?.plumbing
+}
+
+export function errorConstructor(node: FlowNode) {
+  return plumbing(node) && /Error$/.test(node.call!.name)
+}
+
+export function stopConsequence(feature: Feature, node: FlowNode) {
+  const caught = feature.edges.some(edge => edge.from === node.id && edge.label === 'catch')
+  const detail = stopDetail(node)
+  if (caught) return node.text === 'Call may throw' ? 'Continues in the error handler if this call throws'
+    : detail === node.text ? 'Continues in the error handler' : 'Passes ' + quoted(detail) + ' to the error handler'
+  if (/^(?:permanentRedirect|redirect)\(/.test(node.text)) {
+    return detail === node.text ? 'Redirects to the destination in code' : 'Goes to ' + detail
+  }
+  if (detail !== node.text) return 'Raises an error: ' + detail
+  if (node.text === 'return' && node.stopValue !== undefined) return node.stopValue === 'null' ? 'Returns null' : 'Returns an error result: ' + node.stopValue
+  return ({
+    return: 'Returns from this function', complete: 'Finishes this path', 'Call may throw': 'This call may throw',
+  } as Record<string, string>)[node.text] ?? upper(stopHeadline(node).replace(/^Return\b/, 'Returns').replace(/^Throw\b/, 'Throws').replace(/^Deny\b/, 'Denies').replace(/^Require\b/, 'Requires'))
+}
+
+export type Guard = { stop: FlowNode; when: 'true' | 'false'; path: string[] }
+
+export function flowFacts(feature: Feature) {
+  const nodes = new Map(feature.nodes.map(node => [node.id, node]))
+  const outgoing = new Map<string, Feature['edges']>()
+  const incoming = new Map<string, Feature['edges']>()
+  for (const edge of feature.edges) {
+    if (!outgoing.has(edge.from)) outgoing.set(edge.from, [])
+    outgoing.get(edge.from)!.push(edge)
+    if (!incoming.has(edge.to)) incoming.set(edge.to, [])
+    incoming.get(edge.to)!.push(edge)
+  }
+  return { nodes, outgoing, incoming }
+}
+
+export function guardFor(feature: Feature, check: FlowNode, facts = flowFacts(feature)): Guard | undefined {
+  if (check.kind !== 'check' || check.checkMode !== undefined) return
+  const branches = facts.outgoing.get(check.id) ?? []
+  if (new Set(branches.map(edge => edge.to)).size !== branches.length) return
+  for (const edge of branches) {
+    if (edge.label !== 'true' && edge.label !== 'false') continue
+    const path: string[] = []
+    let id = edge.to
+    while (id !== check.id && !path.includes(id)) {
+      const node = facts.nodes.get(id)
+      if (!node) break
+      path.push(id)
+      if (node.kind === 'stop' && node.text !== 'complete' && node.text !== 'Call may throw') {
+        // A caught error or local return may continue through other code.
+        if ((facts.outgoing.get(id) ?? []).length === 0 || facts.outgoing.get(id)?.every(edge => edge.label === 'catch')) {
+          return { stop: node, when: edge.label, path }
+        }
+        break
+      }
+      const next = (facts.outgoing.get(id) ?? []).filter(edge => facts.nodes.get(edge.to)?.text !== 'Call may throw')
+      if (!errorConstructor(node) || next.length !== 1 || next[0].label) break
+      id = next[0].to
     }
-    case 'transaction': return 'Run changes together'
-    case 'external': return 'Call code outside this project'
-    case 'unknown': return 'Unknown effect'
+  }
+}
+
+export const branchCondition = (node: FlowNode, label: 'true' | 'false') => label === 'true' ? node.condition?.yes : node.condition?.no
+
+const writeVerbs: Record<string, [string, string]> = {
+  create: ['Create a', 'creates a'], createMany: ['Create', 'creates'], createManyAndReturn: ['Create and return', 'creates and returns'],
+  update: ['Update the', 'updates the'], updateMany: ['Update matching', 'updates matching'], updateManyAndReturn: ['Update and return matching', 'updates and returns matching'],
+  upsert: ['Create or update a', 'creates or updates a'], delete: ['Delete the', 'deletes the'], deleteMany: ['Delete matching', 'deletes matching'],
+}
+
+function writeObject(node: FlowNode) {
+  return (node.model ?? 'database') + (node.op?.includes('Many') ? ' rows' : ' row')
+}
+
+function matching(node: FlowNode) {
+  const keys = node.query?.matchFields ?? []
+  if (node.query?.complexMatch) return keys.length ? ' with filters on ' + list(keys) : ' using the filters in code'
+  return keys.length ? ' where ' + list(keys) + (keys.length === 1 ? ' matches' : ' match') : ''
+}
+
+function literalFilters(node: FlowNode) {
+  const clauses = Object.entries(node.query?.matchValues ?? {}).map(([field, value]) => field + ' must equal ' + JSON.stringify(value))
+  return clauses.length ? '. For this query, ' + list(clauses) : ''
+}
+
+function changes(fields: QueryField[]) {
+  return list(fields.map(({ name, value, increment }) => increment !== undefined
+    ? name + ' by ' + (increment < 0 ? 'subtracting ' : 'adding ') + Math.abs(increment)
+    : value !== undefined ? name + ' to ' + JSON.stringify(value) : name))
+}
+
+function queryTitle(feature: Feature, node: FlowNode) {
+  const model = node.model ?? 'database'
+  const includes = feature.nodes.filter(item => item.relatedTo === node.id && item.op === 'include').map(item => item.model!)
+  const related = includes.length ? ' (with their ' + list(includes) + ' rows)' : ''
+  const keys = node.query?.matchFields ?? []
+  if (node.kind === 'read') {
+    if (node.relatedTo || ['include', 'select', 'where', 'orderBy'].includes(node.op ?? '')) return ({
+      include: 'Load related ', select: 'Select fields from ', where: 'Filter using related ', orderBy: 'Sort using related ',
+    }[node.op as string] ?? 'Read ') + model + ' rows'
+    if (node.op === 'count') return 'Count ' + model + ' rows' + matching(node)
+    if (node.op === 'groupBy') return 'Group ' + model + ' rows' + matching(node)
+    if (node.op === 'aggregate') return 'Calculate statistics for ' + model + ' rows' + matching(node)
+    if (keys.length && !node.query?.complexMatch && (node.op?.startsWith('findUnique') || node.op?.startsWith('findFirst'))) {
+      return (node.op.startsWith('findFirst') ? 'Find the first ' : 'Find one ') + model + ' by ' + list(keys) + related
+    }
+    return 'Look up ' + (node.op?.startsWith('findUnique') ? 'the ' + model : model + ' rows') + related + matching(node)
+  }
+  const fields = node.query?.fields ?? []
+  if (node.op === 'update') {
+    const edits = fields.flatMap(({ name, value, increment }) => {
+      if (name === 'status' && typeof value === 'string') return ['Mark ' + model + ' as ' + value]
+      if (increment !== undefined) return [increment < 0 ? 'Subtract ' + -increment + ' from ' + model + '.' + name
+        : 'Add ' + increment + ' to ' + model + '.' + name]
+      return []
+    })
+    if (edits.length && edits.length === fields.length) return edits.map((edit, index) => index ? lower(edit) : edit).join(' and ')
+    if (fields.length) return 'Update ' + list(fields.map(field => model + '.' + field.name))
+  }
+  return (writeVerbs[node.op ?? '']?.[0] ?? 'Change the') + ' ' + writeObject(node)
+}
+
+function externalTitle(node: FlowNode) {
+  const { name, module, literal } = node.call ?? { name: node.text.split('(')[0] }
+  if (module === 'next-auth') {
+    if (name === 'auth') return 'Get the session with NextAuth'
+    if (name === 'signIn') return 'Sign in with NextAuth'
+    if (name === 'signOut') return 'Sign out with NextAuth'
+    return 'Run the NextAuth handler'
+  }
+  if (module === 'next/cache') {
+    if (name === 'revalidatePath') return literal ? 'Refresh ' + literal : 'Refresh the requested path'
+    if (name === 'revalidateTag' || name === 'updateTag') return literal ? 'Refresh cached data tagged ' + literal : 'Refresh tagged data'
+  }
+  if (module === 'cookies' && name === 'set') return literal ? 'Set the ' + literal + ' cookie' : 'Set a cookie'
+  if (module === 'cookies' && name === 'delete') return literal ? 'Delete the ' + literal + ' cookie' : 'Delete a cookie'
+  if ((module === 'bcryptjs' || module === 'bcrypt') && /^hash(?:Sync)?$/.test(name)) return 'Hash with ' + module
+  if (module === 'Response' && name === 'json') return 'Return a JSON response'
+  if (module === 'fetch' && literal) return 'Send a request to ' + literal
+  const target = name === 'default' || name === '*' ? node.text.split('(')[0] || name : name
+  return 'Call ' + target + (module && module !== target && module !== target.split('.')[0] ? ' from ' + module : '')
+}
+
+function transactionTitle(feature: Feature, node: FlowNode) {
+  const writes = feature.nodes.filter(item => item.kind === 'write' && item.frames?.findLast(frame => frame.boundary === 'transaction')?.key === node.transactionKey)
+  if (node.transactionSize !== undefined) return 'All-or-nothing: run ' + countOf(node.transactionSize, 'database operation') + ' together'
+  const conditional = writes.some(item => feature.writes.some(write => write.model === item.model && write.op === item.op && write.conditional))
+  const count = writes.length
+  return count ? 'All-or-nothing: ' + (count === 1 ? 'the change commits as a unit' :
+    conditional ? 'up to ' + count + ' changes commit together' : 'the next ' + count + ' changes succeed together')
+    : 'All-or-nothing: run a database transaction'
+}
+
+export function stepHeadline(feature: Feature, node: FlowNode, facts = flowFacts(feature)): string {
+  switch (node.kind) {
+    case 'entry': return entryHeadline(feature)
+    case 'check': {
+      const guard = guardFor(feature, node, facts)
+      if (guard) {
+        const phrase = branchCondition(node, guard.when)
+        const lead = (facts.outgoing.get(guard.stop.id) ?? []).some(edge => edge.label === 'catch') ? 'Handle an error if ' : 'Stop if '
+        return phrase ? lead + phrase : lead.startsWith('Stop') ? 'Stop unless this check passes' : 'Handle an error from this check'
+      }
+      return node.condition?.yes ? upper(node.condition.yes) + '?' : (node.checkMode === 'nullish' ? 'Check for a missing value: ' : 'Evaluate ') + node.text.replace(/\s+/g, ' ')
+    }
+    case 'stop': return stopHeadline(node)
+    case 'read': case 'write': return queryTitle(feature, node)
+    case 'transaction': return transactionTitle(feature, node)
+    case 'external': return externalTitle(node)
+    case 'unknown': return 'Unknown effect at line ' + node.line
   }
 }
 
 function stepConcept(feature: Feature, node: FlowNode): Concept {
   switch (node.kind) {
-    case 'entry': return /(?:^|\/)route\.[^/]+$/.test(feature.file) ? 'HTTP route' : 'Server action'
+    case 'entry': return feature.route ? 'HTTP route' : 'Server action'
     case 'check': return 'Condition'
     case 'stop': return feature.edges.some(edge => edge.from === node.id && edge.label === 'catch') ? 'Error handler'
       : /^(?:permanentRedirect|redirect)\(/.test(node.text) ? 'Redirect' : 'Control flow'
@@ -61,103 +236,171 @@ function stepConcept(feature: Feature, node: FlowNode): Concept {
   }
 }
 
-function rulesFor(feature: Feature, node: FlowNode) {
-  if (node.kind === 'check') {
-    const rules = feature.edges.filter(edge => edge.from === node.id).map(edge => {
-      const next = feature.nodes.find(step => step.id === edge.to)
-      const label = edge.label === 'true' ? 'When the condition is true' : edge.label === 'false' ? 'When the condition is false'
-        : edge.label ? 'On the ' + edge.label + ' path' : 'Next'
-      const stop = next && followingStop(feature, next)
-      const result = stop ?? next
-      return result ? label + ', ' + stepHeadline(feature, result).toLowerCase() + (stop ? ' (' + stopDetail(stop) + ')' : '') + '.' : ''
-    })
-    return rules.join(' ').trim() || 'The next step depends on the condition.'
-  }
-  if (node.kind === 'stop') {
-    const previous = precedingBranches(feature, node.id).flatMap(edge => {
-      const check = feature.nodes.find(step => step.id === edge.from && step.kind === 'check')
-      return check && edge.label ? [check.text + ' is ' + edge.label] : []
-    })
-    const caught = feature.edges.some(edge => edge.from === node.id && edge.label === 'catch')
-    return (previous.length ? 'Reached when ' + previous.join(' or ') + '. ' : '') +
-      (caught ? 'An error handler continues from this step. ' : '') +
-      (node.text === 'return' || node.text === 'complete' ? '' : stopDetail(node))
-  }
-  if (node.kind === 'write') {
-    const write = feature.writes.find(write => write.model === node.model && write.op === node.op)
-    return write?.conditional ? 'This kind of change only happens on some paths.'
-      : write ? 'This kind of change happens on every successful path.' : ''
-  }
-  return node.kind === 'unknown' ? node.text : ''
-}
-
 export function explainStep(feature: Feature, node: FlowNode) {
-  return { what: stepHeadline(feature, node), rules: rulesFor(feature, node), why: (node.comments ?? []).map(comment => comment.replace(/^\/\/\/?\s?|^\/\*\*?\s?|\s?\*\/$/g, '').trim()), concept: stepConcept(feature, node) }
+  const title = stepHeadline(feature, node)
+  const facts = flowFacts(feature)
+  let what = '', rules = ''
+  if (node.kind === 'entry') {
+    what = feature.route ? 'The app runs this handler when it receives ' + featureName(feature) + '.' :
+      feature.triggers.length ? 'This server function starts from ' + list(feature.triggers.map(trigger => ({
+        action: 'a form submission', formAction: 'a form button', event: 'a page event', call: 'another function', fetch: 'an HTTP request',
+      })[trigger.kind])) + '.' : 'This server function is an entry point. No caller was found in the scanned files.'
+  } else if (node.kind === 'check') {
+    const guard = guardFor(feature, node, facts)
+    if (guard) {
+      const condition = branchCondition(node, guard.when) ?? '`' + node.text + '` is ' + guard.when
+      const caught = facts.outgoing.get(guard.stop.id)?.some(edge => edge.label === 'catch')
+      what = sentence('If ' + condition + ', the app ' + lower(stopConsequence(feature, guard.stop)))
+      if (!caught && (facts.outgoing.get(node.id) ?? []).some(edge => edge.label !== guard.when)) what += ' Otherwise, it continues.'
+      rules = caught ? 'The catch block can continue after this error.' : 'The stop ends this path through the function.'
+    } else {
+      what = node.condition?.yes ? 'The app tests whether ' + node.condition.yes + '.' : 'The app evaluates the expression shown below.'
+      rules = (facts.outgoing.get(node.id) ?? []).flatMap(edge => {
+        const target = facts.nodes.get(edge.to)
+        return target && edge.label ? [sentence('On ' + ({ true: 'yes', false: 'no' }[edge.label] ?? edge.label) + ', the next step is “' + stepHeadline(feature, target, facts) + '”')] : []
+      }).join(' ')
+    }
+  } else if (node.kind === 'stop') {
+    what = node.text === 'Call may throw' && !facts.outgoing.get(node.id)?.length
+      ? 'An exception from this call ends this path.' : sentence('It ' + lower(stopConsequence(feature, node)))
+  } else if (node.kind === 'write') {
+    const data = node.query?.fields ?? []
+    const update = node.op?.startsWith('update')
+    what = 'It ' + (writeVerbs[node.op ?? '']?.[1] ?? 'changes the') + ' ' + writeObject(node) + matching(node)
+    const required = data.filter(field => !field.optional), optional = data.filter(field => field.optional)
+    if (required.length) what += (update ? ' and changes ' : ' with ') + changes(required)
+    if (optional.length) what += '. It may also ' + (update ? 'change ' : 'set ') + changes(optional)
+    if (node.query?.createFields?.length) what += '. When inserting it sets ' + changes(node.query.createFields)
+    if (node.query?.updateFields?.length) what += '. When updating it sets ' + changes(node.query.updateFields)
+    what += literalFilters(node)
+    const write = feature.writes.find(write => write.model === node.model && write.op === node.op)
+    rules = write?.conditional ? 'This kind of change happens on some successful paths.' :
+      write ? 'This kind of change happens on every successful path.' : ''
+  } else if (node.kind === 'read') {
+    const relations = feature.nodes.filter(item => item.relatedTo === node.id)
+    what = 'It ' + (node.op === 'count' ? 'counts' : node.op === 'groupBy' ? 'groups' : node.op === 'aggregate' ? 'calculates statistics for' : 'reads') +
+      ' ' + (node.model ?? 'database') + ' rows' + matching(node) + literalFilters(node)
+    if (relations.length) what += '. The query also uses ' + list(relations.map(item => item.model + ' rows for ' +
+      ({ include: 'loading related data', select: 'selecting related data', where: 'filtering', orderBy: 'sorting' }[item.op ?? ''] ?? 'related data')))
+    if (node.op?.endsWith('OrThrow')) rules = 'The query throws if it finds no matching row.'
+  } else if (node.kind === 'transaction') {
+    what = 'The database commits the changes in this transaction together. An error can roll them back.'
+  } else if (node.kind === 'external') {
+    const call = node.call
+    what = call?.module === 'next/cache' && call.name === 'revalidatePath'
+      ? 'The app asks Next.js to revalidate cached data for ' + (call.literal ?? 'the path supplied in code') :
+      call?.module === 'cookies' && call.name === 'set'
+        ? 'The app adds or replaces ' + (call.literal ? 'the ' + call.literal + ' cookie' : 'a cookie') + ' in the response' :
+        (call?.module === 'bcryptjs' || call?.module === 'bcrypt') && /^hash(?:Sync)?$/.test(call.name)
+          ? 'The app uses ' + call.module + ' to turn the supplied value into a hash' : node.call?.module === 'Response' && node.call.name === 'json' ? 'The app sends the result as JSON in the HTTP response.' :
+      node.call?.module === 'next-auth' && node.call.name === 'auth' ? 'The app asks NextAuth for the current session.' :
+      'The app calls ' + (node.call?.name ?? node.text.split('(')[0]) + (node.call?.module ? ' through ' + node.call.module : '') +
+      (node.call?.literal === undefined ? '' : ' with ' + quoted(node.call.literal) + ' as its first argument')
+  } else {
+    what = node.text
+    rules = 'The scan could not resolve the effects at this location.'
+  }
+  return { title, what: sentence(what), rules, why: (node.comments ?? []).map(comment => comment.replace(/^\/\/\/?\s?|^\/\*\*?\s?|\s?\*\/$/g, '').trim()), concept: stepConcept(feature, node) }
 }
 
-const list = (items: string[]) => new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format([...new Set(items)])
-const triggerNames = { action: 'form submission', formAction: 'form button', event: 'event handler', call: 'function call', fetch: 'HTTP request' }
-const earlyStops = (feature: Feature) => feature.nodes.filter(node => node.kind === 'stop' && node.text !== 'complete' && node.text !== 'return')
+const earlyStops = (feature: Feature) => feature.nodes.filter(node => node.kind === 'stop' && !['complete', 'return', 'Call may throw'].includes(node.text))
+
+export function unknownSummary(count: number) {
+  return count ? 'The scan reports ' + countOf(count, 'unknown effect') + ' and may be incomplete.' : 'The scan reports no unknown effects.'
+}
 
 export function featureSummary(feature: Feature) {
-  const stops = earlyStops(feature)
+  const writes = feature.writes.map(write => {
+    const verb = writeVerbs[write.op]?.[1] ?? 'changes'
+    const action = verb.replace(/ (?:a|the|matching)$/, '')
+    return 'It ' + (write.conditional ? 'sometimes ' : 'always ') + action + ' ' + write.model + '.'
+  })
   return [
-    feature.triggers.length ? 'Starts from ' + list(feature.triggers.map(trigger => triggerNames[trigger.kind])) + '.'
-      : /(?:^|\/)route\.[^/]+$/.test(feature.file) ? 'Handles an HTTP request.' : 'No trigger was found in the scanned files.',
-    feature.reads.length ? 'Reads ' + list(feature.reads) + '.' : 'No database reads were found.',
-    feature.writes.length ? list(feature.writes.map(write => (write.conditional ? 'sometimes ' : '') + (actions.get(write.op) ?? 'change data').toLowerCase() + ' in ' + write.model))
-      .replace(/^./, char => char.toUpperCase()) + '.' : 'No database writes were found.',
-    stops.length ? 'This flow can ' + list(stops.map(node => stopWhat(node.text).toLowerCase() +
-      (feature.edges.some(edge => edge.from === node.id && edge.label === 'catch') ? ' and continue in an error handler' : ''))) + '.'
-      : 'No explicit early stops were found.',
+    feature.reads.length ? 'It reads ' + list(feature.reads) + '.' : 'The scan found no database reads.',
+    ...(writes.length ? [...new Set(writes)] : ['The scan found no database writes.']),
     unknownSummary(feature.unknowns.length),
   ]
 }
 
-export function unknownSummary(count: number) {
-  return count ? count + (count === 1 ? ' unknown effect. ' : ' unknown effects. ') + 'The scan may be incomplete.' : 'No unknown effects were reported.'
+export function featureStory(feature: Feature) {
+  const facts = flowFacts(feature)
+  const guards = feature.nodes.flatMap((node, index) => {
+    const guard = guardFor(feature, node, facts)
+    return guard ? [{ node, guard, index }] : []
+  })
+  const start = feature.route ? 'This feature runs when the app receives ' + featureName(feature)
+    : feature.triggers.length ? entryHeadline(feature) : 'The app can call ' + featureName(feature) + ', a server action'
+  const helper = feature.nodes.flatMap(node => {
+    if (node.kind !== 'read' && node.kind !== 'write' && (node.kind !== 'stop' || node.text === 'return')) return []
+    const outer = node.frames?.find(frame => frame.boundary !== 'transaction')
+    return outer && !outer.boundary ? [outer] : []
+  })[0]
+  const auth = feature.nodes.find(node => node.call?.module === 'next-auth' && node.call.name === 'auth')
+  const queries = feature.nodes.filter(node => node.kind === 'read' && !node.relatedTo)
+  const read = queries.length === 1 ? 'It ' + lower(queryTitle(feature, queries[0]).replace(/^Find\b/, 'Finds').replace(/^Look up\b/, 'Looks up')
+    .replace(/^Count\b/, 'Counts').replace(/^Group\b/, 'Groups').replace(/^Calculate\b/, 'Calculates'))
+    : feature.reads.length ? 'It reads ' + list(feature.reads) : ''
+  const rule = ({ node, guard }: typeof guards[number], startWithIf = true) => {
+    const phrase = branchCondition(node, guard.when) ?? 'the check `' + node.text + '` is ' + guard.when
+    const literal = stopDetail(guard.stop)
+    const stop = /^new (?:Error|TypeError|RangeError)\(/.test(guard.stop.text) && literal !== guard.stop.text && !(facts.outgoing.get(guard.stop.id)?.length)
+      ? 'raises the error ' + quoted(literal.replace(/\.$/, ''))
+      : lower(stopConsequence(feature, guard.stop)).replace(/\.$/, '')
+    const consequences = (facts.outgoing.get(guard.stop.id) ?? []).filter(edge => edge.label === 'catch')
+    const target = consequences.length === 1 ? facts.nodes.get(consequences[0].to) : undefined
+    const consequence = target?.kind === 'write' ? stop + ', which ' + (writeVerbs[target.op ?? '']?.[1] ?? 'changes the') + ' ' + writeObject(target) : stop
+    return startWithIf ? 'If ' + phrase + ', it ' + consequence : consequence + ' if ' + phrase
+  }
+  const written = feature.nodes.filter(node => node.kind === 'write')
+  const writes = new Map<string, string[]>()
+  for (const write of feature.writes) {
+    const action = (writeVerbs[write.op]?.[1] ?? 'changes').replace(/ (?:a|the|matching)$/, '')
+    const verb = (write.conditional ? 'sometimes ' : '') + action
+    writes.set(verb, [...(writes.get(verb) ?? []), write.model])
+  }
+  const actions = Array.from(writes, ([verb, models]) => verb + ' ' + list(models))
+  const singleWrite = written.length === 1 && feature.writes.length === 1 && !feature.writes[0].conditional
+    ? explainStep(feature, written[0]).what.split(/\. It may also /)[0].replace(/^It |\.$/g, '') : undefined
+  const txKeys = new Set(written.map(node => node.frames?.findLast(frame => frame.boundary === 'transaction')?.key))
+  const transaction = txKeys.size === 1 && !txKeys.has(undefined)
+  const redirect = earlyStops(feature).findLast(node => /^(?:permanentRedirect|redirect)\(/.test(node.text)
+    && !guards.some(({ guard }) => guard.stop.id === node.id) && !facts.incoming.get(node.id)?.some(edge => edge.label === 'catch'))
+  const json = feature.nodes.some(node => node.call?.module === 'Response' && node.call.name === 'json')
+  const unknown = feature.unknowns.length ? unknownSummary(feature.unknowns.length) : ''
+  const ending = redirect ? 'can ' + lower(stopHeadline(redirect)) : json ? 'sends a JSON response' : feature.exits?.length ? 'can return to its caller' : ''
+  const action = singleWrite ?? list(actions)
+  const last = action ? (transaction ? 'In one transaction, it ' : 'It ') + action + (ending && (redirect || json) ? ' and ' + ending.replace(/^can /, 'can then ') : '')
+    : ending && !unknown ? 'It ' + ending : ''
+  const initial = helper ? 'It calls ' + humanName(helper.name) +
+    (auth?.frames?.some(frame => frame.key === helper.key) ? ', which asks NextAuth for the current session' : '')
+    : auth ? 'It asks NextAuth for the current session' : !read && !action ? externalStory(feature) : ''
+  const readIndex = queries.length ? feature.nodes.indexOf(queries[0]) : Infinity
+  const before = guards.find(guard => guard.index < readIndex), after = guards.find(guard => guard.index > readIndex)
+  const helperIndex = helper ? feature.nodes.findIndex(node => node.frames?.some(frame => frame.key === helper.key)) : -1
+  const readLine = read ? read + (after ? ' and ' + rule(after, false) : '') : ''
+  const parts = (before && initial && helperIndex >= 0 && before.index < helperIndex
+    ? [rule(before), initial + (readLine ? ' and ' + lower(readLine) : ''), last]
+    : [before ? (initial ? initial + ' and ' + rule(before, false) : rule(before)) : initial, readLine, last]
+  ).filter(Boolean)
+  return [sentence(start), ...parts.slice(0, unknown ? 2 : 3).map(sentence), ...(unknown ? [unknown] : [])].join(' ')
+}
+
+function externalStory(feature: Feature) {
+  const node = feature.nodes.find(node => node.kind === 'external' && node.call && !plumbing(node) && node.call.module !== 'Response')
+  if (!node) return ''
+  const title = externalTitle(node)
+  return /^(?:Call|Sign|Send)\b/.test(title) ? 'It ' + lower(title.replace(/^(Call|Sign|Send)\b/, '$1s')) : ''
 }
 
 export function diagramSummary(facts: ProjectFacts, diagram: 'map' | 'database') {
-  const reads = list(facts.features.flatMap(feature => feature.reads))
-  const writes = list(facts.features.flatMap(feature => feature.writes.map(write => write.model)))
+  const reads = new Set(facts.features.flatMap(feature => feature.reads)).size
+  const writes = new Set(facts.features.flatMap(feature => feature.writes.map(write => write.model))).size
   const stops = facts.features.filter(feature => earlyStops(feature).length).length
   return [
-    diagram === 'database' ? facts.models.length + ' schema models, ' + facts.declaredRelations.length + ' declared relations and ' + facts.possibleRelations.length + ' possible links.'
-      : facts.pages.length + ' pages and ' + facts.features.length + ' features discovered. Pages can start features through forms, event handlers and HTTP requests.',
-    'Reads ' + (reads || 'were not found') + '. Writes ' + (writes || 'were not found') + '.',
-    stops ? stops + ' features have an early stop or error path.' : 'No explicit early stops were found.',
+    diagram === 'database' ? 'The schema contains ' + countOf(facts.models.length, 'model') + ', ' + countOf(facts.declaredRelations.length, 'declared relation') + ' and ' + countOf(facts.possibleRelations.length, 'possible link') + '.'
+      : 'The app has ' + countOf(facts.pages.length, 'page') + ' and ' + countOf(facts.features.length, 'feature') + '.',
+    'The features read from ' + countOf(reads, 'table') + ' and write to ' + countOf(writes, 'table') + '.',
+    countOf(stops, 'feature') + (stops === 1 ? ' has' : ' have') + ' an explicit stop or error path.',
     unknownSummary(facts.features.reduce((count, feature) => count + feature.unknowns.length, 0)),
   ]
-}
-
-function followingStop(feature: Feature, start: FlowNode): FlowNode | undefined {
-  let current = start
-  const seen = new Set<string>()
-  while (!seen.has(current.id)) {
-    if (current.kind === 'stop') return current
-    if (current.kind === 'check' || current.kind === 'unknown') return
-    seen.add(current.id)
-    const outgoing = feature.edges.filter(edge => edge.from === current.id)
-    if (outgoing.length !== 1 || outgoing[0].label) return
-    const next = outgoing[0].to
-    if (feature.edges.filter(edge => edge.to === next).length !== 1) return
-    const node = feature.nodes.find(node => node.id === next)
-    if (!node) return
-    current = node
-  }
-}
-
-function precedingBranches(feature: Feature, start: string) {
-  const seen = new Set<string>()
-  let id = start
-  while (!seen.has(id)) {
-    seen.add(id)
-    const incoming = feature.edges.filter(edge => edge.to === id)
-    if (incoming.some(edge => edge.label) || incoming.length !== 1) return incoming
-    const prior = incoming[0].from
-    if (feature.edges.filter(edge => edge.from === prior).length !== 1) return incoming
-    id = prior
-  }
-  return []
 }

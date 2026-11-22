@@ -4,11 +4,11 @@ import { TriangleAlert } from 'lucide-react'
 import type { DiagramEdge, DiagramNode, Graph, Selection } from './graphs.js'
 
 function Card({ data }: NodeProps<DiagramNode>) {
-  return <div className={'node-card ' + (data.tone === 'unknown' ? 'node-unknown' : '')}>
+  return <div className={'node-card ' + (data.tone === 'unknown' || data.hasUnknown ? 'node-unknown' : data.terminal ? 'node-terminal' : '')}>
     <Handle type="target" position={Position.Top} isConnectable={false} />
     <button className="diagram-node-button nodrag" onFocus={event => { if (event.currentTarget.matches(':focus-visible')) data.reveal?.() }} onClick={() => data.activate?.(data.selection)}>
-      <strong>{data.tone === 'unknown' && <TriangleAlert aria-hidden />}{data.title}</strong>
-      {data.detail && <span className={data.tone === 'check' ? 'expression' : undefined}>{data.detail}</span>}
+      <strong>{data.number !== undefined && <span className="step-number">{data.number}</span>}{(data.tone === 'unknown' || data.hasUnknown) && <TriangleAlert aria-hidden />}{data.title}</strong>
+      {data.detail && <span className={data.tone === 'model' ? 'diagram-fields' : 'diagram-detail'}>{data.detail}</span>}
     </button>
     <Handle type="source" position={Position.Bottom} isConnectable={false} />
   </div>
@@ -28,6 +28,15 @@ export function Canvas({ graph, onSelect, selected, focusId, label }: {
 }) {
   const [instance, setInstance] = useState<ReactFlowInstance<DiagramNode, DiagramEdge>>()
   const element = useRef<HTMLElement>(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    const viewport = element.current
+    if (!viewport) return
+    const observer = new ResizeObserver(() => setWidth(viewport.clientWidth))
+    observer.observe(viewport)
+    setWidth(viewport.clientWidth)
+    return () => observer.disconnect()
+  }, [])
   useEffect(() => {
     if (!instance || !element.current) return
     const viewport = element.current
@@ -35,8 +44,8 @@ export function Canvas({ graph, onSelect, selected, focusId, label }: {
     const zoom = viewport.clientWidth < 340 ? 0.9 : 1
     if (node) void instance.setCenter(node.position.x + (node.width ?? 0) / 2, node.position.y + (node.height ?? 0) / 2, { zoom })
     else void instance.setViewport(graph.initial(viewport.clientWidth))
-  }, [graph, focusId, instance])
-  return <section ref={element} className="diagram-canvas" aria-label={label}>
+  }, [graph, focusId, instance, width])
+  return <section ref={element} className="diagram-canvas" style={graph.scrollHeight && width ? { height: graph.scrollHeight(width) } : undefined} aria-label={label}>
     {graph.nodes.length ? <ReactFlow<DiagramNode, DiagramEdge> nodes={graph.nodes.map(node => ({
       ...node, selected: node.id === selected, data: { ...node.data, activate: onSelect, reveal: () => {
         if (!instance) return
@@ -50,7 +59,7 @@ export function Canvas({ graph, onSelect, selected, focusId, label }: {
         }
       }},
     }))} edges={graph.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onInit={setInstance}
-      minZoom={0.25} maxZoom={2} nodesDraggable={false} nodesConnectable={false}
+      zoomOnScroll={false} preventScrolling={false} minZoom={0.25} maxZoom={2} nodesDraggable={false} nodesConnectable={false}
       nodesFocusable={false} edgesFocusable={false} elementsSelectable={false}
       defaultViewport={graph.initial(element.current?.clientWidth || 620)} proOptions={{ hideAttribution: true }} deleteKeyCode={null}>
       <Background color="var(--grid)" gap={20} size={1} />

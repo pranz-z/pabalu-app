@@ -12,6 +12,7 @@ export interface Unknown extends Location {
 }
 
 export interface Trigger extends Location {
+  label?: string
   kind: 'action' | 'formAction' | 'event' | 'call' | 'fetch'
 }
 
@@ -21,11 +22,43 @@ export interface Write {
   conditional: boolean
 }
 
+export interface CallFrame extends Location {
+  key: string
+  name: string
+  boundary?: 'auth' | 'transaction' | 'retry'
+}
+
+export interface QueryDetail {
+  matchFields: string[]
+  complexMatch?: boolean
+  matchValues?: Record<string, string | boolean | number | null>
+  fields?: QueryField[]
+  createFields?: QueryField[]
+  updateFields?: QueryField[]
+}
+
+export interface QueryField {
+  name: string
+  value?: string | boolean | number | null
+  increment?: number
+  optional?: boolean
+}
+
 export interface FlowNode extends Location {
   id: string
   kind: 'entry' | 'check' | 'stop' | 'read' | 'write' | 'transaction' | 'external' | 'unknown'
   text: string
   comments?: string[]
+  condition?: { yes?: string; no?: string }
+  checkMode?: 'value' | 'optional' | 'nullish' | 'loop' | 'switch'
+  transactionKey?: string
+  stopValue?: string
+  stopTarget?: string
+  frames?: CallFrame[]
+  query?: QueryDetail
+  relatedTo?: string
+  call?: { name: string; module?: string; literal?: string; plumbing?: boolean; boundaryKey?: string }
+  transactionSize?: number
   model?: string
   op?: string
 }
@@ -39,9 +72,12 @@ export interface FlowEdge {
 export interface Feature extends Location {
   id: string
   name: string
+  route?: string
+  method?: string
   triggers: Trigger[]
   reads: string[]
   writes: Write[]
+  exits?: string[]
   nodes: FlowNode[]
   edges: FlowEdge[]
   unknowns: Unknown[]
@@ -52,6 +88,8 @@ export interface Field extends Location {
   type: string
   optional: boolean
   list: boolean
+  key?: boolean
+  foreignKey?: boolean
   default?: string
   mappedName?: string
 }

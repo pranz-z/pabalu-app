@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { explainStep } from '../src/explain/index.js'
+import { featureName } from '../src/explain/index.js'
 import type { LocalState, ProjectView } from '../src/shared/local.js'
 import { preset, type Preferences, type PresetName } from '../src/shared/preferences.js'
-import { StepExplanation, preferredFeature } from './Reading.js'
+import { explainTeachingStep, mainSteps, preferredFeature } from '../src/explain/steps.js'
+import { StepExplanation } from './Reading.js'
 
 export type ProjectChoice = { choice: 'cwd' | 'sample' } | { choice: 'path'; path: string }
 
@@ -63,7 +64,9 @@ export function Onboarding({ state, preview, onFinish, busy }: {
     else setPage(3)
   }
   const feature = preview && preferredFeature(preview.facts.features)
-  const step = feature && (feature.nodes.find(node => node.kind === 'check' && node.comments?.length) ?? feature.nodes.find(node => node.kind === 'check') ?? feature.nodes.find(node => node.kind === 'write') ?? feature.nodes[0])
+  const steps = feature ? mainSteps(feature) : []
+  const step = steps.find(step => step.guard) ?? steps.find(step => step.kind === 'write' || step.kind === 'helper') ?? steps[1] ?? steps[0]
+  const node = feature?.nodes.find(node => node.id === step?.id)
   const title = page === 1 ? 'Start' : page === 2 ? 'How should it look?' : 'Project'
   return <main className="setup">
     <p className="muted">Codebase Explainer</p>
@@ -82,11 +85,16 @@ export function Onboarding({ state, preview, onFinish, busy }: {
         <button aria-pressed={!customize && value.preset === 'senior'} onClick={() => choosePreset('senior')}>Senior</button>
         <button aria-pressed={customize} onClick={() => setCustomize(true)}>Customize</button>
       </div>
+      <dl className="preset-descriptions">
+        <div><dt>Beginner</dt><dd>Learn mode with main steps, full explanations, and glossary hints.</dd></div>
+        <div><dt>Senior</dt><dd>Design mode with every step and short explanations.</dd></div>
+        <div><dt>Customize</dt><dd>Choose which details and hints to show.</dd></div>
+      </dl>
       {customize && <PreferenceFields value={value} onChange={setValue} />}
       <section className={'preview ' + (value.opensOn === 'design' ? 'dense' : '')} aria-label="Live preview">
         <h2>Live preview</h2>
         <p className="muted">{value.opensOn === 'learn' ? 'Learn' : 'Design'} · {value.detail === 'main' ? 'Main steps' : 'Every step'}</p>
-        {feature && step ? <StepExplanation data={explainStep(feature, step)} node={step} preferences={value} />
+        {feature && step ? <><p>{featureName(feature)}</p><StepExplanation data={explainTeachingStep(feature, step, node)} node={node} preferences={value} /></>
           : <p role="status">{state.previewPending || state.scan.phase === 'scanning' ? 'Loading a real step for the preview…' : 'No preview is available. Continue to open a project.'}</p>}
       </section>
       <div className="button-row">

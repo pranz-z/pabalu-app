@@ -1,17 +1,18 @@
 import dagre, { type Point } from '@dagrejs/dagre'
 import type { Edge, Node, Viewport } from '@xyflow/react'
 import { MarkerType } from '@xyflow/react'
-import { humanName, stepHeadline, stopDetail } from '../src/explain/index.js'
-import type { Feature, FlowNode, ProjectFacts } from '../src/shared/index.js'
+import { branchCondition, countOf, featureName, stopConsequence } from '../src/explain/index.js'
+import { teachingFlow, type TeachingStep } from '../src/explain/steps.js'
+import type { Feature, ProjectFacts } from '../src/shared/index.js'
 
 export type Selection =
-  | { kind: 'step'; ids: string[] }
+  | { kind: 'step'; ids: string[] } | { kind: 'step-summary'; id: string }
   | { kind: 'feature' | 'model' | 'group' | 'page'; id: string }
 
-type Card = { title: string; detail?: string; tone?: string; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void }
+type Card = { title: string; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void }
 export type DiagramNode = Node<Card, 'card'>
 export type DiagramEdge = Edge<{ points: Point[]; x?: number; y?: number }, 'routed'>
-export type Graph = { nodes: DiagramNode[]; edges: DiagramEdge[]; initial(width: number): Viewport }
+export type Graph = { nodes: DiagramNode[]; edges: DiagramEdge[]; initial(width: number): Viewport; scrollHeight?(width: number): number; steps?: TeachingStep[] }
 
 let measure: CanvasRenderingContext2D | null | undefined
 
@@ -39,25 +40,27 @@ function shortened(value: string, length: number) {
   return oneLine.length > length ? oneLine.slice(0, length - 1) + '…' : oneLine
 }
 
-function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[], dense: boolean): Graph {
+function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[], dense: boolean, place: 'flow' | 'map' | 'database' = 'map'): Graph {
   const graph = new dagre.graphlib.Graph({ multigraph: true })
   const nodeGap = dense ? 28 : 40
-  const rowGap = dense ? 44 : 62
+  const rowGap = place === 'flow' || place === 'database' ? 40 : 55
   graph.setGraph({ rankdir: 'TB', nodesep: nodeGap, ranksep: rowGap, marginx: 0, marginy: 0 })
   const nodes: DiagramNode[] = cards.map(({ id, data }) => {
-    const width = dense ? 208 : 248
+    const width = data.terminal ? 132 : place === 'database' ? 194 : place === 'map' ? 170 : dense ? 208 : 232
     const inner = width - 30
     const titleFont = '700 14px system-ui'
-    const detailFont = data.tone === 'check' ? '12px monospace' : '12px system-ui'
-    const titleWidth = inner - (data.tone === 'unknown' ? 20 : 0)
+    const detailFont = data.tone === 'model' ? '12px monospace' : '12px system-ui'
+    const titleWidth = inner - (data.tone === 'unknown' ? 20 : 0) - (data.number ? 20 : 0)
     const height = (dense ? 24 : 28) + wrappedLines(data.title, titleWidth, titleFont) * 22 +
-      (data.detail ? 4 + wrappedLines(data.detail, inner, detailFont) * 18 : 0)
+      (data.detail ? 4 + data.detail.split('\n').reduce((sum, line) => sum + wrappedLines(line, inner, detailFont), 0) * 18 : 0)
     graph.setNode(id, { width, height })
     return { id, type: 'card', width, height, position: { x: 0, y: 0 }, data }
   })
-  if (edges.length) {
+  if (place === 'flow' && layOutSpine(nodes, edges, rowGap)) {
+    // The simple path has already been laid out.
+  } else if (edges.length) {
     edges.forEach(edge => {
-      graph.setEdge(edge.source, edge.target, edge.label ? { width: 116, height: 18 } : {}, edge.id)
+      graph.setEdge(edge.source, edge.target, edge.label ? { width: Math.max(24, String(edge.label).length * 7 + 12), height: 18 } : {}, edge.id)
     })
     dagre.layout(graph)
     nodes.forEach(node => {
@@ -77,13 +80,21 @@ function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[], dense
       y += Math.max(...row.map(node => node.height!)) + nodeGap
     }
   }
+  const left = Math.min(0, ...nodes.map(node => node.position.x), ...edges.flatMap(edge => edge.data?.points.map(point => point.x) ?? []))
+  const right = Math.max(0, ...nodes.map(node => node.position.x + node.width!), ...edges.flatMap(edge => edge.data?.points.map(point => point.x) ?? []))
+  const bottom = Math.max(0, ...nodes.map(node => node.position.y + node.height!))
+  const fit = (width: number) => Math.min(1, (width - 24) / Math.max(1, right - left))
+  const compact = nodes.length <= 18
   return {
     nodes, edges,
+    ...(place === 'flow' && compact && { scrollHeight: (width: number) => Math.ceil(bottom * Math.max(0.25, fit(width)) + 65) }),
     initial(width) {
       const top = nodes.reduce<DiagramNode | undefined>((best, node) => !best || node.position.y < best.position.y ? node : best, undefined)
-      const zoom = width < 340 ? 0.9 : 1
+      const zoom = compact ? Math.max(place === 'flow' ? 0.25 : 0.62, fit(width)) : width < 340 ? 0.9 : 1
       const row = top && !edges.length && nodes.filter(node => node.position.y === top.position.y)
-      const x = row && row.length > 1 ? 24 : top ? width / 2 - (top.position.x + (top.width ?? 0) / 2) * zoom : 0
+      const center = top ? width / 2 - (top.position.x + (top.width ?? 0) / 2) * zoom : 0
+      const x = compact ? Math.max(12 - left * zoom, Math.min(center, width - 12 - right * zoom))
+        : row && row.length > 1 ? 24 : center
       return { x, y: 32 - (top?.position.y ?? 0) * zoom, zoom }
     },
   }
@@ -97,60 +108,83 @@ function wire(source: string, target: string, label: string | undefined, id: num
   }
 }
 
-const foldable = (node: FlowNode) => node.kind === 'read' || node.kind === 'external'
-
-export function flowGraph(feature: Feature, main: boolean, dense: boolean, expanded: Set<string>) {
-  const nodes = new Map(feature.nodes.map(node => [node.id, node]))
-  const ins = new Map<string, Feature['edges']>(), outs = new Map<string, Feature['edges']>()
-  for (const edge of feature.edges) {
-    if (!ins.has(edge.to)) ins.set(edge.to, [])
-    if (!outs.has(edge.from)) outs.set(edge.from, [])
-    ins.get(edge.to)!.push(edge)
-    outs.get(edge.from)!.push(edge)
+function layOutSpine(nodes: DiagramNode[], edges: DiagramEdge[], gap: number) {
+  const first = nodes[0]
+  if (!first) return false
+  const spine = [first]
+  const index = new Map(nodes.map(node => [node.id, node]))
+  const branches = new Map<string, DiagramEdge[]>()
+  for (const edge of edges) {
+    const outgoing = branches.get(edge.source) ?? []
+    outgoing.push(edge)
+    branches.set(edge.source, outgoing)
   }
-  const matched = new Map<string, string>()
-  const cards: { id: string; data: Card }[] = []
-  const seen = new Set<string>()
-  for (const first of feature.nodes) {
-    if (matched.has(first.id)) continue
-    const run = [first]
-    const visited = new Set([first.id])
-    const signature = first.file + ':' + first.line + ':' + first.kind + ':' + first.text
-    const repeated = main && foldable(first) && seen.has(signature)
-    seen.add(signature)
-    if (main && foldable(first) && !expanded.has(first.id)) {
-      for (;;) {
-        const edges = outs.get(run[run.length - 1].id) ?? []
-        const edge = edges[0]
-        if (edges.length !== 1 || edge.label || (ins.get(edge.to)?.length ?? 0) !== 1) break
-        const next = nodes.get(edge.to)
-        if (!next || !foldable(next) || matched.has(next.id) || expanded.has(next.id) || visited.has(next.id)) break
-        run.push(next)
-        visited.add(next.id)
-        seen.add(next.file + ':' + next.line + ':' + next.kind + ':' + next.text)
+  const side = new Set(nodes.filter(node => node.data.terminal).map(node => node.id))
+  while (spine.length <= nodes.length) {
+    const next = (branches.get(spine.at(-1)!.id) ?? []).filter(edge => !side.has(edge.target))
+    if (!next.length) break
+    if (next.length > 1 || spine.some(node => node.id === next[0].target)) return false
+    spine.push(index.get(next[0].target)!)
+  }
+  if (spine.length + side.size !== nodes.length) return false
+  let y = 0
+  for (const node of spine) {
+    const width = node.width!, height = node.height!
+    node.position = { x: 0, y }
+    let rowHeight = height
+    let sideY = y
+    for (const edge of branches.get(node.id) ?? []) {
+      const target = index.get(edge.target)!
+      const center = width / 2
+      if (side.has(target.id)) {
+        target.position = { x: width + 48, y: sideY }
+        const centerY = sideY + target.height! / 2
+        const startY = y + height / 2
+        edge.data = { points: [{ x: width, y: startY }, { x: width + 24, y: startY }, { x: width + 24, y: centerY }, { x: target.position.x, y: centerY }],
+          x: width + 24, y: Math.min(startY, centerY) - 13 }
+        sideY += target.height! + 12
+        rowHeight = Math.max(rowHeight, sideY - y - 12)
+      } else {
+        edge.data = { points: [{ x: center, y: y + height }, { x: center, y: 0 }], x: center + 20, y: y + height + 18 }
       }
     }
-    const ids = run.map(node => node.id)
-    const compact = (run.length > 1 || repeated) && !expanded.has(first.id)
-    ids.forEach(id => matched.set(id, first.id))
-    const title = compact ? run.length > 1 ? run.length + ' supporting steps' : 'Repeated supporting step' : stepHeadline(feature, first)
-    const detail = compact ? 'Select to see details'
-      : first.kind === 'unknown' ? shortened(first.text, 105)
-        : first.kind === 'check' ? shortened(first.text, 85)
-          : first.kind === 'stop' && first.text !== 'return' && first.text !== 'complete' ? shortened(stopDetail(first), 85)
-            : undefined
-    cards.push({ id: first.id, data: { title: shortened(title, 105), detail, tone: first.kind, selection: { kind: 'step', ids } } })
+    y += rowHeight + gap
   }
-  const edgeKeys = new Set<string>()
-  const edges = feature.edges.flatMap(edge => {
-    const from = matched.get(edge.from), to = matched.get(edge.to)
-    if (!from || !to || from === to) return []
-    const key = JSON.stringify([from, to, edge.label])
-    if (edgeKeys.has(key)) return []
-    edgeKeys.add(key)
-    return [wire(from, to, edge.label && shortened(edge.label, 28), edgeKeys.size)]
-  })
-  return layout(cards, edges, dense)
+  for (const edge of edges) if (!side.has(edge.target)) edge.data!.points[1].y = index.get(edge.target)!.position.y
+  return true
+}
+
+export function flowGraph(feature: Feature, main: boolean, dense: boolean, expanded: Set<string>) {
+  const { steps, edges: links } = teachingFlow(feature, main, expanded)
+  const cards: { id: string; data: Card }[] = steps.map((step, index) => ({
+    id: step.id,
+    data: { title: shortened(step.title, 150), detail: step.detail, number: index + 1, tone: step.kind, hasUnknown: step.hasUnknown,
+      selection: !step.ids.length ? { kind: 'step-summary', id: step.id } : { kind: 'step', ids: step.ids } },
+  }))
+  const stepsById = new Map(steps.map(step => [step.id, step]))
+  const sourceById = new Map(feature.nodes.map(node => [node.id, node]))
+  const labelFor = (from: string, label?: string) => {
+    if (label !== 'true' && label !== 'false') return label
+    const guard = stepsById.get(from)?.guard, check = sourceById.get(from)
+    if (!guard || !check) return label === 'true' ? 'yes' : 'no'
+    const namesStop = !!branchCondition(check, guard.when)
+    return (label === guard.when) === namesStop ? 'yes' : 'no'
+  }
+  const edges = links.map((edge, index) => wire(edge.from, edge.to, labelFor(edge.from, edge.label), index))
+  if (main) for (const card of cards) {
+    const incoming = links.filter(edge => edge.to === card.id)
+    if (card.data.tone === 'stop' && incoming.length === 1 && incoming[0].label === 'catch' && !links.some(edge => edge.from === card.id)) {
+      card.data.terminal = true
+    }
+  }
+  for (const step of steps) {
+    if (!step.guard || !step.ids.includes(step.guard.stop.id) || feature.edges.some(edge => edge.from === step.guard!.stop.id)) continue
+    const id = 'exit:' + step.guard.stop.id
+    cards.push({ id, data: { title: shortened(stopConsequence(feature, step.guard.stop), 110), tone: 'stop',
+      terminal: true, selection: { kind: 'step', ids: [step.guard.stop.id] } } })
+    edges.push(wire(step.id, id, labelFor(step.id, step.guard.when), edges.length))
+  }
+  return { ...layout(cards, edges, dense, main ? 'flow' : 'map'), steps }
 }
 
 type Group = { label: string; pages: ProjectFacts['pages']; features: Set<string> }
@@ -184,7 +218,7 @@ export function appGraph(facts: ProjectFacts, groups: Map<string, Group>, focus:
   const edges: DiagramEdge[] = []
   if (!group) {
     for (const { label, pages, features } of [...groups.values()].slice(pageIndex * overviewPageSize, (pageIndex + 1) * overviewPageSize)) {
-      cards.push({ id: label, data: { title: shortened(label, 105), detail: pages.length + ' pages · ' + features.size + ' features', selection: { kind: 'group', id: label } } })
+      cards.push({ id: label, data: { title: shortened(label, 105), detail: countOf(pages.length, 'page') + ' · ' + countOf(features.size, 'feature'), selection: { kind: 'group', id: label } } })
     }
   } else {
     const selected = [...group.features].slice(pageIndex * mapPageSize, (pageIndex + 1) * mapPageSize)
@@ -197,7 +231,7 @@ export function appGraph(facts: ProjectFacts, groups: Map<string, Group>, focus:
     }
     for (const feature of facts.features.filter(feature => shown.has(feature.id))) {
       const id = 'feature:' + feature.id
-      cards.push({ id, data: { title: shortened(humanName(feature.name), 105), detail: feature.unknowns.length ? feature.unknowns.length + ' unknown effects' : 'Feature', tone: feature.unknowns.length ? 'unknown' : undefined, selection: { kind: 'feature', id: feature.id } } })
+      cards.push({ id, data: { title: shortened(featureName(feature), 105), detail: feature.unknowns.length ? countOf(feature.unknowns.length, 'unknown effect') : 'Feature', tone: feature.unknowns.length ? 'unknown' : undefined, selection: { kind: 'feature', id: feature.id } } })
       const writes = new Set(feature.writes.map(write => write.model))
       const reads = new Set(feature.reads)
       for (const model of new Set([...reads, ...writes])) {
@@ -210,17 +244,31 @@ export function appGraph(facts: ProjectFacts, groups: Map<string, Group>, focus:
   return layout(cards, edges, dense)
 }
 
-export function databaseGraph(facts: ProjectFacts, dense: boolean) {
-  const cards = facts.models.map(model => ({
-    id: model.name, data: { title: shortened(model.name, 105),
-      detail: shortened(model.fields.slice(0, 3).map(field => field.name + ': ' + field.type).join(' · ') +
-        (model.fields.length > 3 ? ' · +' + (model.fields.length - 3) + ' fields' : ''), 100),
-      selection: { kind: 'model' as const, id: model.name } },
-  }))
-  const ids = new Set(cards.map(card => card.id))
+export function databaseGraph(facts: ProjectFacts, dense: boolean, expanded = new Set<string>()) {
+  const names = new Set(facts.models.map(model => model.name))
+  const cards = facts.models.map(model => {
+    const fields = model.fields.toSorted((a, b) => fieldRank(a) - fieldRank(b))
+    const shown = expanded.has(model.name) ? fields : fields.slice(0, Math.max(4, fields.filter(field => fieldRank(field) < 2).length))
+    const detail = shown.map(field => (field.key ? 'Key ' : '') + field.name + '  ' + field.type + (field.list ? '[]' : field.optional ? '?' : ''))
+    if (shown.length < fields.length) detail.push('+' + countOf(fields.length - shown.length, 'field'))
+    return { id: model.name, data: { title: model.name, detail: detail.join('\n'), tone: 'model',
+      selection: { kind: 'model' as const, id: model.name } } }
+  })
+  function fieldRank(field: ProjectFacts['models'][number]['fields'][number]) {
+    return field.key || field.name === 'id' ? 0 : field.foreignKey || names.has(field.type) ? 1 : 2
+  }
   const edges = [
-    ...facts.declaredRelations.filter(relation => ids.has(relation.from) && ids.has(relation.to)).map((relation, id) => wire(relation.from, relation.to, shortened(relation.field, 24), id)),
-    ...facts.possibleRelations.filter(relation => ids.has(relation.from) && ids.has(relation.to)).map((relation, id) => wire(relation.from, relation.to, 'Possible link', facts.declaredRelations.length + id, true)),
+    ...facts.declaredRelations.filter(relation => names.has(relation.from) && names.has(relation.to)).map((relation, id) => {
+      const owner = facts.models.find(model => model.name === relation.from)?.fields.find(field => field.name === relation.field)
+      const inverse = facts.models.find(model => model.name === relation.to)?.fields
+        .filter(field => field.type === relation.from && !(relation.from === relation.to && field.name === relation.field))
+      const many = inverse?.length === 1 ? inverse[0].list : undefined
+      const from = many === undefined ? '?' : many ? '0..*' : '0..1'
+      const to = owner === undefined ? '?' : owner.optional ? '0..1' : '1'
+      return wire(relation.from, relation.to, relation.field + '  ' + from + ' → ' + to, id)
+    }),
+    ...facts.possibleRelations.filter(relation => names.has(relation.from) && names.has(relation.to)).map((relation, id) =>
+      wire(relation.from, relation.to, 'Possible link', facts.declaredRelations.length + id, true)),
   ]
-  return layout(cards, edges, dense)
+  return layout(cards, edges, dense, 'database')
 }

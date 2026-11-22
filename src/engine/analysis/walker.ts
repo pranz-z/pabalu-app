@@ -172,19 +172,19 @@ export class Walker {
     if (outcomes.length && outcomes.every(path => path.kind === 'terminate' && path.label === 'redirect')) this.tails.push(...outcomes)
   }
 
-  terminate(node: Node, frame: Frame, name: string) {
+  terminate(node: Node, frame: Frame, name: string, stopTarget?: string) {
     const text = node.getText()
-    this.flow.step(node, 'stop', name + (text.includes('(') ? text.slice(text.indexOf('(')) : '()'), frame)
+    this.flow.step(node, 'stop', name + (text.includes('(') ? text.slice(text.indexOf('(')) : '()'), frame, { stopTarget })
     return { ...frame, kind:'terminate' as const, label:name === 'permanentRedirect' ? 'redirect' : name }
   }
 
-  stop(node: Node, frame: Frame, text = node.getText()) {
-    this.flow.step(node, 'stop', text, frame)
+  stop(node: Node, frame: Frame, text = node.getText(), call?: import('../../shared/index.js').FlowNode['call']) {
+    this.flow.step(node, 'stop', text, frame, { call })
     return { ...frame, kind: 'throw' as const }
   }
 
-  branch(node: Node, frame: Frame, yes: boolean | undefined, truthy: (path: Frame) => Frame[], falsy: (path: Frame) => Frame[]) {
-    this.flow.step(node, 'check', node.getText(), frame)
+  branch(node: Node, frame: Frame, yes: boolean | undefined, truthy: (path: Frame) => Frame[], falsy: (path: Frame) => Frame[], checkMode?: import('../../shared/index.js').FlowNode['checkMode']) {
+    this.flow.step(node, 'check', node.getText(), frame, { checkMode })
     return this.merge(node, [
       ...(yes !== false ? truthy(clone(frame, { edge: 'true' })) : []),
       ...(yes !== true ? falsy(clone(frame, { edge: 'false' })) : []),

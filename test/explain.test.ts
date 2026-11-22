@@ -11,10 +11,11 @@ test('explains real rules, source comments and data effects in plain English', a
   const [feature] = (await scanProject(root)).features
   expect(humanName(feature.name)).toBe('Change rsvp')
   const check = explainStep(feature, feature.nodes.find(node => node.kind === 'check')!)
-  expect(check.what).toBe('Check a condition')
+  expect(check.what).toContain('Booking required')
+  expect(check.what).toContain('id is missing')
   expect(check.why).toContain('An empty booking reference cannot be looked up.')
   const write = explainStep(feature, feature.nodes.find(node => node.kind === 'write')!)
-  expect(write.what).toBe('Update a row in Booking')
+  expect(write.what).toBe('It updates the Booking row where id matches and changes confirmed to true.')
   expect(write.why).toEqual([])
   expect(write.concept).toBe('Database write')
   expect(featureSummary(feature).join(' ')).toContain('Booking')

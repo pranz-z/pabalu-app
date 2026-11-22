@@ -135,7 +135,10 @@ export function discoverEntries(project: Project) {
     if (!kinds) sites.set(node,kinds = new Set())
     if (kinds.has(kind)) return
     kinds.add(kind)
-    entry.triggers.push({ ...location(node), kind })
+    const parent = Node.isJsxAttribute(node) ? node.getParent().getParent() : undefined
+    const element = parent && Node.isJsxOpeningElement(parent) ? parent.getParent() : undefined
+    const label = element && Node.isJsxElement(element) ? submitLabel(element, kind) : undefined
+    entry.triggers.push({ ...location(node), kind, ...(label && { label }) })
   }
 
   function handlerTargets(expression: Node, source: SourceFile) {
@@ -204,6 +207,24 @@ export function discoverEntries(project: Project) {
   }
   for (const page of pages) page.featureIds = entries.filter(entry => entry.triggers.some(trigger => trigger.file === page.file) || entry.file === page.file).map(entry => entry.id)
   return { entries, pages, symbolHashes }
+}
+
+function submitLabel(element: import('ts-morph').JsxElement, kind: Trigger['kind']) {
+  const tag = element.getOpeningElement()
+  let button = kind === 'formAction' && tag.getTagNameNode().getText() === 'button' ? element : undefined
+  if (kind === 'action' && tag.getTagNameNode().getText() === 'form') {
+    const controls = element.getJsxChildren().filter(child => !Node.isJsxText(child))
+    const candidates = controls.filter(Node.isJsxElement).filter(child => {
+      const opening = child.getOpeningElement()
+      return opening.getTagNameNode().getText() === 'button' && !opening.getAttribute('formAction') && !opening.getAttribute('type')
+        && !opening.getAttributes().some(Node.isJsxSpreadAttribute)
+    })
+    if (candidates.length === 1) button = candidates[0]
+  }
+  const children = button?.getJsxChildren()
+  if (children?.length && children.every(Node.isJsxText)) {
+    return children.map(child => child.getText()).join('').replace(/\s+/g, ' ').trim().slice(0, 100) || undefined
+  }
 }
 
 function matchesRoute(route: string, path: string) {

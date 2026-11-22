@@ -54,8 +54,8 @@ export async function scanFolder(path: string, onProgress?: (message: string) =>
 
 export function snippetAt(lines: string[] | undefined, line: number): Snippet | undefined {
   if (!lines || !Number.isSafeInteger(line) || line < 1 || line > lines.length) return
-  const start = Math.max(1, line - 5)
-  return { start, lines: lines.slice(start - 1, line + 5).map(text => text.length > 1200 ? text.slice(0, 1200) + '…' : text) }
+  const start = Math.max(1, Math.min(line - 5, lines.length - 10))
+  return { start, lines: lines.slice(start - 1, start + 10).map(text => text.length > 1200 ? text.slice(0, 1200) + '…' : text) }
 }
 
 export function exportView({ project, linesById }: Snapshot): ProjectView {
@@ -63,7 +63,7 @@ export function exportView({ project, linesById }: Snapshot): ProjectView {
   const ids = new Map(project.sources.map(source => [source.file, source.id]))
   const { features, models, pages, diagnostics, declaredRelations, possibleRelations } = project.facts
   const locations = [
-    ...features.flatMap(feature => [feature, ...feature.nodes, ...feature.triggers, ...feature.unknowns]),
+    ...features.flatMap(feature => [feature, ...feature.nodes, ...feature.nodes.flatMap(node => node.frames ?? []), ...feature.triggers, ...feature.unknowns]),
     ...models.flatMap(model => [model, ...model.fields]),
     ...pages, ...diagnostics, ...declaredRelations, ...possibleRelations,
   ]
