@@ -70,6 +70,7 @@ export function Onboarding({ state, preview, onFinish, busy }: {
   return <main className="setup">
     <p className="muted">Codebase Explainer</p>
     <h1 ref={heading} tabIndex={-1}>{title}</h1>
+    {state.scan.phase === 'error' && <p className="warning" role="alert">{state.scan.message}</p>}
     {page === 1 && <>
       <p>Explore how a project works, from the pages that start a feature to the tables it changes.</p>
       <div className="button-row">

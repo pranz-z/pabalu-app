@@ -1,4 +1,4 @@
-import type { Feature, FlowNode, ProjectFacts, QueryField } from '../shared/index.js'
+import { framesFor, type Feature, type FlowNode, type ProjectFacts, type QueryField } from '../shared/index.js'
 import type { Concept } from './glossary.js'
 
 export function humanName(name: string) {
@@ -193,7 +193,7 @@ function externalTitle(node: FlowNode) {
 }
 
 function transactionTitle(feature: Feature, node: FlowNode) {
-  const writes = feature.nodes.filter(item => item.kind === 'write' && item.frames?.findLast(frame => frame.boundary === 'transaction')?.key === node.transactionKey)
+  const writes = feature.nodes.filter(item => item.kind === 'write' && framesFor(feature, item).findLast(frame => frame.boundary === 'transaction')?.key === node.transactionKey)
   if (node.transactionSize !== undefined) return 'All-or-nothing: run ' + countOf(node.transactionSize, 'database operation') + ' together'
   const conditional = writes.some(item => feature.writes.some(write => write.model === item.model && write.op === item.op && write.conditional))
   const count = writes.length
@@ -332,7 +332,7 @@ export function featureStory(feature: Feature) {
     : feature.triggers.length ? entryHeadline(feature) : 'The app can call ' + featureName(feature) + ', a server action'
   const helper = feature.nodes.flatMap(node => {
     if (node.kind !== 'read' && node.kind !== 'write' && (node.kind !== 'stop' || node.text === 'return')) return []
-    const outer = node.frames?.find(frame => frame.boundary !== 'transaction')
+    const outer = framesFor(feature, node).find(frame => frame.boundary !== 'transaction')
     return outer && !outer.boundary ? [outer] : []
   })[0]
   const auth = feature.nodes.find(node => node.call?.module === 'next-auth' && node.call.name === 'auth')
@@ -361,7 +361,7 @@ export function featureStory(feature: Feature) {
   const actions = Array.from(writes, ([verb, models]) => verb + ' ' + list(models))
   const singleWrite = written.length === 1 && feature.writes.length === 1 && !feature.writes[0].conditional
     ? explainStep(feature, written[0]).what.split(/\. It may also /)[0].replace(/^It |\.$/g, '') : undefined
-  const txKeys = new Set(written.map(node => node.frames?.findLast(frame => frame.boundary === 'transaction')?.key))
+  const txKeys = new Set(written.map(node => framesFor(feature, node).findLast(frame => frame.boundary === 'transaction')?.key))
   const transaction = txKeys.size === 1 && !txKeys.has(undefined)
   const redirect = earlyStops(feature).findLast(node => /^(?:permanentRedirect|redirect)\(/.test(node.text)
     && !guards.some(({ guard }) => guard.stop.id === node.id) && !facts.incoming.get(node.id)?.some(edge => edge.label === 'catch'))
@@ -372,11 +372,11 @@ export function featureStory(feature: Feature) {
   const last = action ? (transaction ? 'In one transaction, it ' : 'It ') + action + (ending && (redirect || json) ? ' and ' + ending.replace(/^can /, 'can then ') : '')
     : ending && !unknown ? 'It ' + ending : ''
   const initial = helper ? 'It calls ' + humanName(helper.name) +
-    (auth?.frames?.some(frame => frame.key === helper.key) ? ', which asks NextAuth for the current session' : '')
+    (auth && framesFor(feature, auth).some(frame => frame.key === helper.key) ? ', which asks NextAuth for the current session' : '')
     : auth ? 'It asks NextAuth for the current session' : !read && !action ? externalStory(feature) : ''
   const readIndex = queries.length ? feature.nodes.indexOf(queries[0]) : Infinity
   const before = guards.find(guard => guard.index < readIndex), after = guards.find(guard => guard.index > readIndex)
-  const helperIndex = helper ? feature.nodes.findIndex(node => node.frames?.some(frame => frame.key === helper.key)) : -1
+  const helperIndex = helper ? feature.nodes.findIndex(node => framesFor(feature, node).some(frame => frame.key === helper.key)) : -1
   const readLine = read ? read + (after ? ' and ' + rule(after, false) : '') : ''
   const parts = (before && initial && helperIndex >= 0 && before.index < helperIndex
     ? [rule(before), initial + (readLine ? ' and ' + lower(readLine) : ''), last]

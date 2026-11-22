@@ -54,7 +54,7 @@ export interface FlowNode extends Location {
   transactionKey?: string
   stopValue?: string
   stopTarget?: string
-  frames?: CallFrame[]
+  frameIds?: number[]
   query?: QueryDetail
   relatedTo?: string
   call?: { name: string; module?: string; literal?: string; plumbing?: boolean; boundaryKey?: string }
@@ -78,9 +78,15 @@ export interface Feature extends Location {
   reads: string[]
   writes: Write[]
   exits?: string[]
+  frameTable?: CallFrame[]
   nodes: FlowNode[]
   edges: FlowEdge[]
   unknowns: Unknown[]
+}
+
+export function framesFor(feature: Feature, node: FlowNode): CallFrame[] {
+  const table = feature.frameTable
+  return table && node.frameIds ? node.frameIds.map(id => table[id]) : []
 }
 
 export interface Field extends Location {

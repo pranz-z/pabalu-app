@@ -1,4 +1,4 @@
-import type { Feature, FlowEdge, FlowNode, Location } from '../shared/index.js'
+import { framesFor, type Feature, type FlowEdge, type FlowNode, type Location } from '../shared/index.js'
 import { branchCondition, explainStep, flowFacts, guardFor, humanName, list, plumbing, stepHeadline, stopConsequence, type Guard } from './index.js'
 
 export type TeachingStep = {
@@ -27,7 +27,7 @@ export function teachingFlow(feature: Feature, main: boolean, expanded: Set<stri
   const add = (step: TeachingStep) => { byId.set(step.id, step); return step }
   const attach = (node: FlowNode, step: TeachingStep) => { owners.set(node.id, step.id); step.ids.push(node.id) }
   const sensitive = (node: FlowNode) => node.kind === 'write' || node.kind === 'unknown'
-  const helperFrame = (node: FlowNode) => node.frames?.find(frame => frame.boundary !== 'transaction')
+  const helperFrame = (node: FlowNode) => framesFor(feature, node).find(frame => frame.boundary !== 'transaction')
   const helperSteps = new Map<string, TeachingStep>()
   const helperMembers = new Map<string, FlowNode[]>()
   const blockedHelpers = new Set<string>()
@@ -99,7 +99,7 @@ export function teachingFlow(feature: Feature, main: boolean, expanded: Set<stri
         const next = facts.outgoing.get(current.id) ?? []
         if (next.length !== 1 || next[0].label) break
         const candidate = facts.nodes.get(next[0].to)
-        if (candidate?.kind !== 'external' || candidate.call || candidate.frames?.length || owners.has(candidate.id)
+        if (candidate?.kind !== 'external' || candidate.call || candidate.frameIds?.length || owners.has(candidate.id)
           || expanded.has(candidate.id) || (facts.incoming.get(candidate.id)?.length ?? 0) !== 1) break
         attach(candidate, step)
         current = candidate

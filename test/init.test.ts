@@ -15,7 +15,7 @@ test('init displays and merges MCP and agent config, then is idempotent', async 
   await runCli(['init', root, '--yes'], () => {})
   const config = await readFile(join(root, '.mcp.json'), 'utf8')
   const rules = await readFile(join(root, 'AGENTS.md'), 'utf8')
-  expect(JSON.parse(config).mcpServers).toMatchObject({ other: { command: 'existing' }, 'codebase-explainer': { args: ['mcp', await realpath(root)] } })
+  expect(JSON.parse(config).mcpServers).toMatchObject({ other: { command: 'existing' }, 'codebase-explainer': { command: process.execPath, args: [expect.any(String), 'mcp', await realpath(root)] } })
   expect(rules).toContain('Preserve this.')
   await runCli(['init', root, '--yes'], () => {})
   expect(await readFile(join(root, '.mcp.json'), 'utf8')).toBe(config)

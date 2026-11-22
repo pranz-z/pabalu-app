@@ -13,23 +13,25 @@ export interface Snapshot {
   linesById: Map<string, string[]>
 }
 
+export class ScanError extends Error {}
+
 type WorkerMessage =
   | { phase: 'progress' | 'error'; message: string }
   | { phase: 'ready'; facts: ProjectFacts; sourceFiles: Map<string, string[]> }
 
 export async function scanFolder(path: string, onProgress?: (message: string) => void, signal?: AbortSignal, fixedRoot = false) {
-  if (/^[\\/]{2}/.test(path)) throw new Error('Choose a local folder path.')
+  if (/^[\\/]{2}/.test(path)) throw new ScanError('Choose a local folder path.')
   const root = await realpath(resolve(path)).catch(() => undefined)
-  if (fixedRoot && root !== path) throw new Error('The project root changed. Reopen the project.')
+  if (fixedRoot && root !== path) throw new ScanError('The project root changed. Reopen the project.')
   const info = root && await stat(root).catch(() => undefined)
-  if (!root || !info || !info.isDirectory()) throw new Error('That folder could not be found or opened. Check the path and try again.')
+  if (!root || !info || !info.isDirectory()) throw new ScanError('That folder could not be found or opened. Check the path and try again.')
   signal?.throwIfAborted()
   return new Promise<Snapshot>((resolve, reject) => {
     const worker = new Worker(new URL('./scan-worker.js', import.meta.url), {
       workerData: root, resourceLimits: { maxOldGenerationSizeMb: 512, stackSizeMb: 8 },
     })
-    const stop = () => finish(new Error('Scan cancelled.'))
-    const timeout = setTimeout(() => finish(new Error('The scan took too long. Try opening a smaller folder.')), 90_000)
+    const stop = () => finish(new ScanError('Scan cancelled.'))
+    const timeout = setTimeout(() => finish(new ScanError('The scan took too long. Try opening a smaller folder.')), 90_000)
     let finished = false
     function finish(error: Error | undefined, snapshot?: Snapshot) {
       if (finished) return
@@ -39,13 +41,13 @@ export async function scanFolder(path: string, onProgress?: (message: string) =>
       void worker.terminate().then(() => {
         if (snapshot) resolve(snapshot)
         else reject(error)
-      }, () => reject(new Error('Could not stop the scan worker.')))
+      }, () => reject(new ScanError('Could not stop the scan worker.')))
     }
     signal?.addEventListener('abort', stop, { once: true })
     if (signal?.aborted) stop()
     worker.on('message', (data: WorkerMessage) => {
       if (data.phase === 'progress') onProgress?.(data.message)
-      if (data.phase === 'error') finish(new Error(data.message))
+      if (data.phase === 'error') finish(new ScanError(data.message))
       if (data.phase === 'ready') {
         const linesById = new Map<string, string[]>()
         const sources = Array.from(data.sourceFiles, ([file, lines]) => {
@@ -56,8 +58,8 @@ export async function scanFolder(path: string, onProgress?: (message: string) =>
         finish(undefined, { project: { name: basename(root) || root, facts: data.facts, sources }, root, linesById })
       }
     })
-    worker.once('error', () => finish(new Error('The scan worker stopped. Try opening a smaller folder.')))
-    worker.once('exit', () => finish(new Error('The scan worker exited before returning results.')))
+    worker.once('error', () => finish(new ScanError('The scan worker stopped. Try opening a smaller folder.')))
+    worker.once('exit', () => finish(new ScanError('The scan worker exited before returning results.')))
   })
 }
 
@@ -81,7 +83,7 @@ export function exportView({ project, linesById }: Snapshot): ProjectView {
   const ids = new Map(project.sources.map(source => [source.file, source.id]))
   const { features, models, pages, diagnostics, declaredRelations, possibleRelations } = project.facts
   const locations = [
-    ...features.flatMap(feature => [feature, ...feature.nodes, ...feature.nodes.flatMap(node => node.frames ?? []), ...feature.triggers, ...feature.unknowns]),
+    ...features.flatMap(feature => [feature, ...feature.nodes, ...(feature.frameTable ?? []), ...feature.triggers, ...feature.unknowns]),
     ...models.flatMap(model => [model, ...model.fields]),
     ...pages, ...diagnostics, ...declaredRelations, ...possibleRelations,
   ]

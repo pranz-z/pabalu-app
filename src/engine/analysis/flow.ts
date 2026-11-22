@@ -1,11 +1,12 @@
 import { Node } from 'ts-morph'
-import type { FlowEdge, FlowNode, QueryDetail, Unknown, Write } from '../../shared/index.js'
+import type { CallFrame, FlowEdge, FlowNode, QueryDetail, Unknown, Write } from '../../shared/index.js'
 import { location } from '../project/compiler.js'
 import { condition, describe } from './teaching.js'
 import type { Frame } from './values.js'
 
 export class Flow {
   readonly exits = new Set<string>()
+  readonly frameTable: CallFrame[] = []
   readonly nodes: FlowNode[] = []
   readonly edges: FlowEdge[] = []
   readonly reads = new Set<string>()
@@ -15,6 +16,23 @@ export class Flow {
   private readonly unknownSites = new Map<string, string>()
   private readonly edgeIds = new Set<string>()
   private readonly contextIds = new Map<Node, number>()
+
+  private readonly frameIds = new Map<string, number>()
+  private readonly frameRefs = new WeakMap<CallFrame, number>()
+
+  private internFrame(frame: CallFrame) {
+    const ref = this.frameRefs.get(frame)
+    if (ref !== undefined) return ref
+    const key = JSON.stringify(frame)
+    let id = this.frameIds.get(key)
+    if (id === undefined) {
+      id = this.frameTable.length
+      this.frameTable.push(frame)
+      this.frameIds.set(key, id)
+    }
+    this.frameRefs.set(frame, id)
+    return id
+  }
 
   step(site: Node, kind: FlowNode['kind'], text: string, frame?: Frame, detail?: Partial<Pick<FlowNode, 'model' | 'op' | 'query' | 'relatedTo' | 'call' | 'transactionSize' | 'transactionKey' | 'checkMode' | 'stopValue' | 'stopTarget'>>) {
     const context = frame?.stack.map(call => {
@@ -33,11 +51,11 @@ export class Flow {
       id = String(this.nodes.length)
       byKind.set(key, id)
       const comments = authorComments(site)
-      const frames = frame?.displayFrames ?? []
+      const frameIds = frame?.displayFrames?.map(display => this.internFrame(display))
       const description = kind === 'check' && !['optional', 'nullish', 'switch'].includes(detail?.checkMode ?? '')
         ? describe(() => ({ yes: condition(site), no: condition(site, true) })) : undefined
       this.nodes.push({ id, kind, text, ...location(site), ...detail,
-        ...(frames.length && { frames }), ...(description && { condition: description }),
+        ...(frameIds?.length && { frameIds }), ...(description && { condition: description }),
         ...(comments.length && { comments }),
       })
       if (position) {

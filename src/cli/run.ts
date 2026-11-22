@@ -78,7 +78,6 @@ export async function runCli(argv: string[], output = console.log, options: Opti
   }
   if (args.command !== 'open' && args.command !== 'export') return
   const repo = args.path ? repositoryInput(args.path) : undefined
-  if (repo && !github.configured) output(githubLoginUnavailable)
   const assets = options.assets ?? await loadAssets()
   if (args.command === 'export') {
     if (/^[\\/]{2}/.test(args.output)) throw new Error('Choose a local export file path.')

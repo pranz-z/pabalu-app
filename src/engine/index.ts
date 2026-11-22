@@ -36,7 +36,7 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
     } catch {
       walker.report(entry.site,'Unable to complete the reference sweep. Additional effects may be reachable.')
     }
-    const { reads, writes, nodes, edges, unknowns, exits } = walker.flow
+    const { reads, writes, nodes, edges, unknowns, exits, frameTable } = walker.flow
     const { id, name, file, line, triggers, route, method } = entry
     const dependencies = new Set([file, ...entry.roots.map(root => location(root).file),
       ...[...walker.dependencySources].map(source => location(source).file)])
@@ -47,7 +47,7 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
       const connected = new Set(edges.map(edge => edge.to))
       for (const node of nodes) if (node.kind === 'unknown' && !connected.has(node.id)) edges.push({from:entryNode.id,to:node.id,label:'may reach'})
     }
-    return { id, name, file, line, triggers, route, method, exits: [...exits], reads:[...reads], writes:[...writes.values()], nodes, edges, unknowns }
+    return { id, name, file, line, triggers, route, method, exits: [...exits], reads:[...reads], writes:[...writes.values()], ...(frameTable.length && { frameTable }), nodes, edges, unknowns }
   })
   detectUnsupported(project.getSourceFiles(), diagnostics)
   return { features, models, declaredRelations, possibleRelations, pages, schemaFiles, symbolHashes:{...schemaHashes,...symbolHashes}, diagnostics }

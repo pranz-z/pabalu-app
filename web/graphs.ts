@@ -1,6 +1,6 @@
 import dagre, { type Point } from '@dagrejs/dagre'
 import type { Edge, Node, Viewport } from '@xyflow/react'
-import { MarkerType } from '@xyflow/react'
+import { MarkerType, Position } from '@xyflow/react'
 import { branchCondition, countOf, featureName, stopConsequence } from '../src/explain/index.js'
 import { teachingFlow, type TeachingStep } from '../src/explain/steps.js'
 import type { Feature, ProjectFacts } from '../src/shared/index.js'
@@ -54,7 +54,11 @@ export function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[]
     const height = (dense ? 24 : 28) + wrappedLines(data.title, titleWidth, titleFont) * 22 +
       (data.detail ? 4 + data.detail.split('\n').reduce((sum, line) => sum + wrappedLines(line, inner, detailFont), 0) * 18 : 0)
     graph.setNode(id, { width, height })
-    return { id, type: 'card', width, height, position: { x: 0, y: 0 }, data }
+    // Controlled node updates must carry their handle geometry into React Flow.
+    return { id, type: 'card', width, height, position: { x: 0, y: 0 }, data, handles: [
+      { type: 'target', position: Position.Top, x: width / 2, y: 0, width: 0, height: 0 },
+      { type: 'source', position: Position.Bottom, x: width / 2, y: height, width: 0, height: 0 },
+    ] }
   })
   if (place === 'flow' && layOutSpine(nodes, edges, rowGap)) {
     // The simple path has already been laid out.

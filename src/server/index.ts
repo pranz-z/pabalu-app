@@ -11,7 +11,7 @@ import { workspaceRoute } from './workspace.js'
 import { preferenceStore, preferencesPath } from '../store/preferences.js'
 import { csp, renderHtml, type Assets } from './html.js'
 import { HttpError, readBody } from './request.js'
-import { exportView, scanFolder, scanRepository, snippetAt, type Snapshot } from './scan.js'
+import { exportView, ScanError, scanFolder, scanRepository, snippetAt, type Snapshot } from './scan.js'
 
 interface Options {
   cwd: string
@@ -72,7 +72,11 @@ export async function openServer(options: Options) {
       snapshot = result
       status = { phase: 'ready', project: result.project }
     }, (error: Error) => {
-      if (active === current) status = { phase: 'error', message: error instanceof GitHubError || typeof source === 'string' ? error.message : 'The GitHub scan could not finish. Try opening the repository again.' }
+      if (active !== current) return
+      const fallback = typeof source === 'string'
+        ? 'The scan could not finish. Check that the folder is readable and try again.'
+        : 'The GitHub scan could not finish. Try opening the repository again.'
+      status = { phase: 'error', message: error instanceof GitHubError || error instanceof ScanError ? error.message : fallback }
     }).finally(() => scans.delete(scan))
     scans.add(scan)
     return status
@@ -193,6 +197,7 @@ export async function openServer(options: Options) {
     } catch (error) {
       if (res.destroyed || res.headersSent) return
       if (error instanceof HttpError || error instanceof GitHubError || error instanceof StoreError) json(error.status, { message: error.message })
+      else if (error instanceof ScanError) json(422, { message: error.message })
       else json(500, { message: 'The local server could not complete the request. Check your preferences folder and try again.' })
     }
   })

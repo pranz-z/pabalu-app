@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { lstat, open, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline/promises'
 import { instructions } from '../mcp/index.js'
 
@@ -54,9 +55,14 @@ export async function initProject(path: string, yes: boolean, output: (line: str
     throw new Error('Use a JSON object for .mcp.json and its mcpServers property.')
   }
   const servers = object(parsed.mcpServers) ? parsed.mcpServers : {}
-  const entry = { command: key, args: ['mcp', root] }
-  const hasExisting = Object.hasOwn(servers, key)
+  const entry = { command: process.execPath, args: [fileURLToPath(new URL('./index.js', import.meta.url)), 'mcp', root] }
+  const previous = servers[key]
+  const generatedByOlderInit = object(previous) && Object.keys(previous).length === 2 && previous.command === key &&
+    Array.isArray(previous.args) && previous.args.length === 2 && previous.args[0] === 'mcp' && previous.args[1] === root
+  const hasExisting = Object.hasOwn(servers, key) && !generatedByOlderInit
   output('.mcp.json\n' + JSON.stringify({ mcpServers: { [key]: entry } }, null, 2))
+  output('The generated .mcp.json entry is machine-specific. It uses absolute Node, CLI, and project paths.')
+  if (generatedByOlderInit) output('Replacing the previous generated MCP command.')
   if (hasExisting) output('Keeping the existing Codebase Explainer MCP entry.')
   output('AGENTS.md\n' + rule)
   const eol = rules?.includes('\r\n') ? '\r\n' : '\n'

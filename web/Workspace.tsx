@@ -227,7 +227,6 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
                   <button disabled={actions.busy}>Save position</button>
                 </form>
               </details>}
-              {!dense && project.workspaceId && <Decisions actions={actions} facts={facts} selected={selectedSymbol} open={openSymbol} />}
               {dense && project.readOnly && <section className="reading-block"><h2>Design</h2><p>Open a local folder to edit diagrams.</p></section>}
               {view === 'feature' && feature && <>
                 {feature.unknowns.length > 0 && <p className="warning"><TriangleAlert aria-hidden /> {feature.unknowns.length} unknown {feature.unknowns.length === 1 ? 'effect' : 'effects'}. <button className="text-button" onClick={() => navigate('unknowns')}>View unknowns</button></p>}
@@ -289,6 +288,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
                 {selectedPage && <section className="reading-block"><h2>Page details</h2><p>{selectedPage.route}</p><Source project={project} site={selectedPage} /></section>}
                 {!selection && <p className="muted">{view === 'map' ? group ? 'Choose a feature to follow its steps, or choose a table to see its fields.' : 'Choose a route group to see pages, features and the data they touch.' : 'Choose a model to see fields and relations.'}</p>}
               </>}
+              {!dense && project.workspaceId && <Decisions actions={actions} facts={facts} selected={selectedSymbol} open={openSymbol} />}
             </aside>
           </div>}
     </main>

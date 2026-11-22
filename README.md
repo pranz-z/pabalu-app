@@ -1,0 +1,96 @@
+# Codebase Explainer
+
+Codebase Explainer scans a Next.js App Router project that uses Prisma and draws an app map, a database diagram, and a flowchart for each feature. Use Learn to follow what the code does, or use Design to sketch changes that you or your agent can implement. Explanations come from static analysis and templates, and the tool never calls an AI model.
+
+## Run from source
+
+Install Node.js 22.12 or newer and run these commands from a terminal.
+
+```sh
+git clone https://github.com/pranz-z/codebase-explainer.git
+cd codebase-explainer
+npm ci
+npm run build
+node dist/cli/index.js
+```
+
+Choose **Continue as guest**, pick the **Beginner** preset, and open the bundled sample or enter a project path. You can also pass a path or a public GitHub URL directly.
+
+```sh
+node dist/cli/index.js sample
+node dist/cli/index.js "/path/to/project" --no-open
+node dist/cli/index.js export "/path/to/project" -o explainer.html
+```
+
+With `--no-open`, open the session URL printed by the CLI yourself. The HTML export is read-only and works offline. It contains source excerpts, so review it before sharing.
+
+## Learn and Design
+
+- **Learn** shows what happens, the ordered steps and their source locations, then recorded decisions. Use the app map to find the pages and features that touch a table, Database to inspect relations, and Unknowns to see effects the scanner could not resolve. Expand a folded helper to see its supporting steps.
+- **Design** lets you draft schema and flow changes and attach notes. Moving a box saves its position. Review drafts and agent proposals in the local app, then mark the changes you want an agent to see as ready. Rescan after editing the project to check the result.
+
+## Connect your agent
+
+1. Run `node dist/cli/index.js init "/path/to/project"` from this checkout and review the proposed setup before confirming. The command merges a project-level `.mcp.json` and a rule in `AGENTS.md`. It preserves unrelated entries and custom MCP settings.
+2. Open the project in a client that reads `.mcp.json`, or add the same command and arguments to your client's stdio MCP settings. The generated entry uses absolute paths to Node, the built CLI, and the project. It is machine-specific. If you move the checkout or change Node installations, update the entry and reload the client.
+3. When your Design changes are ready, say exactly this.
+
+   > apply my design changes
+
+   The agent rule directs it to call `list_changes`, review the source, edit source without running migrations, and finish with `check_changes`. Review its edits and any items that need a human check.
+
+For an existing AI-built project, open it locally, connect your agent, and try this prompt.
+
+> Use Codebase Explainer's `get_map` to find the main features and `get_feature` to explain the ones that write to the database. Walk me through each feature in plain language, cite the file and line for important steps, and point out unknown effects. Use `record_decision` for any inferred design reasons and state what you're unsure about. Leave the source unchanged.
+
+`get_feature` returns one feature at a time. Its nodes reference call frames through `frameIds`, which index the feature's `frameTable`.
+
+## Supported projects and limits
+
+- Next.js App Router with Prisma in TypeScript or JavaScript. Entry points include route handlers and server actions. The analyzer follows supported local calls and reports unresolved paths that could reach a database effect.
+- Local folders and public GitHub repositories can be opened as a guest. Private repository access uses an optional GitHub App. GitHub scans open read-only.
+- Other frameworks and ORMs, ML projects, hosted workspaces, chat, plugins, screen design, and real-time collaboration are outside the scope. The tool cannot edit source or write to GitHub. It does not run migrations.
+- Very large scans can still hit resource limits. If the app reports a size or time limit, open a smaller folder that includes the source and schema you want to inspect.
+
+## How to read the evidence
+
+- **Code facts** are what the scanner can derive from source. Declared relations and possible links are shown differently. An unknown includes a source location and a reason. Review unknowns before relying on a summary of reads and writes.
+- **Decisions** are claims about why something was done. An AI reason written about existing code is labelled **AI, reconstructed** and can be wrong. A person can confirm a decision, and changes to its linked code can make it **Outdated**.
+- **Plans** describe proposed edits. **Matches code** means the parser verified the expected schema structure. It says nothing about runtime behavior, migration success, or intent. Logic changes, notes, and renames whose continuity cannot be proved require human review.
+
+The external-call assumption is that a package cannot reach the app's Prisma client unless the app passes it a client or a function that can reach one. A package call with neither is shown as an external step. The safety sweep also checks callbacks passed through configured factories and wrappers. Dynamic code and effects outside this assumption can escape static analysis.
+
+## Security model
+
+The scanner reads source and config as data. It skips `.env*`, ignored files, dependencies and build output, and does not follow links outside the project. It never installs, imports, builds, or runs the scanned project. There is no telemetry. GitHub requests are made when you initiate GitHub actions.
+
+The local server binds to `127.0.0.1` and requires a per-run token for its API. It checks Host and Origin, limits request bodies, and uses a strict content security policy without CORS. Treat the printed session URL like a credential. GitHub tokens are stored in the OS keychain. Repository archives are extracted into temporary directories with path and size checks, and credentials are stripped from requests to redirect hosts.
+
+Project records live in `.explainer/`. Approvals, confirmations and scan baselines are stored per user outside the project. Approvals are a workflow guard, not a security boundary. A process with shell access can modify the source or forge local state. MCP exposes project tools over stdio with no shell tool; MCP replies label repository data as untrusted. See [SECURITY.md](SECURITY.md) for reporting.
+
+## Set up a GitHub App for private repositories
+
+1. In GitHub, open **Settings → Developer settings → GitHub Apps → New GitHub App**. Give the app a name and homepage URL. Disable the webhook if you do not need one.
+2. Enable **Device Flow** in the app settings. Under repository permissions set **Contents** to **Read-only**. GitHub also grants read-only **Metadata**. Leave write permissions unset.
+3. Create the app and install it on the account or organization that owns the repositories. Select the repositories to grant access to. The account signing in must also have access to those repositories.
+4. Copy the app's **Client ID** from its settings. Set `CODEBASE_EXPLAINER_GITHUB_CLIENT_ID` in the terminal before launching the CLI. This flow uses no client secret or private key.
+
+   PowerShell
+
+   ```powershell
+   $env:CODEBASE_EXPLAINER_GITHUB_CLIENT_ID = "your-client-id"
+   node dist/cli/index.js
+   ```
+
+   Bash or Zsh
+
+   ```sh
+   export CODEBASE_EXPLAINER_GITHUB_CLIENT_ID="your-client-id"
+   node dist/cli/index.js
+   ```
+
+5. Choose **Log in with GitHub**, then open the verification page and enter the displayed device code. Use the repository picker after sign-in. The CLI also offers `github login`, `github repos`, and `github logout`. Use GitHub's revoke page to revoke remote authorization.
+
+## Status
+
+This is an early release and is unpublished on npm. The owner has yet to choose a license. Windows was tested locally. Linux and macOS are untested for this release. The GitHub flow has tests with a simulated service and keychain. Login against a real GitHub App is untested.

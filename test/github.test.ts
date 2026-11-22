@@ -291,7 +291,7 @@ test('CLI export opens a public repository without app configuration or credenti
   } })
   await runCli(['export', 'github.com/example/library.git/tree/feature/review', '-o', outputFile], line => lines.push(line), { github, assets })
   const html = await readFile(outputFile, 'utf8')
-  expect(lines.join('\n')).toMatch(/GitHub login isn't configured.*guest/)
+  expect(lines).toEqual([expect.stringContaining('Exported ')])
   expect(html).toContain('example/library')
   expect(html).toContain('app/api/orders/route.ts')
   expect(html).toContain('synthetic')
