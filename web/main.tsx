@@ -86,9 +86,9 @@ function LocalApp() {
     </div>
     {error && <button onClick={() => setRefresh(refresh + 1)}>Retry connection</button>}
   </main>
-  else content = <Workspace project={state.scan.project} settings={state.settings} saving={busy}
+  else content = <Workspace key={state.scan.project.workspaceId ?? state.scan.project.name} project={state.scan.project} settings={state.settings} saving={busy}
     save={settings => void perform(() => save(settings), 'Settings saved.')} onOpenProject={() => setPicking(true)}
-    onExport={() => void perform(downloadExport)} />
+    onExport={() => void perform(downloadExport)} onRescan={project => setState(previous => previous && { ...previous, scan: { phase: 'ready', project } })} />
 
   return <>
     {error && <p className="app-message warning" role="alert">{error}</p>}

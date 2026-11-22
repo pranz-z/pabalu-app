@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import type { GitHub } from '../github/index.js'
@@ -9,6 +9,7 @@ import type { ProjectView, Snippet } from '../shared/local.js'
 
 export interface Snapshot {
   project: ProjectView
+  root: string
   linesById: Map<string, string[]>
 }
 
@@ -16,11 +17,12 @@ type WorkerMessage =
   | { phase: 'progress' | 'error'; message: string }
   | { phase: 'ready'; facts: ProjectFacts; sourceFiles: Map<string, string[]> }
 
-export async function scanFolder(path: string, onProgress?: (message: string) => void, signal?: AbortSignal) {
+export async function scanFolder(path: string, onProgress?: (message: string) => void, signal?: AbortSignal, fixedRoot = false) {
   if (/^[\\/]{2}/.test(path)) throw new Error('Choose a local folder path.')
-  const root = resolve(path)
-  const info = await stat(root).catch(() => undefined)
-  if (!info?.isDirectory()) throw new Error('That folder could not be found or opened. Check the path and try again.')
+  const root = await realpath(resolve(path)).catch(() => undefined)
+  if (fixedRoot && root !== path) throw new Error('The project root changed. Reopen the project.')
+  const info = root && await stat(root).catch(() => undefined)
+  if (!root || !info || !info.isDirectory()) throw new Error('That folder could not be found or opened. Check the path and try again.')
   signal?.throwIfAborted()
   return new Promise<Snapshot>((resolve, reject) => {
     const worker = new Worker(new URL('./scan-worker.js', import.meta.url), {
@@ -51,7 +53,7 @@ export async function scanFolder(path: string, onProgress?: (message: string) =>
           linesById.set(id, lines)
           return { id, file, lines: lines.length }
         })
-        finish(undefined, { project: { name: basename(root) || root, facts: data.facts, sources }, linesById })
+        finish(undefined, { project: { name: basename(root) || root, facts: data.facts, sources }, root, linesById })
       }
     })
     worker.once('error', () => finish(new Error('The scan worker stopped. Try opening a smaller folder.')))
@@ -95,5 +97,6 @@ export function exportView({ project, linesById }: Snapshot): ProjectView {
     if (bytes > 12_000_000) break
     snippets[key] = snippet
   }
-  return { ...project, snippets }
+  const { workspaceId: _workspaceId, ...portable } = project
+  return { ...portable, readOnly: true, snippets }
 }

@@ -2,6 +2,8 @@ export type Arguments =
   | { command: 'help' | 'version' }
   | { command: 'github'; action: 'login' | 'logout' | 'repos' }
   | { command: 'open'; path?: string; port: number; open: boolean }
+  | { command: 'mcp'; path?: string }
+  | { command: 'init'; path?: string; yes: boolean }
   | { command: 'export'; path?: string; output: string }
 
 export function parseArgs(args: string[]): Arguments {
@@ -13,8 +15,10 @@ export function parseArgs(args: string[]): Arguments {
     }
     return { command: 'github', action }
   }
-  let index = args[0] === 'export' ? 1 : 0
-  const command = index ? 'export' : 'open'
+  const first = args[0]
+  const command = first === 'export' || first === 'mcp' || first === 'init' ? first : 'open'
+  let index = command === 'open' ? 0 : 1
+  let yes = false
   let path: string | undefined
   let output = 'explainer.html'
   let port = 0
@@ -26,6 +30,7 @@ export function parseArgs(args: string[]): Arguments {
       if (arg === '--') { positional = true; continue }
       if (arg === '--help' || arg === '-h') return { command: 'help' }
       if (arg === '--version' || arg === '-v') return { command: 'version' }
+      if (arg === '--yes' && command === 'init') { yes = true; continue }
       if (arg === '--no-open' && command === 'open') { open = false; continue }
       if ((arg === '--port' || arg.startsWith('--port=')) && command === 'open') {
         const raw = arg === '--port' ? args[++index] : arg.slice(7)
@@ -43,6 +48,8 @@ export function parseArgs(args: string[]): Arguments {
     if (path !== undefined) throw new Error('Choose one project path or URL.')
     path = arg
   }
+  if (command === 'mcp') return { command, path }
+  if (command === 'init') return { command, path, yes }
   return command === 'open' ? { command, path, port, open } : { command, path, output }
 }
 
@@ -50,6 +57,8 @@ export const help = `Usage
   codebase-explainer [path|github-url] [--port <number>] [--no-open]
   codebase-explainer export [path|github-url] [-o explainer.html]
   codebase-explainer github <login|logout|repos>
+  codebase-explainer mcp [path]
+  codebase-explainer init [path] [--yes]
   codebase-explainer --help
   codebase-explainer --version
 

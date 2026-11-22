@@ -203,3 +203,21 @@ blockquote::after { content: close-quote; }
 .fold-controls { display: grid; gap: 8px; justify-items: start; margin-bottom: 12px; }
 .fold-controls label { display: grid; gap: 4px; max-width: 100%; min-width: 0; }
 .fold-controls select { min-width: 0; }
+.workspace-form { display: grid; gap: 8px; margin: 12px 0; }
+.workspace-form label { display: grid; gap: 4px; min-width: 0; }
+.workspace-form textarea { font: inherit; min-height: 4em; resize: vertical; }
+.workspace-form input, .workspace-form select, .workspace-form textarea {
+  color: var(--ink); background: var(--surface); border: 1px solid var(--border);
+  padding: 6px 8px; border-radius: 6px; width: 100%; min-width: 0;
+}
+.workspace-form button { justify-self: start; }
+.workspace-records { list-style: none; padding: 0; overflow-wrap: anywhere; }
+.workspace-records li { border-top: 1px solid var(--border); padding: 8px 0; }
+.workspace-records p { margin: 4px 0; white-space: pre-wrap; }
+.workspace-records .chosen-record { outline: 1px solid var(--wire); outline-offset: 3px; }
+.record-label { display: inline-block; padding: 1px 4px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; vertical-align: middle; }
+.node-card.node-planned { border-style: dashed; }
+.dense .react-flow__handle.connectable { opacity: 1; width: 11px; height: 11px; background: var(--surface); border: 2px solid var(--wire); }
+.dense .react-flow__handle.connectable { pointer-events: auto; }
+.node-card .node-grip { position: absolute; right: 2px; top: 4px; padding: 1px 3px; cursor: grab; font-size: 16px; }
+.node-card .node-grip:active { cursor: grabbing; }

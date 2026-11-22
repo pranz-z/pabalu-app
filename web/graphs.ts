@@ -7,9 +7,9 @@ import type { Feature, ProjectFacts } from '../src/shared/index.js'
 
 export type Selection =
   | { kind: 'step'; ids: string[] } | { kind: 'step-summary'; id: string }
-  | { kind: 'feature' | 'model' | 'group' | 'page'; id: string }
+  | { kind: 'feature' | 'model' | 'group' | 'page' | 'plan'; id: string }
 
-type Card = { title: string; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void }
+type Card = { title: string; planned?: boolean; connectable?: boolean; movable?: boolean; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void }
 export type DiagramNode = Node<Card, 'card'>
 export type DiagramEdge = Edge<{ points: Point[]; x?: number; y?: number }, 'routed'>
 export type Graph = { nodes: DiagramNode[]; edges: DiagramEdge[]; initial(width: number, height?: number): Viewport; scrollHeight?(width: number): number; steps?: TeachingStep[] }
@@ -40,7 +40,7 @@ function shortened(value: string, length: number) {
   return oneLine.length > length ? oneLine.slice(0, length - 1) + '…' : oneLine
 }
 
-function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[], dense: boolean, place: 'flow' | 'map' | 'database' = 'map', focus?: string, initialFocus = focus): Graph {
+export function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[], dense: boolean, place: 'flow' | 'map' | 'database' = 'map', focus?: string, initialFocus = focus): Graph {
   const graph = new dagre.graphlib.Graph({ multigraph: true })
   const nodeGap = dense ? 28 : 40
   const rowGap = place === 'flow' || place === 'database' ? 40 : 55

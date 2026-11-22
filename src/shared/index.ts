@@ -90,6 +90,7 @@ export interface Field extends Location {
   list: boolean
   key?: boolean
   foreignKey?: boolean
+  structureHash?: string
   default?: string
   mappedName?: string
 }
@@ -120,4 +121,5 @@ export interface ProjectFacts {
   diagnostics: Diagnostic[]
   pages: Page[]
   symbolHashes: Record<string, string>
+  schemaFiles?: string[]
 }

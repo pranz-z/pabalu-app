@@ -8,6 +8,8 @@ import { githubLoginUnavailable, githubRevoke, githubVerification } from '../sha
 import { loadAssets, renderHtml, type Assets } from '../server/html.js'
 import { openServer } from '../server/index.js'
 import { exportView, scanFolder, scanRepository } from '../server/scan.js'
+import { startMcp } from '../mcp/index.js'
+import { initProject } from './init.js'
 import { help, parseArgs } from './args.js'
 
 function openBrowser(url: string) {
@@ -19,7 +21,7 @@ function openBrowser(url: string) {
   child.unref()
 }
 
-interface Options { github?: GitHub; assets?: Assets; signal?: AbortSignal }
+interface Options { github?: GitHub; assets?: Assets; signal?: AbortSignal; confirm?: () => Promise<boolean> }
 
 async function githubCommand(github: GitHub, action: 'login' | 'logout' | 'repos', output: (line: string) => void, signal?: AbortSignal) {
   if (!github.configured) { output(githubLoginUnavailable); return }
@@ -56,6 +58,14 @@ export async function runCli(argv: string[], output = console.log, options: Opti
     const pkg = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'))
     output(pkg.version)
     return
+  }
+  if (args.command === 'mcp' || args.command === 'init') {
+    if (args.path && (/^[\\/]{2}|^[a-z][a-z0-9+.-]*:\/\//i.test(args.path) || repositoryInput(args.path))) {
+      throw new Error('Choose a local project folder.')
+    }
+    const root = resolve(args.path ?? process.cwd())
+    if (args.command === 'mcp') return startMcp(root, options.signal)
+    return initProject(root, args.yes, output, options.confirm)
   }
   const github = options.github ?? configuredGitHub()
   if (args.command === 'github') {

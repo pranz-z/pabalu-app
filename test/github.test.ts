@@ -353,6 +353,11 @@ test('local HTTP sign-in, installation pagination, private scan, export and logo
       await delay(30)
     }
     expect(state?.scan).toMatchObject({ phase: 'ready', project: { name: 'example/library', readOnly: true } })
+    const readOnly = await fetch(server.origin + '/api/workspace/change', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + server.token, Origin: server.origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'add_table', table: 'Book' }),
+    })
+    expect(readOnly.status).toBe(403)
     const html = await request('export')
     expect(html).toContain('synthetic')
     expect(html).toContain('Read-only export')

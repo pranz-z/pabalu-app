@@ -16,7 +16,7 @@ try {
       bytes += size
       sourceFiles.set(file, text.split(/\r\n?|\n/))
     }
-  })
+  }, true)
   if (Buffer.byteLength(JSON.stringify(facts)) > 16_000_000) throw new Error('The scan results exceed the local app size limit. Open a smaller folder.')
   port.postMessage({ phase: 'ready', facts, sourceFiles })
 } catch (error) {

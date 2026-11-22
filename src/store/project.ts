@@ -1,0 +1,211 @@
+import { randomUUID } from 'node:crypto'
+import { join, resolve } from 'node:path'
+import type { z } from 'zod'
+import type { ProjectFacts } from '../shared/index.js'
+import { projectSymbols } from '../shared/workspace.js'
+import { inspect, type Inspection } from '../changes/inspect.js'
+import { changeRecord, operation, type Change, type ChangeRecord, type Operation } from '../changes/operations.js'
+import { canonical, jsonFiles, readJson, removeRecord, writeJson } from './files.js'
+import { decisionInput, decisionRecord, id as recordId, layoutMove, position, safeText,
+  type Decision, type DecisionRecord, type Layout } from './records.js'
+import { projectTrust, type Trust } from './trust.js'
+
+export class StoreError extends Error {
+  constructor(message: string, readonly status = 400) { super(message) }
+}
+
+function parse<T>(schema: z.ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value)
+  if (!result.success) throw new StoreError('Invalid record values. Check required fields and remove any secret material.')
+  return result.data
+}
+
+const safeBefore = (before: string) => safeText(before) ? before.slice(0, 4000) : 'Source detail withheld'
+
+type Kind = 'decisions' | 'changes'
+type Stored<T> = { value: T; hash: string; trust?: Trust }
+
+export async function projectStore(path: string, userDir?: string) {
+  const root = await canonical(resolve(path))
+  const storage = join(root, '.explainer')
+  const trust = await projectTrust(root, userDir)
+  const file = (kind: Kind, id: string) => join(storage, kind, parse(recordId, id) + '.json')
+  const layoutPath = join(storage, 'layout.json')
+  let layoutQueue: Promise<unknown> = Promise.resolve()
+
+  async function read<T extends { id: string }>(kind: Kind, id: string, schema: z.ZodType<T>): Promise<Stored<T> | undefined> {
+    const raw = await readJson(file(kind, id))
+    if (!raw) return
+    const result = schema.safeParse(raw.value)
+    if (!result.success || result.data.id !== id) return
+    return { value: result.data, hash: raw.hash, trust: await trust.read(kind, id, raw.hash) }
+  }
+
+  async function all<T extends { id: string }>(kind: Kind, schema: z.ZodType<T>) {
+    const ids = (await jsonFiles(join(storage, kind))).map(name => name.slice(0, -5)).filter(id => recordId.safeParse(id).success)
+    const records: Stored<T>[] = []
+    for (const id of ids) {
+      const record = await read(kind, id, schema)
+      if (record) records.push(record)
+    }
+    return records
+  }
+
+  async function requireRecord<T extends { id: string }>(kind: Kind, id: string, schema: z.ZodType<T>) {
+    const record = await read(kind, id, schema)
+    if (!record) throw new StoreError('This record is missing or invalid.', 404)
+    return record
+  }
+
+  function decision(record: Stored<DecisionRecord>, facts: ProjectFacts): Decision {
+    const { author: _author, hashes, ...input } = record.value
+    const outdated = input.symbols.some(key => !Object.hasOwn(facts.symbolHashes, key) || facts.symbolHashes[key] !== hashes[key])
+    const label = outdated ? 'Outdated' : record.trust?.confirmed ? 'Confirmed'
+      : record.trust?.origin === 'human' ? 'Human' : record.trust?.origin === 'at_time' ? 'AI, at the time' : 'AI, reconstructed'
+    return { ...input, label, version: record.hash }
+  }
+
+  async function evaluate(facts: ProjectFacts, op: Operation) {
+    if (op.kind !== 'note' || op.target.kind !== 'plan') return inspect(facts, op)
+    const target = await read('changes', op.target.id, changeRecord)
+    return inspect(facts, op, target && { location: target.value.basis.location, hash: target.hash })
+  }
+
+  function change(record: Stored<ChangeRecord>, facts: ProjectFacts, current: Inspection, checked = false): Change {
+    const { value, trust } = record
+    const ready = trust?.ready === true
+    const approved = ready && trust?.approved === true
+    const moved = value.basis.location && current.location && value.basis.location.file !== current.location.file
+    const lostSchema = value.operation.kind === 'remove_table' && value.basis.location &&
+      !facts.schemaFiles?.includes(value.basis.location.file)
+    const changed = current.baseHash !== value.baseHash
+    let state: Change['state'] = value.author === 'agent' ? 'proposed' : 'draft'
+    let detail: string | undefined
+    if (!ready && (changed || current.uncertain || moved || lostSchema)) {
+      state = 'conflict'
+      detail = 'The base changed. Review the scan and create a new change.'
+    } else if (ready) {
+      if (trust?.done) state = 'done'
+      else if (!current.uncertain && !moved && !lostSchema && current.matches) {
+        state = current.human ? 'needs_human_check' : 'matches_code'
+        if (current.human) detail = 'The rename shape is present. A person must verify continuity before confirming it.'
+      }
+      else if (current.uncertain || moved || lostSchema || (changed && !current.human) ||
+          (changed && 'table' in value.operation)) {
+        state = 'conflict'
+        detail = current.uncertain ? 'The schema could not be verified. Review the scan diagnostics.' : 'The structure changed since this plan was made. Review it and create a new change.'
+      } else if (current.human && !('table' in value.operation) && (checked || trust?.checked || approved)) {
+        state = 'needs_human_check'
+        if (changed) detail = 'The target changed. Compare the plan with the current source.'
+      }
+      else state = checked || trust?.checked || approved ? 'pending' : 'ready'
+    }
+    return { ...value, version: record.hash, ready, approved, state, before: value.basis.before, after: value.basis.after,
+      location: !changed && current.location ? current.location : value.basis.location, detail }
+  }
+
+  async function layout(): Promise<Layout> {
+    const input = (await readJson(layoutPath, 1_000_000))?.value
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return {}
+    const graphs: Layout = Object.create(null)
+    for (const [key, nodes] of Object.entries(input)) {
+      if (!safeText(key) || !nodes || typeof nodes !== 'object' || Array.isArray(nodes)) continue
+      graphs[key] = Object.create(null)
+      for (const [node, value] of Object.entries(nodes)) {
+        const result = position.safeParse(value)
+        if (result.success && safeText(node)) graphs[key][node] = result.data
+      }
+    }
+    return graphs
+  }
+
+  return {
+    root,
+    rememberScan: (hashes: ProjectFacts['symbolHashes']) => trust.remember(hashes),
+    async decisions(facts: ProjectFacts) {
+      return (await all('decisions', decisionRecord)).map(record => decision(record, facts))
+    },
+    async recordDecision(input: unknown, facts: ProjectFacts, author: DecisionRecord['author']) {
+      const value = parse(decisionInput, input)
+      if (new Set(value.symbols).size !== value.symbols.length ||
+          value.symbols.some(key => !Object.hasOwn(facts.symbolHashes, key))) throw new StoreError('Link distinct symbols from the current scan.')
+      const prior = author === 'agent' ? await trust.baseline() : undefined
+      const origin = author === 'human' ? 'human'
+        : prior && value.symbols.every(key => !Object.hasOwn(prior, key)) ? 'at_time' : 'reconstructed'
+      const record = { ...value, id: randomUUID(), author, hashes: Object.fromEntries(value.symbols.map(key => [key, facts.symbolHashes[key]])) }
+      const hash = await writeJson(file('decisions', record.id), record)
+      const marker = { hash, origin } as const
+      await trust.writeDecision(record.id, marker)
+      return decision({ value: record, hash, trust: marker }, facts)
+    },
+    async confirmDecision(id: string, facts: ProjectFacts, expectedHash?: string) {
+      const record = await requireRecord('decisions', id, decisionRecord)
+      if (expectedHash !== undefined && expectedHash !== record.hash) throw new StoreError('This decision was edited. Review the new content before confirming.', 409)
+      if (decision(record, facts).label === 'Outdated') throw new StoreError('This decision is outdated. Write a decision about the current code.', 409)
+      await trust.writeDecision(id, { ...record.trust, hash: record.hash, confirmed: true })
+    },
+    async changes(facts: ProjectFacts, check = false) {
+      const records = await all('changes', changeRecord)
+      if (check) {
+        for (const record of records) if (record.trust?.ready) await trust.mark('checked', record.value.id, record.hash)
+      }
+      const views: Change[] = []
+      for (const record of records) views.push(change(record, facts, await evaluate(facts, record.value.operation), check))
+      return views
+    },
+    async createChange(input: unknown, facts: ProjectFacts, author: ChangeRecord['author']) {
+      const op = parse(operation, input)
+      const base = await evaluate(facts, op)
+      if (!base.valid || !base.location) throw new StoreError('This operation does not apply to the current scan. Check the target and scan diagnostics.', 409)
+      const value = { id: randomUUID(), author, operation: op, baseHash: base.baseHash,
+        basis: { before: safeBefore(base.before), after: safeBefore(base.after), location: base.location } }
+      parse(changeRecord, value)
+      const hash = await writeJson(file('changes', value.id), value)
+      return change({ value, hash }, facts, base)
+    },
+    async transition(id: string, action: 'ready' | 'approve' | 'done' | 'delete', facts: ProjectFacts, expectedHash?: string) {
+      const record = await requireRecord('changes', id, changeRecord)
+      if (expectedHash !== undefined && expectedHash !== record.hash) throw new StoreError('This change was edited. Review it before acting.', 409)
+      if (action === 'delete') {
+        await removeRecord(file('changes', id))
+        await trust.clearChange(id)
+        return
+      }
+      const base = await evaluate(facts, record.value.operation)
+      const current = change(record, facts, base)
+      if (action === 'ready') {
+        if (!base.valid || base.baseHash !== record.value.baseHash || record.value.basis.location.file !== base.location?.file ||
+            record.value.basis.before !== safeBefore(base.before) || record.value.basis.after !== safeBefore(base.after)) throw new StoreError('The base changed. Review the scan and create a new change.', 409)
+        await trust.mark('ready', id, record.hash)
+      } else if (action === 'approve') {
+        if (current.state !== 'ready' && current.state !== 'pending' && current.state !== 'needs_human_check') {
+          throw new StoreError('Ready the change before approving it.', 409)
+        }
+        await trust.mark('approved', id, record.hash)
+      } else {
+        if (current.state !== 'needs_human_check') throw new StoreError('Only changes needing human review can be confirmed done.', 409)
+        await trust.mark('done', id, record.hash)
+      }
+    },
+    layout,
+    move(input: unknown) {
+      const move = parse(layoutMove, input)
+      const next = layoutQueue.then(async () => {
+        const current = await layout()
+        current[move.graph] ??= Object.create(null)
+        current[move.graph][move.node] = move.position
+        if (Buffer.byteLength(JSON.stringify(current, null, 2)) > 990_000) throw new StoreError('The saved layout is too large.')
+        await writeJson(layoutPath, current)
+      })
+      layoutQueue = next.catch(() => {})
+      return next
+    },
+  }
+}
+
+export type ProjectStore = Awaited<ReturnType<typeof projectStore>>
+
+export function unexplained(facts: ProjectFacts, decisions: Decision[]) {
+  const explained = new Set(decisions.flatMap(decision => decision.symbols))
+  return projectSymbols(facts).filter(symbol => !explained.has(symbol.id))
+}

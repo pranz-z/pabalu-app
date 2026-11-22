@@ -1,0 +1,140 @@
+import type { Field, Location, ProjectFacts } from '../shared/index.js'
+import { hash } from '../store/files.js'
+import type { NoteTarget, Operation } from './operations.js'
+
+const found = (name: string) => 'Present: ' + name
+const absent = (name: string) => 'Absent: ' + name
+const location = (site: Location | undefined) => site && { file: site.file, line: site.line }
+
+function defaultTokens(value: string | undefined) {
+  return value?.match(/"(?:\\.|[^"\\])*"|[\w.+-]+|[^\s]/g)?.join('\0')
+}
+
+function fieldFacts(field: Field | undefined) {
+  return field && [field.name, field.type, field.optional, field.list, field.key, field.foreignKey,
+    defaultTokens(field.default), field.mappedName, field.file, field.structureHash]
+}
+
+function fieldText(field: Pick<Field, 'name' | 'type' | 'optional' | 'list' | 'default'>) {
+  return field.name + ' ' + field.type + (field.list ? '[]' : field.optional ? '?' : '') +
+    (field.default === undefined ? '' : ' @default(' + field.default + ')')
+}
+
+function noteSite(facts: ProjectFacts, target: NoteTarget) {
+  switch (target.kind) {
+    case 'feature': return facts.features.find(feature => feature.id === target.id)
+    case 'model': return facts.models.find(model => model.name === target.id)
+    case 'page': return facts.pages.find(page => page.file === target.id)
+    case 'step': return facts.features.find(feature => feature.id === target.feature)?.nodes.find(node => node.id === target.id)
+    case 'group': {
+      const page = facts.pages.find(page => '/' + (page.route.split('/').filter(Boolean)[0] ?? '') === target.id)
+      return page ?? facts.features.find(feature => {
+        const route = feature.file.match(/^(?:src\/)?app\/((?:(?:\([^/]+\)\/)*)?)([^/]+)\//)?.[2]
+        return (route ? '/' + route : 'Other features') === target.id
+      })
+    }
+  }
+}
+
+export interface Inspection {
+  baseHash: string
+  before: string
+  after: string
+  location?: Location
+  valid: boolean
+  matches: boolean
+  human: boolean
+  uncertain?: boolean
+}
+
+function describe(base: unknown, site: Location | undefined, before: string, after: string, valid: boolean,
+  matches = false, human = false): Inspection {
+  return { baseHash: hash(base ?? null), before, after, location: location(site), valid, matches, human }
+}
+
+export function inspect(facts: ProjectFacts, op: Operation, plan?: { location: Location; hash: string }): Inspection {
+  if (op.kind === 'note') {
+    if (op.target.kind === 'plan') return describe(plan?.hash, plan?.location, 'Note on a planned change', op.text, !!plan, false, true)
+    const site = noteSite(facts, op.target)
+    return describe(site && [op.target, 'feature' in op.target ? facts.symbolHashes[op.target.feature] : undefined],
+      site, 'Note on ' + op.target.id, op.text, !!site, false, true)
+  }
+  if ('feature' in op) {
+    const feature = facts.features.find(feature => feature.id === op.feature)
+    const node = (id: string) => feature?.nodes.find(node => node.id === id)
+    const base = feature && facts.symbolHashes[op.feature]
+    if (op.kind === 'add_step') {
+      const anchor = op.after === undefined ? feature : node(op.after)
+      return describe(base, anchor, anchor && 'text' in anchor ? 'After ' + anchor.text : 'Start of flow', op.text, !!base && !!anchor, false, true)
+    }
+    if (op.kind === 'remove_step') {
+      const step = node(op.step)
+      return describe(base, step, step?.text ?? absent(op.step), 'Remove step', !!base && !!step && step.kind !== 'entry', false, true)
+    }
+    const link = feature?.edges.some(edge => edge.from === op.from && edge.to === op.previous)
+    const exists = feature?.edges.some(edge => edge.from === op.from && edge.to === op.to)
+    const from = node(op.from)
+    return describe(base, from, (from?.text ?? op.from) + ' → ' + (node(op.previous)?.text ?? op.previous),
+      (from?.text ?? op.from) + ' → ' + (node(op.to)?.text ?? op.to), !!base && !!link && !!node(op.to) && !exists, false, true)
+  }
+
+  const schema = facts.schemaFiles ?? []
+  const uncertain = facts.diagnostics.some(item => item.file.endsWith('.prisma') ||
+    item.file === 'package.json' || /Unable to (?:list project directory|read project file)/.test(item.message))
+  const table = facts.models.find(model => model.name === op.table)
+  const tableHash = table && facts.symbolHashes[table.file + '#' + table.name]
+  const usable = !!table && table.kind === 'model' && !!tableHash
+  const schemaSite = { file: schema.find(file => file === 'prisma/schema.prisma') ?? schema[0] ?? 'prisma/schema.prisma', line: 1 }
+  const result = schemaChange(op)
+  return { ...result, uncertain, valid: result.valid && !uncertain }
+
+  function schemaChange(op: Extract<Operation, { table: string }>): Inspection {
+    switch (op.kind) {
+      case 'add_table':
+        return describe([schemaSite.file, tableHash], schemaSite, absent(op.table), 'model ' + op.table,
+          !table, usable && table?.file === schemaSite.file)
+      case 'remove_table':
+        return describe(tableHash, table, 'model ' + op.table, absent(op.table), usable, !table)
+      case 'rename_table': {
+        const next = facts.models.find(model => model.name === op.to)
+        return describe([tableHash, next?.name], table, 'model ' + op.table, 'model ' + op.to,
+          usable && !next, !table && next?.kind === 'model', true)
+      }
+    }
+    const field = table?.fields.find(field => field.name === op.field)
+    const link = (name: string) => facts.declaredRelations.find(link => link.from === op.table && link.field === name)
+    const declared = link(op.field)
+    const base = [table?.file, table?.kind, fieldFacts(field), declared?.to]
+    const site = field ?? table
+    const before = field ? fieldText(field) : absent(op.field)
+    switch (op.kind) {
+      case 'add_field': {
+        const targetIsModel = facts.models.some(model => model.name === op.type && model.kind !== 'type')
+        const matches = !!field && field.type === op.type && field.optional === op.optional && field.list === op.list &&
+          defaultTokens(field.default) === defaultTokens(op.default)
+        return describe(base, site, before, fieldText({ ...op, name: op.field }), usable && !field && !targetIsModel,
+          usable && matches && !targetIsModel)
+      }
+      case 'remove_field':
+        return describe(base, site, before, absent(op.field), usable && !!field && !declared, usable && !field)
+      case 'rename_field': {
+        const next = table?.fields.find(field => field.name === op.to)
+        return describe([...base, fieldFacts(next)], site, before, 'Field ' + op.to,
+          usable && !!field && !next && !declared, usable && !field && !!next && !link(op.to), true)
+      }
+      case 'add_relation': {
+        const target = facts.models.find(model => model.name === op.to)
+        return describe([...base, target?.file, target?.kind], site, before, op.field + ' → ' + op.to,
+          usable && target?.kind === 'model' && !field, usable && target?.kind === 'model' && declared?.to === op.to)
+      }
+      case 'remove_relation':
+        return describe(base, site, declared ? op.field + ' → ' + declared.to : before, absent(op.field),
+          usable && !!declared, usable && !field && !declared)
+      case 'rename_relation': {
+        const next = table?.fields.find(field => field.name === op.to)
+        return describe([...base, fieldFacts(next)], site, declared ? op.field + ' → ' + declared.to : before, 'Relation ' + op.to,
+          usable && !!declared && !next, usable && !field && !!link(op.to), true)
+      }
+    }
+  }
+}

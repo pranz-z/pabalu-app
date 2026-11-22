@@ -5,6 +5,11 @@ import { explainTeachingStep, preferredFeature } from '../src/explain/steps.js'
 import type { Location } from '../src/shared/index.js'
 import type { ProjectView } from '../src/shared/local.js'
 import { preset, type Settings } from '../src/shared/preferences.js'
+import type { NoteTarget } from '../src/changes/operations.js'
+import { Decisions } from './Decisions.js'
+import { DesignPanel, type Connection } from './DesignPanel.js'
+import { designFlowGraph, withPlans } from './designGraph.js'
+import { useWorkspace } from './useWorkspace.js'
 import { Canvas } from './Canvas.js'
 import { appGraph, databaseGraph, databaseHub, flowGraph, mapGroups, mapPageSize, overviewPageSize, type Selection } from './graphs.js'
 import { PreferenceFields } from './Onboarding.js'
@@ -12,9 +17,10 @@ import { Guess, ModelDetails, Source, StepExplanation } from './Reading.js'
 
 type View = 'feature' | 'map' | 'database' | 'unknowns' | 'settings'
 
-export function Workspace({ project, settings, save, onOpenProject, onExport, saving }: {
-  project: ProjectView; settings: Settings; save: (settings: Settings) => void; onOpenProject?: () => void; onExport?: () => void; saving: boolean
+export function Workspace({ project, settings, save, onOpenProject, onExport, saving, onRescan }: {
+  project: ProjectView; settings: Settings; save: (settings: Settings) => void; onOpenProject?: () => void; onExport?: () => void; saving: boolean; onRescan?: (project: ProjectView) => void
 }) {
+  const actions = useWorkspace(project, onRescan)
   const facts = project.facts
   const [view, setView] = useState<View>(facts.features.length ? 'feature' : facts.models.length ? 'database' : 'map')
   const [featureId, setFeatureId] = useState(preferredFeature(facts.features)?.id ?? '')
@@ -22,6 +28,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
   const [query, setQuery] = useState('')
   const [drawer, setDrawer] = useState(false)
   const [selection, setSelection] = useState<Selection>()
+  const [connection, setConnection] = useState<Connection>()
   const [supportingId, setSupportingId] = useState('')
   const [expanded, setExpanded] = useState(new Set<string>())
   const [group, setGroup] = useState('')
@@ -32,14 +39,19 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
   const [diagnostic, setDiagnostic] = useState<Location>()
   const [answers, setAnswers] = useState<Record<string, string[]>>({})
   const [showSteps, setShowSteps] = useState(false)
-  const feature = facts.features.find(feature => feature.id === featureId)
+  const feature = facts.features.find(feature => feature.id === featureId) ?? preferredFeature(facts.features)
   const dense = mode === 'design'
+  const editable = dense && !!project.workspaceId
+  const graphKey = view === 'feature' ? 'feature:' + (feature?.id ?? '') : view === 'database' ? 'database' : 'map:' + group
   const groups = useMemo(() => mapGroups(facts), [facts])
-  const graph = useMemo(() => {
-    if (view === 'feature' && feature) return flowGraph(feature, settings.preferences.detail === 'main', dense, expanded)
+  const baseGraph = useMemo(() => {
+    if (view === 'feature' && feature) return editable ? designFlowGraph(feature) : flowGraph(feature, settings.preferences.detail === 'main', dense, expanded)
     if (view === 'map') return appGraph(facts, groups, group, mapPage, dense)
     if (view === 'database') return databaseGraph(facts, dense, expandedModels, modelFocus)
-  }, [view, feature, settings.preferences.detail, dense, expanded, facts, groups, group, mapPage, expandedModels, modelFocus])
+  }, [view, feature, settings.preferences.detail, dense, expanded, facts, groups, group, mapPage, expandedModels, modelFocus, editable])
+  const graph = useMemo(() => baseGraph && editable ? withPlans(baseGraph, view, feature?.id,
+    actions.data?.changes ?? [], actions.data?.layout[graphKey]) : baseGraph,
+  [baseGraph, editable, view, feature?.id, actions.data, graphKey])
   const selectedModel = selection?.kind === 'model' ? facts.models.find(model => model.name === selection.id) : undefined
   const selectedPage = selection?.kind === 'page' ? facts.pages.find(page => page.file === selection.id) : undefined
   const steps = graph?.steps ?? []
@@ -62,6 +74,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
   function navigate(next: View) {
     setView(next)
     setSelection(undefined)
+    setConnection(undefined)
     setDiagnostic(undefined)
     setSupportingId('')
     setDrawer(false)
@@ -76,16 +89,37 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
     setGroup(id)
     setMapPage(0)
     setSelection(undefined)
+    setConnection(undefined)
   }
   function select(item: Selection) {
-    if (item.kind === 'feature') openFeature(item.id)
-    else if (item.kind === 'group') focusGroup(item.id)
+    if (item.kind === 'feature' && !editable) openFeature(item.id)
+    else if (item.kind === 'group' && !editable) focusGroup(item.id)
     else { setSelection(item); setSupportingId('') }
   }
-  const selectedId = view === 'feature'
+  const selectedId = selection?.kind === 'feature' ? 'feature:' + selection.id
+    : selection?.kind === 'group' ? selection.id
+    : selection?.kind === 'plan' ? 'plan:' + selection.id
+    : editable && selection?.kind === 'step' ? selection.ids[0]
+    : view === 'feature'
     ? (step?.id && graph?.nodes.some(node => node.id === 'exit:' + step.id) ? 'exit:' + step.id : active?.id)
     : view === 'database' ? selectedModel?.name
     : selectedModel ? 'model:' + selectedModel.name : selectedPage ? 'page:' + selectedPage.file : undefined
+  const noteStep = selection?.kind === 'step' && feature?.nodes.find(node => node.id === selection.ids[0])
+  const noteTarget: NoteTarget | undefined = selection?.kind === 'plan' ? { kind: 'plan', id: selection.id }
+    : selection?.kind === 'feature' || selection?.kind === 'group' || selection?.kind === 'page' || selection?.kind === 'model'
+    ? { kind: selection.kind, id: selection.id }
+    : feature && view === 'feature' ? noteStep
+      ? { kind: 'step', id: noteStep.id, feature: feature.id } : { kind: 'feature', id: feature.id } : undefined
+  const selectedSymbol = view === 'feature' ? feature?.id : selectedModel && selectedModel.file + '#' + selectedModel.name
+  const position = graph?.nodes.find(node => node.id === selectedId)?.position
+  function openSymbol(symbol: string, kind: 'feature' | 'model') {
+    if (kind === 'feature') { openFeature(symbol); return }
+    const model = facts.models.find(item => item.file + '#' + item.name === symbol)
+    if (model) { navigate('database'); setModelFocus(model.name); setSelection({ kind: 'model', id: model.name }) }
+  }
+  function connect(from: string, to: string) {
+    setConnection(previous => ({ from, to, key: (previous?.key ?? 0) + 1 }))
+  }
 
   return <div className={'workspace ' + (dense ? 'dense' : '')}>
     <a className="skip-link" href="#workspace-content">Skip to diagram and details</a>
@@ -96,6 +130,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
         <button aria-pressed={mode === 'learn'} onClick={() => setMode('learn')}>Learn</button>
         <button aria-pressed={mode === 'design'} onClick={() => setMode('design')}>Design</button>
       </div>
+      {project.workspaceId && <button disabled={actions.busy} onClick={() => void actions.act('rescan', {})}>Rescan</button>}
       {onOpenProject && <button className="open-project" onClick={onOpenProject}>Open project</button>}
     </header>
     <nav className={'navigation ' + (drawer ? 'is-open' : '')} id="navigation" aria-label="Project navigation">
@@ -115,6 +150,8 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
       {!search && filtered.length > 20 && <button onClick={() => setShowSteps(!showSteps)}>{showSteps ? 'Show fewer features' : 'Show all ' + filtered.length + ' features'}</button>}
     </nav>
     <main className="content" id="workspace-content" tabIndex={-1}>
+      {actions.error && <p className="app-message warning" role="alert">{actions.error}</p>}
+      {onRescan && !project.readOnly && !project.workspaceId && <p className="banner">Workspace storage is unavailable. Check the per-user storage directory.</p>}
       <div className="view-heading"><h1>{currentTitle}</h1>
         {view === 'feature' && feature && <p className="location path" title={feature.file + ':' + feature.line}><bdi>{feature.file}:{feature.line}</bdi></p>}
       </div>
@@ -149,6 +186,8 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
                 <label>Route group <select value={group} onChange={event => focusGroup(event.target.value)}>
                   <option value="">All groups</option>{[...groups.keys()].map(label => <option key={label}>{label}</option>)}
                 </select></label>
+                {editable && selection?.kind === 'group' && <button onClick={() => focusGroup(selection.id)}>Open {selection.id}</button>}
+                {editable && selection?.kind === 'feature' && <button onClick={() => openFeature(selection.id)}>Open feature</button>}
                 {pageCount > 1 && <div className="button-row">
                   <button disabled={mapPage === 0} onClick={() => setMapPage(mapPage - 1)}>Previous</button>
                   <span>{mapPage + 1} of {pageCount}</span>
@@ -168,11 +207,28 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
               </div>}
               {view === 'feature' && expanded.size > 0 && <div className="diagram-toolbar"><button onClick={() => { setExpanded(new Set()); setSelection(undefined); setSupportingId('') }}>Collapse expanded steps</button></div>}
               {guessing && feature && <Guess key={feature.id} feature={feature} models={facts.models} onAnswer={answer => setAnswers({ ...answers, [feature.id]: answer })} />}
-              {!guessing && graph && <Canvas graph={graph} selected={selectedId}
+              {!guessing && graph && <Canvas key={graphKey + ':' + mode} graph={graph} selected={selectedId}
+                onConnect={editable && !actions.busy && (view === 'database' || view === 'feature') ? connect : undefined}
+                onMove={editable && actions.data ? (node, position) => actions.act('layout', { graph: graphKey, node, position }) : undefined}
                 label={view === 'map' ? 'App map canvas' : view === 'database' ? 'Database diagram' : 'Feature flowchart'} onSelect={select} />}
             </div>
             <aside className="inspector" aria-label="Explanation and source">
-              {dense && <section className="reading-block"><h2>Changes</h2><p>Diagram editing and change tracking arrive in a later phase. Select an item to inspect its code.</p></section>}
+              {editable && <DesignPanel view={view} facts={facts} feature={feature} table={selectedModel?.name}
+                target={noteTarget} actions={actions} connection={connection} selectedPlan={selection?.kind === 'plan' ? selection.id : undefined} />}
+              {editable && actions.data && selectedId && position && <details className="reading-block">
+                <summary>Move selected box</summary>
+                <form className="workspace-form" key={JSON.stringify([selectedId, position])} onSubmit={event => {
+                  event.preventDefault()
+                  const values = new FormData(event.currentTarget)
+                  void actions.act('layout', { graph: graphKey, node: selectedId, position: { x: Number(values.get('x')), y: Number(values.get('y')) } })
+                }}>
+                  <label>Horizontal position <input type="number" name="x" step="any" min={-100000} max={100000} required defaultValue={position.x} /></label>
+                  <label>Vertical position <input type="number" name="y" step="any" min={-100000} max={100000} required defaultValue={position.y} /></label>
+                  <button disabled={actions.busy}>Save position</button>
+                </form>
+              </details>}
+              {!dense && project.workspaceId && <Decisions actions={actions} facts={facts} selected={selectedSymbol} open={openSymbol} />}
+              {dense && project.readOnly && <section className="reading-block"><h2>Design</h2><p>Open a local folder to edit diagrams.</p></section>}
               {view === 'feature' && feature && <>
                 {feature.unknowns.length > 0 && <p className="warning"><TriangleAlert aria-hidden /> {feature.unknowns.length} unknown {feature.unknowns.length === 1 ? 'effect' : 'effects'}. <button className="text-button" onClick={() => navigate('unknowns')}>View unknowns</button></p>}
                 {!guessing && <>

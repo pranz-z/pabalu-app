@@ -17,13 +17,13 @@ function sessionToken() {
 }
 
 const token = sessionToken()
-async function request(path: string, body?: unknown, signal?: AbortSignal) {
+async function request(path: string, body?: unknown, signal?: AbortSignal, workspace?: string) {
   if (!token) throw new Error('Open the URL printed by the CLI to unlock this session.')
   let response: Response
   try {
     response = await fetch('/api/' + path, {
       method: body === undefined ? 'GET' : 'POST',
-      headers: { Authorization: 'Bearer ' + token, ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+      headers: { Authorization: 'Bearer ' + token, ...(workspace && { 'X-Explainer-Workspace': workspace }), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: 'no-store', signal,
     })
@@ -38,8 +38,8 @@ async function request(path: string, body?: unknown, signal?: AbortSignal) {
   return response
 }
 
-export async function api<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  return (await request(path, body, signal)).json() as Promise<T>
+export async function api<T>(path: string, body?: unknown, signal?: AbortSignal, workspace?: string): Promise<T> {
+  return (await request(path, body, signal, workspace)).json() as Promise<T>
 }
 
 export async function downloadExport() {

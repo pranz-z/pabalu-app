@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 import { basename, resolve } from 'node:path'
 import type { AddressInfo } from 'node:net'
@@ -6,6 +6,8 @@ import { configuredGitHub, repositoryInput, type GitHub } from '../github/index.
 import { GitHubError, parseRepository, type Repository } from '../github/network.js'
 import type { LocalState, ScanStatus } from '../shared/local.js'
 import { parseSettings } from '../shared/preferences.js'
+import { projectStore, StoreError, type ProjectStore } from '../store/project.js'
+import { workspaceRoute } from './workspace.js'
 import { preferenceStore, preferencesPath } from '../store/preferences.js'
 import { csp, renderHtml, type Assets } from './html.js'
 import { HttpError, readBody } from './request.js'
@@ -18,6 +20,7 @@ interface Options {
   port: number
   assets: Assets
   preferencesFile?: string
+  userDir?: string
   github?: GitHub
 }
 
@@ -33,6 +36,8 @@ export async function openServer(options: Options) {
   let status: ScanStatus = { phase: 'idle' }
   let active: AbortController | undefined
   let snapshot: Snapshot | undefined
+  let store: ProjectStore | undefined
+  let workspaceQueue = Promise.resolve()
   let preview: Snapshot | undefined
   let previewPending = true
   const previewController = new AbortController()
@@ -44,6 +49,7 @@ export async function openServer(options: Options) {
     operations.signal.throwIfAborted()
     active?.abort()
     snapshot = undefined
+    store = undefined
     const current = new AbortController()
     active = current
     status = { phase: 'scanning', message: 'Finding project files...' }
@@ -51,8 +57,18 @@ export async function openServer(options: Options) {
       if (active === current) status = { phase: 'scanning', message }
     }
     const scan = (typeof source === 'string' ? scanFolder(source, progress, current.signal)
-      : scanRepository(github, source, signIn, progress, current.signal)).then(result => {
+      : scanRepository(github, source, signIn, progress, current.signal)).then(async result => {
       if (active !== current) return
+      let nextStore: ProjectStore | undefined
+      if (!result.project.readOnly) {
+        try {
+          nextStore = await projectStore(result.root, options.userDir)
+          await nextStore.rememberScan(result.project.facts.symbolHashes)
+        } catch { nextStore = undefined }
+      }
+      if (active !== current) return
+      store = nextStore
+      if (store) result.project.workspaceId = randomUUID()
       snapshot = result
       status = { phase: 'ready', project: result.project }
     }, (error: Error) => {
@@ -133,6 +149,32 @@ export async function openServer(options: Options) {
       } else if (method === 'POST' && path === '/api/github/repositories') {
         await readBody(req)
         json(200, await github.repositories(operations.signal))
+      } else if (path === '/api/workspace' || path.startsWith('/api/workspace/')) {
+        const current = snapshot
+        const currentStore = store
+        if (!current || current.project.readOnly) throw new HttpError(403, 'Open a local project to use workspace records.')
+        if (!currentStore) throw new HttpError(503, 'Workspace storage is unavailable. Check the per-user storage directory.')
+        const supplied = req.headers['x-explainer-workspace']
+        if (supplied !== undefined && supplied !== current.project.workspaceId) throw new HttpError(409, 'The open project changed. Reopen the workspace.')
+        const update = (next?: Snapshot) => {
+          operations.signal.throwIfAborted()
+          if (snapshot?.project.workspaceId !== current.project.workspaceId) throw new HttpError(409, 'The open project changed. Reopen the workspace.')
+          if (next) {
+            next.project.workspaceId = current.project.workspaceId
+            snapshot = next
+            status = { phase: 'ready', project: next.project }
+          }
+        }
+        const task = () => {
+          update()
+          return workspaceRoute(req, path, snapshot!, currentStore, update, operations.signal)
+        }
+        if (method === 'GET') json(200, await task())
+        else {
+          const work = workspaceQueue.then(task)
+          workspaceQueue = work.then(() => {}, () => {})
+          json(200, await work)
+        }
       } else if (method === 'GET' && path === '/api/export') {
         if (!snapshot) throw new HttpError(404, 'Open a project before exporting.')
         const html = renderHtml(options.assets, { mode: 'export', project: exportView(snapshot) })
@@ -150,7 +192,7 @@ export async function openServer(options: Options) {
       }
     } catch (error) {
       if (res.destroyed || res.headersSent) return
-      if (error instanceof HttpError || error instanceof GitHubError) json(error.status, { message: error.message })
+      if (error instanceof HttpError || error instanceof GitHubError || error instanceof StoreError) json(error.status, { message: error.message })
       else json(500, { message: 'The local server could not complete the request. Check your preferences folder and try again.' })
     }
   })
@@ -180,7 +222,7 @@ export async function openServer(options: Options) {
         server.close(() => resolve())
         server.closeAllConnections()
       })
-      await Promise.all([closed, github.close(), ...scans])
+      await Promise.all([closed, github.close(), workspaceQueue, ...scans])
     },
   }
 }

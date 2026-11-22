@@ -1,0 +1,152 @@
+import { useState, type FormEvent } from 'react'
+import { stepHeadline } from '../src/explain/index.js'
+import type { Change, ChangeState, NoteTarget, Operation } from '../src/changes/operations.js'
+import type { Feature, ProjectFacts } from '../src/shared/index.js'
+import type { WorkspaceActions } from './useWorkspace.js'
+
+const kinds = {
+  add_table: 'Add table', remove_table: 'Remove table', rename_table: 'Rename table',
+  add_field: 'Add field', remove_field: 'Remove field', rename_field: 'Rename field',
+  add_relation: 'Add relation', remove_relation: 'Remove relation', rename_relation: 'Rename relation',
+  add_step: 'Add step', remove_step: 'Remove step', reconnect_step: 'Reconnect step', note: 'Note',
+} satisfies Record<Operation['kind'], string>
+const labels: Record<ChangeState, string> = {
+  proposed: 'Proposed', draft: 'Draft', ready: 'Ready', pending: 'Pending', matches_code: 'Matches code',
+  needs_human_check: 'Needs human check', conflict: 'Conflict', done: 'Done',
+}
+const schemaKinds = [
+  'add_table', 'remove_table', 'rename_table', 'add_field', 'remove_field', 'rename_field',
+  'add_relation', 'remove_relation', 'rename_relation',
+] as const
+const flowKinds = ['add_step', 'remove_step', 'reconnect_step'] as const
+
+export type Connection = { from: string; to: string; key: number }
+type Editing = {
+  view: 'database' | 'feature' | 'map'
+  facts: ProjectFacts
+  feature?: Feature
+  table?: string
+  target?: NoteTarget
+  connection?: Connection
+}
+
+export function DesignPanel({ actions, selectedPlan, ...props }: Editing & { actions: WorkspaceActions; selectedPlan?: string }) {
+  const { data, busy, act } = actions
+  function transition(change: Change, action: string) {
+    void act('change-action', { id: change.id, version: change.version, action })
+  }
+  return <section className="reading-block">
+    <h2>Changes</h2>
+    <p>Tell your agent: "apply my design changes"</p>
+    {data ? <>
+      <EditForm key={JSON.stringify([props.view, props.feature?.id, props.table, props.connection?.key])} {...props} actions={actions} />
+      {!data.changes.length && <p>No changes yet.</p>}
+      <ul className="workspace-records">{data.changes.map(change => <li key={change.id} className={selectedPlan === change.id ? 'chosen-record' : undefined}>
+        <strong>{kinds[change.operation.kind]}</strong> <span className="record-label">{labels[change.state]}</span>
+        {change.approved && <span className="record-label">Approved</span>}
+        <p><strong>Before</strong> {change.before}</p><p><strong>After</strong> {change.after}</p>
+        {change.location && <p className="location">{change.location.file}:{change.location.line}</p>}
+        {change.detail && <p className="warning">{change.detail}</p>}
+        <div className="button-row">
+          {(change.state === 'draft' || change.state === 'proposed') &&
+            <button disabled={busy} onClick={() => transition(change, 'ready')}>Ready</button>}
+          {change.ready && !change.approved && ['ready', 'pending', 'needs_human_check'].includes(change.state) &&
+            <button disabled={busy} onClick={() => transition(change, 'approve')}>Approve</button>}
+          {change.state === 'needs_human_check' && <button disabled={busy} onClick={() => transition(change, 'done')}>Confirm done</button>}
+          <button disabled={busy} onClick={() => transition(change, 'delete')}>Delete</button>
+        </div>
+      </li>)}</ul>
+    </> : <p role="status">Loading changes...</p>}
+  </section>
+}
+
+function EditForm({ view, facts, feature, table: selected, target, connection, actions }: Editing & { actions: WorkspaceActions }) {
+  const available: Operation['kind'][] = view === 'database' ? [...schemaKinds] : view === 'feature' && feature ? [...flowKinds] : []
+  if (target) available.push('note')
+  const [kind, setKind] = useState<Operation['kind'] | undefined>(connection ? view === 'database' ? 'add_relation' : 'reconnect_step' : undefined)
+  const [table, setTable] = useState(connection?.from ?? selected ?? facts.models.find(model => model.kind === 'model')?.name ?? '')
+  const [from, setFrom] = useState(connection?.from ?? '')
+  const chosen = kind && available.includes(kind) ? kind : available[0]
+  const tables = facts.models.filter(model => model.kind === 'model')
+  const fields = tables.find(model => model.name === table)?.fields ?? []
+  const relations = facts.declaredRelations.filter(link => link.from === table)
+  const nodes = feature?.nodes ?? []
+  const outgoing = [...new Set(feature?.edges.filter(edge => edge.from === from).map(edge => edge.to))]
+  const stepOptions = (ids?: string[]) => nodes.filter(node => !ids || ids.includes(node.id)).map(node =>
+    <option key={node.id} value={node.id}>{stepHeadline(feature!, node)} (line {node.line})</option>)
+  const name = (label: string, key: string) => <label>{label} <input name={key} required maxLength={128} pattern="[A-Za-z_][A-Za-z_0-9]*" /></label>
+  const schema = chosen && (schemaKinds as readonly string[]).includes(chosen)
+  const hasTable = !!tables.length
+  if (!chosen) return <p>Select a node to add a note.</p>
+
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const values = new FormData(form)
+    const text = (key: string) => String(values.get(key) ?? '').trim()
+    let operation: Operation
+    switch (chosen) {
+      case 'add_table': operation = { kind: chosen, table: text('tableName') }; break
+      case 'remove_table': operation = { kind: chosen, table }; break
+      case 'rename_table': operation = { kind: chosen, table, to: text('to') }; break
+      case 'add_field':
+        operation = { kind: chosen, table, field: text('fieldName'), type: text('type'), optional: text('shape') === 'optional',
+          list: text('shape') === 'list', default: text('default') || undefined }; break
+      case 'remove_field':
+      case 'remove_relation': operation = { kind: chosen, table, field: text('field') }; break
+      case 'rename_field':
+      case 'rename_relation': operation = { kind: chosen, table, field: text('field'), to: text('to') }; break
+      case 'add_relation': operation = { kind: chosen, table, field: text('fieldName'), to: text('to') }; break
+      case 'add_step': operation = { kind: chosen, feature: feature!.id, after: text('after') || undefined, text: text('text') }; break
+      case 'remove_step': operation = { kind: chosen, feature: feature!.id, step: text('step') }; break
+      case 'reconnect_step':
+        operation = { kind: chosen, feature: feature!.id, from, previous: text('previous'), to: text('to') }; break
+      case 'note': if (!target) return; operation = { kind: chosen, target, text: text('text') }; break
+      default: return
+    }
+    if (await actions.act('change', operation)) form.reset()
+  }
+
+  return <form className="workspace-form" key={chosen} onSubmit={create}>
+    <label>Change type <select value={chosen} onChange={event => setKind(event.target.value as Operation['kind'])}>
+      {available.map(kind => <option key={kind} value={kind}>{kinds[kind]}</option>)}
+    </select></label>
+    {schema && (chosen === 'add_table' ? name('Table name', 'tableName') : <>
+      <label>Table <select value={table} onChange={event => setTable(event.target.value)} required>
+        {!hasTable && <option value="">No tables found</option>}{tables.map(model => <option key={model.name}>{model.name}</option>)}
+      </select></label>
+      {chosen === 'rename_table' && name('New table name', 'to')}
+      {(chosen === 'add_field' || chosen === 'add_relation') && name('Field name', 'fieldName')}
+      {chosen === 'add_field' && <>
+        {name('Prisma type', 'type')}
+        <label>Field shape <select name="shape"><option value="required">Required</option><option value="optional">Optional</option><option value="list">List</option></select></label>
+        <label>Default value <input name="default" maxLength={2000} placeholder='Prisma expression' /></label>
+      </>}
+      {(chosen === 'remove_field' || chosen === 'rename_field') && <label>Field <select key={table} name="field" required>
+        <option value="">Choose a field</option>{fields.filter(field => !relations.some(link => link.field === field.name)).map(field => <option key={field.name}>{field.name}</option>)}
+      </select></label>}
+      {chosen === 'add_relation' && <label>Target table <select name="to" required defaultValue={connection?.to ?? ''}>
+        <option value="">Choose a target</option>{tables.map(model => <option key={model.name}>{model.name}</option>)}
+      </select></label>}
+      {(chosen === 'remove_relation' || chosen === 'rename_relation') && <label>Relation <select key={table} name="field" required>
+        <option value="">Choose a relation</option>{relations.map(link => <option key={link.field} value={link.field}>{link.field} ({link.to})</option>)}
+      </select></label>}
+      {chosen === 'rename_field' && name('New field name', 'to')}
+      {chosen === 'rename_relation' && name('New relation name', 'to')}
+    </>)}
+    {chosen === 'add_step' && <label>After step <select name="after"><option value="">Start of flow</option>{stepOptions()}</select></label>}
+    {chosen === 'remove_step' && <label>Step <select name="step" required><option value="">Choose a step</option>
+      {stepOptions(nodes.filter(node => node.kind !== 'entry').map(node => node.id))}</select></label>}
+    {chosen === 'reconnect_step' && <>
+      <label>From step <select value={from} onChange={event => setFrom(event.target.value)} required>
+        <option value="">Choose a step</option>{stepOptions([...new Set(feature?.edges.map(edge => edge.from))])}</select></label>
+      <label>Replace connection to <select key={from} name="previous" required defaultValue={outgoing.length === 1 ? outgoing[0] : ''}>
+        <option value="">Choose the previous step</option>{stepOptions(outgoing)}</select></label>
+      <label>Connect to <select key={from} name="to" required defaultValue={connection?.to ?? ''}>
+        <option value="">Choose the new step</option>{stepOptions(nodes.filter(node => node.id !== from && !outgoing.includes(node.id)).map(node => node.id))}</select></label>
+    </>}
+    {chosen === 'note' && target && <p className="muted">Note on {target.kind === 'step' ? stepHeadline(feature!, nodes.find(node => node.id === target.id)!) : target.kind === 'plan' ? 'selected change' : target.id}</p>}
+    {(chosen === 'add_step' || chosen === 'note') && <label>{chosen === 'note' ? 'Note' : 'Step description'} <textarea name="text" maxLength={2000} required /></label>}
+    <button disabled={actions.busy || Boolean(schema && chosen !== 'add_table' && !hasTable)}>Save draft</button>
+  </form>
+}

@@ -1,0 +1,58 @@
+import { z } from 'zod'
+import { digest, id, prose, safeText, symbol } from '../store/records.js'
+
+const name = z.string().min(1).max(128).regex(/^[A-Za-z_][A-Za-z_0-9]*$/)
+const table = { table: name }
+const field = { ...table, field: name }
+const relation = { ...table, field: name }
+const flow = { feature: symbol }
+export const noteTarget = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('feature'), id: symbol }),
+  z.strictObject({ kind: z.literal('step'), id: symbol, feature: symbol }),
+  z.strictObject({ kind: z.literal('model'), id: name }),
+  z.strictObject({ kind: z.literal('page'), id: symbol }),
+  z.strictObject({ kind: z.literal('group'), id: symbol }),
+  z.strictObject({ kind: z.literal('plan'), id }),
+])
+export const operation = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('add_table'), ...table }),
+  z.strictObject({ kind: z.literal('remove_table'), ...table }),
+  z.strictObject({ kind: z.literal('rename_table'), ...table, to: name }),
+  z.strictObject({ kind: z.literal('add_field'), ...field, type: name,
+    optional: z.boolean(), list: z.boolean(), default: prose.optional() }),
+  z.strictObject({ kind: z.literal('remove_field'), ...field }),
+  z.strictObject({ kind: z.literal('rename_field'), ...field, to: name }),
+  z.strictObject({ kind: z.literal('add_relation'), ...relation, to: name }),
+  z.strictObject({ kind: z.literal('remove_relation'), ...relation }),
+  z.strictObject({ kind: z.literal('rename_relation'), ...relation, to: name }),
+  z.strictObject({ kind: z.literal('add_step'), ...flow, after: symbol.optional(), text: prose }),
+  z.strictObject({ kind: z.literal('remove_step'), ...flow, step: symbol }),
+  z.strictObject({ kind: z.literal('reconnect_step'), ...flow, from: symbol, previous: symbol, to: symbol }),
+  z.strictObject({ kind: z.literal('note'), target: noteTarget, text: prose }),
+]).refine(value => (value.kind !== 'add_field' || !value.list || !value.optional) &&
+  (value.kind !== 'rename_table' || value.table !== value.to) &&
+  (value.kind !== 'rename_field' && value.kind !== 'rename_relation' || value.field !== value.to) &&
+  (value.kind !== 'reconnect_step' || (value.previous !== value.to && value.from !== value.to)))
+export const changeRecord = z.strictObject({
+  id, author: z.enum(['agent', 'human']), operation, baseHash: digest,
+  basis: z.strictObject({
+    before: z.string().max(4000).refine(safeText),
+    after: z.string().max(4000).refine(safeText),
+    location: z.strictObject({ file: symbol.refine(value => !/^[\\/]|:|\\|(?:^|\/)\.\.(?:\/|$)/.test(value)),
+      line: z.number().int().positive() }),
+  }),
+})
+export type Operation = z.infer<typeof operation>
+export type NoteTarget = z.infer<typeof noteTarget>
+export type ChangeRecord = z.infer<typeof changeRecord>
+export type ChangeState = 'proposed' | 'draft' | 'ready' | 'pending' | 'matches_code' | 'needs_human_check' | 'conflict' | 'done'
+export interface Change extends ChangeRecord {
+  version: string
+  state: ChangeState
+  ready: boolean
+  approved: boolean
+  before: string
+  after: string
+  location?: { file: string; line: number }
+  detail?: string
+}

@@ -1,0 +1,111 @@
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
+import { Client } from '@modelcontextprotocol/client'
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
+import { expect, test } from 'vitest'
+import type { openServer as OpenServer } from '../src/server/index.js'
+import { defaults } from '../src/shared/preferences.js'
+import { fixture } from './fixture.js'
+
+test('HTTP and a real stdio client share fresh states and reject forged trust', async () => {
+  const root = fixture({
+    'prisma/schema.prisma': 'model Book {\n id Int @id\n}',
+    'app/api/books/route.ts': 'export function GET() { if (Math.random()) throw new Error("token=synthetic-fixture-token"); return Response.json([]) }',
+  })
+  const userDir = fixture({ 'preferences.json': JSON.stringify({ ...defaults, onboarded: true }) })
+  await mkdir(resolve('.work'), { recursive: true })
+  const build = await mkdtemp(resolve('.work/mcp-test-'))
+  const preferencesFile = join(userDir, 'preferences.json')
+  const cli = join(build, 'cli/index.js')
+  const client = new Client({ name: 'library-test', version: '1.0.0' })
+  const transport = new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp', root],
+    env: { CODEBASE_EXPLAINER_USER_DIR: userDir }, stderr: 'pipe' })
+  const errors: Error[] = []
+  client.onerror = error => errors.push(error)
+  let server: Awaited<ReturnType<typeof OpenServer>> | undefined
+  try {
+    await promisify(execFile)(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '-p', 'tsconfig.build.json', '--outDir', build])
+    const { openServer }: { openServer: typeof OpenServer } = await import(pathToFileURL(join(build, 'server/index.js')).href)
+    server = await openServer({ cwd: root, sample: root, path: root, port: 0, preferencesFile, userDir, assets: { script: '', css: '' } })
+    async function http(path: string, body?: unknown) {
+      const response = await fetch(server!.origin + '/api/' + path, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { Authorization: 'Bearer ' + server!.token, Origin: server!.origin, 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+      return { status: response.status, data: await response.json() }
+    }
+    for (let i = 0; i < 100; i++) {
+      if ((await http('state')).data.scan.phase === 'ready') break
+      await new Promise(resolve => setTimeout(resolve, 30))
+    }
+    await client.connect(transport)
+    expect(client.getInstructions()).toMatch(/list_changes.*check_changes.*record_decision/s)
+    expect((await client.listTools()).tools.map(tool => tool.name).sort()).toEqual([
+      'check_changes', 'get_feature', 'get_map', 'list_changes', 'propose_change', 'record_decision',
+    ])
+
+    const call = async (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args })
+    const feature = 'app/api/books/route.ts#GET'
+    const map = await call('get_map')
+    expect(map.structuredContent).toMatchObject({ trust: 'untrusted', features: [{ id: feature }], tables: [{ name: 'Book' }], unexplained: expect.any(Array) })
+    const flow = await call('get_feature', { id: feature })
+    expect(flow.structuredContent).toMatchObject({ trust: 'untrusted', feature: { id: feature }, sources: ['app/api/books/route.ts:1'], decisions: [] })
+    expect(JSON.stringify(flow)).not.toContain('synthetic-fixture-token')
+
+    const draft = await http('workspace/change', { kind: 'add_field', table: 'Book', field: 'title', type: 'String', optional: false, list: false })
+    expect(draft).toMatchObject({ status: 200, data: { state: 'draft', approved: false } })
+    const { id, version } = draft.data
+    expect((await http('workspace/change-action', { id, version, action: 'ready' })).status).toBe(200)
+    const listed = await call('list_changes')
+    expect(listed.structuredContent).toMatchObject({ trust: 'untrusted', changes: [
+      { id, before: 'Absent: title', after: 'title String', site: 'prisma/schema.prisma:1', approved: false },
+    ] })
+    expect(JSON.stringify(listed)).toMatch(/Do not run migrations/)
+    expect((await call('list_changes', { path: '.' })).isError).toBe(true)
+    expect((await call('propose_change', { operation: { kind: 'add_field', table: 'Book', field: 'other', type: 'String', optional: false, list: false }, approved: true })).isError).toBe(true)
+    const proposal = await call('propose_change', { operation: { kind: 'add_field', table: 'Book', field: 'other', type: 'String', optional: false, list: false } })
+    expect(proposal.structuredContent).toMatchObject({ change: { state: 'proposed', approved: false, ready: false } })
+    expect((await http('workspace/change-action', { id, version, action: 'approve' })).status).toBe(200)
+    const decisionInput = { choice: 'Use an integer key', summary: 'Each book has a key.', reason: 'Keep the key compact', symbols: ['prisma/schema.prisma#Book'] }
+    expect((await call('record_decision', { ...decisionInput, label: 'Confirmed' })).isError).toBe(true)
+    expect((await call('record_decision', { ...decisionInput, symbols: ['missing'] })).isError).toBe(true)
+    expect((await call('record_decision', { ...decisionInput, reason: 'database_url=credential-value' })).isError).toBe(true)
+    const written = await call('record_decision', decisionInput)
+    expect(written.structuredContent).toMatchObject({ decision: { label: 'AI, reconstructed' } })
+    const decision = (written.structuredContent as { decision: { id: string; version: string } }).decision
+    expect((await http('workspace/decision-confirm', { id: decision.id, version: decision.version })).status).toBe(200)
+
+    const changePath = join(root, '.explainer', 'changes', id + '.json')
+    const original = await readFile(changePath, 'utf8')
+    await writeFile(changePath, JSON.stringify({ ...JSON.parse(original), approved: true, state: 'matches_code' }))
+    expect((await call('list_changes')).structuredContent).toMatchObject({ changes: [] })
+    await writeFile(changePath, JSON.stringify({ ...JSON.parse(original), operation: { ...draft.data.operation, field: 'other' } }))
+    expect((await http('workspace')).data.changes.find((item: { id: string }) => item.id === id)).toMatchObject({ approved: false, ready: false })
+    const decisionPath = join(root, '.explainer', 'decisions', decision.id + '.json')
+    const originalDecision = await readFile(decisionPath, 'utf8')
+    await writeFile(decisionPath, JSON.stringify({ ...JSON.parse(originalDecision), reason: 'Edited', author: 'human' }))
+    expect((await http('workspace')).data.decisions[0].label).toBe('AI, reconstructed')
+    await writeFile(decisionPath, JSON.stringify({ ...JSON.parse(originalDecision), confirmed: true }))
+    expect((await http('workspace')).data.decisions).toEqual([])
+    await writeFile(decisionPath, originalDecision)
+    await writeFile(changePath, original)
+
+    await writeFile(join(root, 'prisma/schema.prisma'), 'model Book {\n id Int @id\n title String\n}')
+    const checked = (await call('check_changes')).structuredContent as { changes: { id: string; state: string }[] }
+    expect(checked.changes.find(change => change.id === id)).toMatchObject({ state: 'matches_code' })
+    const refreshed = await http('workspace/rescan', {})
+    expect(refreshed.status).toBe(200)
+    const page = await http('workspace')
+    expect(page.data.changes.find((item: { id: string }) => item.id === id)).toMatchObject({ state: 'matches_code' })
+    expect(page.data.decisions[0].label).toBe('Outdated')
+    expect(errors).toEqual([])
+  } finally {
+    await client.close()
+    await server?.close()
+    if (build.startsWith(resolve('.work/mcp-test-'))) await rm(build, { recursive: true, force: true })
+  }
+}, 40_000)

@@ -17,6 +17,7 @@ export interface ProjectView {
   facts: ProjectFacts
   sources: SourceFile[]
   readOnly?: boolean
+  workspaceId?: string
   snippets?: Record<string, Snippet>
 }
 

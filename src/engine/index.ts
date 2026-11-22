@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { Node } from 'ts-morph'
 import type { ProjectFacts } from '../shared/index.js'
 import { Walker, context } from './analysis/walker.js'
@@ -8,15 +9,20 @@ import { accessedKey, importSite } from './project/syntax.js'
 import { readSchema } from './schema/index.js'
 import { createSweep } from './sweep/index.js'
 
-export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<string, string>) => void): Promise<ProjectFacts> {
+export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<string, string>) => void, fixedRoot = false): Promise<ProjectFacts> {
   const diagnostics: ProjectFacts['diagnostics'] = []
-  const { files } = await discover(root, diagnostics)
+  const { files } = await discover(root, diagnostics, fixedRoot)
   onFiles?.(files)
-  const { models, generated, declaredRelations, possibleRelations, symbolHashes: schemaHashes } = readSchema(files, diagnostics)
+  const { models, generated, declaredRelations, possibleRelations, schemaFiles, symbolHashes: schemaHashes } = readSchema(files, diagnostics)
   const project = compiler(files, diagnostics)
   const { entries, pages, symbolHashes } = discoverEntries(project)
   const analysis = context(project, models, generated)
   const sweep = createSweep(project, generated)
+  const sourceHashes = new Map<string, string>()
+  const fingerprint = (file: string) => {
+    if (!sourceHashes.has(file)) sourceHashes.set(file, createHash('sha256').update(files.get(file) ?? '').digest('hex'))
+    return sourceHashes.get(file)
+  }
   const features = entries.map(entry => {
     const walker = new Walker(analysis)
     try {
@@ -25,12 +31,17 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
       walker.report(entry.site,'Unable to complete precise analysis. Additional effects may be reachable.')
     }
     try {
-      sweep.scan(entry,{covered:walker.covered,unreachable:walker.unreachable,externalCalls:walker.externalCalls,queryResults:walker.queryResults,escapedAssignments:walker.escapedAssignments}, (node,reason) => walker.report(node,reason))
+      sweep.scan(entry,{covered:walker.covered,unreachable:walker.unreachable,externalCalls:walker.externalCalls,queryResults:walker.queryResults,escapedAssignments:walker.escapedAssignments}, (node,reason) => walker.report(node,reason),
+        node => walker.dependencySources.add(node.getSourceFile()))
     } catch {
       walker.report(entry.site,'Unable to complete the reference sweep. Additional effects may be reachable.')
     }
     const { reads, writes, nodes, edges, unknowns, exits } = walker.flow
     const { id, name, file, line, triggers, route, method } = entry
+    const dependencies = new Set([file, ...entry.roots.map(root => location(root).file),
+      ...[...walker.dependencySources].map(source => location(source).file)])
+    symbolHashes[id] = createHash('sha256').update(JSON.stringify([symbolHashes[id],
+      [...dependencies].filter(path => files.has(path)).sort().map(path => [path, fingerprint(path)])])).digest('hex')
     const entryNode = nodes.find(node => node.kind === 'entry')
     if (entryNode) {
       const connected = new Set(edges.map(edge => edge.to))
@@ -39,7 +50,7 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
     return { id, name, file, line, triggers, route, method, exits: [...exits], reads:[...reads], writes:[...writes.values()], nodes, edges, unknowns }
   })
   detectUnsupported(project.getSourceFiles(), diagnostics)
-  return { features, models, declaredRelations, possibleRelations, pages, symbolHashes:{...schemaHashes,...symbolHashes}, diagnostics }
+  return { features, models, declaredRelations, possibleRelations, pages, schemaFiles, symbolHashes:{...schemaHashes,...symbolHashes}, diagnostics }
 }
 
 function detectUnsupported(sources: import('ts-morph').SourceFile[], diagnostics: ProjectFacts['diagnostics']) {

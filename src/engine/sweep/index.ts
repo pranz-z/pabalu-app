@@ -14,7 +14,7 @@ export interface Coverage {
 
 export function createSweep(project: Project, generated: ReadonlySet<string>) {
   const origins = buildOrigins(project, generated)
-  function scan(entry: Entry, coverage: Coverage, report: (node: Node, reason: string) => void) {
+  function scan(entry: Entry, coverage: Coverage, report: (node: Node, reason: string) => void, inspect?: (node: Node) => void) {
     const calls: { node:Node; target:Node; args:Node[]; eager:boolean }[] = []
     const inspected: Node[] = []
     const providers = new Map<Node, string>()
@@ -26,6 +26,7 @@ export function createSweep(project: Project, generated: ReadonlySet<string>) {
       const {node,eager} = pending.pop()!
       const marked = eager ? eagerVisited : visited
       if (marked.has(node) || coverage.unreachable.has(node)) continue
+      inspect?.(node)
       if (visited.size + eagerVisited.size >= 30_000) {
         report(entry.site, 'Safety sweep reached its reference limit and may reach additional Prisma effects')
         break

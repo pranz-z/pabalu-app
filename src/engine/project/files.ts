@@ -13,9 +13,11 @@ export function inside(root: string, target: string) {
   return path.split(sep).join('/')
 }
 
-export async function discover(root: string, diagnostics: Diagnostic[]) {
+export async function discover(root: string, diagnostics: Diagnostic[], fixedRoot = false) {
   const files = new Map<string, string>()
-  root = await realpath(resolve(root))
+  const canonicalRoot = await realpath(resolve(root))
+  if (fixedRoot && canonicalRoot !== root) throw new Error('The project root changed.')
+  root = canonicalRoot
   async function read(path: string) {
     const absolute = join(root, path)
     try {

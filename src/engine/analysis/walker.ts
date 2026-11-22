@@ -47,6 +47,7 @@ export class Walker {
   readonly otherInvocations = new Set<Node>()
   readonly externalCalls = new Set<Node>()
   readonly covered = new Set<Node>()
+  readonly dependencySources = new Set<import('ts-morph').SourceFile>()
   private readonly tails: Frame[] = []
   private readonly dead = new Set<Node>()
   private readonly reached = new Set<Node>()
@@ -71,7 +72,10 @@ export class Walker {
     const items = alternatives(value)
     return this.merge(site, items.flatMap(item => run(item, items.length === 1 ? frame : clone(frame))))
   }
-  readonly resolve = resolveDeclaration.bind(null, this)
+  resolve(node: Node, frame: Frame) {
+    this.dependencySources.add(node.getSourceFile())
+    return resolveDeclaration(this, node, frame)
+  }
   readonly bind = bindPattern.bind(null, this)
   private budget = 30_000
   private depth = 0
@@ -126,6 +130,7 @@ export class Walker {
   }
 
   visit(site: Node, frame: Frame, run: () => Frame[]): Frame[] {
+    this.dependencySources.add(site.getSourceFile())
     this.reached.add(site)
     if (this.budget-- <= 0 || this.depth >= 110) {
       this.report(site, 'Precise analysis limit may reach additional effects', frame)

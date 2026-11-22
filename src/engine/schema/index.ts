@@ -59,7 +59,8 @@ export function readSchema(files: Map<string, string>, diagnostics: Diagnostic[]
   let userModels = 0
   const foreignKeys = new Map<Model, Set<string>>()
   const symbolHashes: Record<string, string> = Object.create(null)
-  for (const file of schemaPaths(files, diagnostics)) {
+  const schemaFiles = schemaPaths(files, diagnostics)
+  for (const file of schemaFiles) {
     try {
       const raw = files.get(file)!.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
       const source = hideBlockComments(raw)
@@ -101,6 +102,8 @@ export function readSchema(files: Map<string, string>, diagnostics: Diagnostic[]
           const mapArg = property.attributes?.find(attr => attr.name === 'map')?.args?.[0]
           model.fields.push({
             name: property.name, type: format(property.fieldType), optional: !!property.optional, list: !!property.array,
+            structureHash: createHash('sha256').update(JSON.stringify(property.attributes?.map(attr =>
+              [attr.name, attr.args?.map(arg => format(arg.value))]) ?? [])).digest('hex'),
             file, line: property.location?.startLine ?? model.line,
             ...(property.attributes?.some(attr => attr.name === 'id' || attr.name === 'unique') && { key: true }),
             ...(defaultArg && { default: format(defaultArg.value) }),
@@ -149,7 +152,7 @@ export function readSchema(files: Map<string, string>, diagnostics: Diagnostic[]
       }
     }
   }
-  return { models, generated, declaredRelations, possibleRelations, symbolHashes }
+  return { models, generated, declaredRelations, possibleRelations, schemaFiles, symbolHashes }
 }
 
 function blockText(source: string, raw: string, start: number) {
