@@ -20,7 +20,7 @@ export function parseArgs(args: string[]): Arguments {
   let index = command === 'open' ? 0 : 1
   let yes = false
   let path: string | undefined
-  let output = 'explainer.html'
+  let output = 'pabalu.html'
   let port = 0
   let open = true
   let positional = false
@@ -54,16 +54,16 @@ export function parseArgs(args: string[]): Arguments {
 }
 
 export const help = `Usage
-  codebase-explainer [path|github-url] [--port <number>] [--no-open]
-  codebase-explainer export [path|github-url] [-o explainer.html]
-  codebase-explainer github <login|logout|repos>
-  codebase-explainer mcp [path]
-  codebase-explainer init [path] [--yes]
-  codebase-explainer --help
-  codebase-explainer --version
+  pabalu [path|github-url] [--port <number>] [--no-open]
+  pabalu export [path|github-url] [-o pabalu.html]
+  pabalu github <login|logout|repos>
+  pabalu mcp [path]
+  pabalu init [path] [--yes]
+  pabalu --help
+  pabalu --version
 
 Open a local Next.js and Prisma project. With no path, choose a folder or
 try the sample in the browser. A port of 0 selects an available local port.
 Export defaults to the current folder and contains source excerpts.
 Open public GitHub repositories as a guest. GitHub login for private
-repositories requires CODEBASE_EXPLAINER_GITHUB_CLIENT_ID.`
+repositories requires PABALU_GITHUB_CLIENT_ID.`

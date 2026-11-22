@@ -5,12 +5,12 @@ import { dirname, join, resolve } from 'node:path'
 import { defaults, parseSettings, type Settings } from '../shared/preferences.js'
 
 export function preferencesPath() {
-  const override = process.env.CODEBASE_EXPLAINER_PREFERENCES
+  const override = process.env.PABALU_PREFERENCES
   if (override) return resolve(override)
   const config = process.platform === 'win32' ? process.env.LOCALAPPDATA
     : process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support')
     : process.env.XDG_CONFIG_HOME
-  return join(config || join(homedir(), '.config'), 'codebase-explainer', 'preferences.json')
+  return join(config || join(homedir(), '.config'), 'pabalu', 'preferences.json')
 }
 
 export function preferenceStore(file: string) {

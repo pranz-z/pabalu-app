@@ -5,4 +5,4 @@ spike/
 *.log
 .env*
 coverage/
-explainer.html
+pabalu.html

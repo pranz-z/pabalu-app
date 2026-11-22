@@ -16,10 +16,10 @@ type Mark = typeof marks[number]
 export type Trust = DecisionTrust & Partial<Record<Mark, boolean>>
 
 function userDirectory() {
-  if (process.env.CODEBASE_EXPLAINER_USER_DIR) return resolve(process.env.CODEBASE_EXPLAINER_USER_DIR)
+  if (process.env.PABALU_USER_DIR) return resolve(process.env.PABALU_USER_DIR)
   const config = process.platform === 'win32' ? process.env.LOCALAPPDATA
     : process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support') : process.env.XDG_CONFIG_HOME
-  return resolve(config || join(homedir(), '.config'), 'codebase-explainer', 'projects')
+  return resolve(config || join(homedir(), '.config'), 'pabalu', 'projects')
 }
 
 export async function projectTrust(root: string, user = userDirectory()) {

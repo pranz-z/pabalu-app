@@ -25,7 +25,7 @@ test('CLI entry point prints help, version and the GitHub availability message',
     await runCli(args, line => lines.push(line), { github: new GitHub() })
     return lines.join('\n')
   }
-  expect((await run('--help'))).toContain('codebase-explainer export')
+  expect((await run('--help'))).toContain('pabalu export')
   const manifest = JSON.parse(await readFile('package.json', 'utf8'))
   expect((await run('--version')).trim()).toBe(manifest.version)
   expect((await run('github', 'login'))).toContain("GitHub login isn't configured. Continue as a guest")
@@ -37,7 +37,7 @@ test('export escapes repo text and uses the same inline application bundle', () 
   expect(page).not.toContain(hostile)
   expect(page).toContain('window.start = true')
   expect(page).toContain('contains code')
-  const json = page.match(/<script[^>]+id="explainer-data"[^>]*>([^<]+)<\/script>/)![1]
+  const json = page.match(/<script[^>]+id="pabalu-data"[^>]*>([^<]+)<\/script>/)![1]
   expect(JSON.parse(json).project.name).toBe(hostile)
 })
 

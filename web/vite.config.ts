@@ -9,7 +9,7 @@ export default defineConfig({
     outDir: 'dist/web',
     lib: {
       entry: fileURLToPath(new URL('./main.tsx', import.meta.url)),
-      name: 'CodebaseExplainer',
+      name: 'Pabalu',
       formats: ['iife'],
       fileName: () => 'app.js',
       cssFileName: 'app',

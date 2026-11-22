@@ -1,14 +1,18 @@
-# Codebase Explainer
+# Pabalu
 
-Codebase Explainer scans a Next.js App Router project that uses Prisma and draws an app map, a database diagram, and a flowchart for each feature. Use Learn to follow what the code does, or use Design to sketch changes that you or your agent can implement. Explanations come from static analysis and templates, and the tool never calls an AI model.
+*Kapampangan for "let them know".*
+
+**Know what your AI built. Let it know what to change.**
+
+Pabalu scans a Next.js App Router project that uses Prisma and draws an app map, a database diagram, and a flowchart for each feature. Use Learn to follow what the code does, or use Design to sketch changes that you or your agent can implement. Explanations come from static analysis and templates, and the tool never calls an AI model.
 
 ## Run from source
 
 Install Node.js 22.12 or newer and run these commands from a terminal.
 
 ```sh
-git clone https://github.com/pranz-z/codebase-explainer.git
-cd codebase-explainer
+git clone https://github.com/pranz-z/pabalu.git
+cd pabalu
 npm ci
 npm run build
 node dist/cli/index.js
@@ -19,7 +23,7 @@ Choose **Continue as guest**, pick the **Beginner** preset, and open the bundled
 ```sh
 node dist/cli/index.js sample
 node dist/cli/index.js "/path/to/project" --no-open
-node dist/cli/index.js export "/path/to/project" -o explainer.html
+node dist/cli/index.js export "/path/to/project" -o pabalu.html
 ```
 
 With `--no-open`, open the session URL printed by the CLI yourself. The HTML export is read-only and works offline. It contains source excerpts, so review it before sharing.
@@ -41,7 +45,7 @@ With `--no-open`, open the session URL printed by the CLI yourself. The HTML exp
 
 For an existing AI-built project, open it locally, connect your agent, and try this prompt.
 
-> Use Codebase Explainer's `get_map` to find the main features and `get_feature` to explain the ones that write to the database. Walk me through each feature in plain language, cite the file and line for important steps, and point out unknown effects. Use `record_decision` for any inferred design reasons and state what you're unsure about. Leave the source unchanged.
+> Use Pabalu's `get_map` to find the main features and `get_feature` to explain the ones that write to the database. Walk me through each feature in plain language, cite the file and line for important steps, and point out unknown effects. Use `record_decision` for any inferred design reasons and state what you're unsure about. Leave the source unchanged.
 
 `get_feature` returns one feature at a time. Its nodes reference call frames through `frameIds`, which index the feature's `frameTable`.
 
@@ -66,26 +70,26 @@ The scanner reads source and config as data. It skips `.env*`, ignored files, de
 
 The local server binds to `127.0.0.1` and requires a per-run token for its API. It checks Host and Origin, limits request bodies, and uses a strict content security policy without CORS. Treat the printed session URL like a credential. GitHub tokens are stored in the OS keychain. Repository archives are extracted into temporary directories with path and size checks, and credentials are stripped from requests to redirect hosts.
 
-Project records live in `.explainer/`. Approvals, confirmations and scan baselines are stored per user outside the project. Approvals are a workflow guard, not a security boundary. A process with shell access can modify the source or forge local state. MCP exposes project tools over stdio with no shell tool; MCP replies label repository data as untrusted. See [SECURITY.md](SECURITY.md) for reporting.
+Project records live in `.pabalu/`. Approvals, confirmations and scan baselines are stored per user outside the project. Approvals are a workflow guard, not a security boundary. A process with shell access can modify the source or forge local state. MCP exposes project tools over stdio with no shell tool; MCP replies label repository data as untrusted. See [SECURITY.md](SECURITY.md) for reporting.
 
 ## Set up a GitHub App for private repositories
 
 1. In GitHub, open **Settings → Developer settings → GitHub Apps → New GitHub App**. Give the app a name and homepage URL. Disable the webhook if you do not need one.
 2. Enable **Device Flow** in the app settings. Under repository permissions set **Contents** to **Read-only**. GitHub also grants read-only **Metadata**. Leave write permissions unset.
 3. Create the app and install it on the account or organization that owns the repositories. Select the repositories to grant access to. The account signing in must also have access to those repositories.
-4. Copy the app's **Client ID** from its settings. Set `CODEBASE_EXPLAINER_GITHUB_CLIENT_ID` in the terminal before launching the CLI. This flow uses no client secret or private key.
+4. Copy the app's **Client ID** from its settings. Set `PABALU_GITHUB_CLIENT_ID` in the terminal before launching the CLI. This flow uses no client secret or private key.
 
    PowerShell
 
    ```powershell
-   $env:CODEBASE_EXPLAINER_GITHUB_CLIENT_ID = "your-client-id"
+   $env:PABALU_GITHUB_CLIENT_ID = "your-client-id"
    node dist/cli/index.js
    ```
 
    Bash or Zsh
 
    ```sh
-   export CODEBASE_EXPLAINER_GITHUB_CLIENT_ID="your-client-id"
+   export PABALU_GITHUB_CLIENT_ID="your-client-id"
    node dist/cli/index.js
    ```
 
@@ -93,7 +97,7 @@ Project records live in `.explainer/`. Approvals, confirmations and scan baselin
 
 ## License
 
-Codebase Explainer is licensed under the [Apache License 2.0](LICENSE). If you redistribute it, keep the [NOTICE](NOTICE) file and mark the files you changed.
+Pabalu is licensed under the [Apache License 2.0](LICENSE). If you redistribute it, keep the [NOTICE](NOTICE) file and mark the files you changed.
 
 Exported HTML files include the viewer's code, so they carry its license and the notices for the packages bundled in it. The license does not apply to the projects you scan or to their code shown in an export.
 

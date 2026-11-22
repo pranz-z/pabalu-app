@@ -5,9 +5,9 @@ import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline/promises'
 import { instructions } from '../mcp/index.js'
 
-const tag = '<!-- codebase-explainer:start -->'
-const key = 'codebase-explainer'
-const rule = [tag, '## Codebase Explainer', '', instructions, '<!-- codebase-explainer:end -->'].join('\n')
+const tag = '<!-- pabalu:start -->'
+const key = 'pabalu'
+const rule = [tag, '## Pabalu', '', instructions, '<!-- pabalu:end -->'].join('\n')
 
 async function existing(path: string) {
   try {
@@ -63,7 +63,7 @@ export async function initProject(path: string, yes: boolean, output: (line: str
   output('.mcp.json\n' + JSON.stringify({ mcpServers: { [key]: entry } }, null, 2))
   output('The generated .mcp.json entry is machine-specific. It uses absolute Node, CLI, and project paths.')
   if (generatedByOlderInit) output('Replacing the previous generated MCP command.')
-  if (hasExisting) output('Keeping the existing Codebase Explainer MCP entry.')
+  if (hasExisting) output('Keeping the existing Pabalu MCP entry.')
   output('AGENTS.md\n' + rule)
   const eol = rules?.includes('\r\n') ? '\r\n' : '\n'
   const nextRules = (rules ?? '') + (rules ? (rules.endsWith(eol) ? eol : eol + eol) : '') + rule.replaceAll('\n', eol) + eol
@@ -87,5 +87,5 @@ export async function initProject(path: string, yes: boolean, output: (line: str
       await rename(temp, file.path)
     } finally { await rm(temp, { force: true }) }
   }
-  output('Merged Codebase Explainer setup.')
+  output('Merged Pabalu setup.')
 }

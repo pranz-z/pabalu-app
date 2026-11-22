@@ -27,7 +27,7 @@ type Stored<T> = { value: T; hash: string; trust?: Trust }
 
 export async function projectStore(path: string, userDir?: string) {
   const root = await canonical(resolve(path))
-  const storage = join(root, '.explainer')
+  const storage = join(root, '.pabalu')
   const trust = await projectTrust(root, userDir)
   const file = (kind: Kind, id: string) => join(storage, kind, parse(recordId, id) + '.json')
   const layoutPath = join(storage, 'layout.json')

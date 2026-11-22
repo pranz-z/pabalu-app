@@ -1,12 +1,12 @@
 {
-  "name": "codebase-explainer",
+  "name": "pabalu",
   "version": "0.4.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "Diagrams and plain explanations of a Next.js + Prisma project, from the code itself.",
+  "description": "Know what your AI built, let it know what to change. Diagrams and plain explanations of Next.js + Prisma projects, from the code itself.",
   "type": "module",
   "bin": {
-    "codebase-explainer": "dist/cli/index.js"
+    "pabalu": "dist/cli/index.js"
   },
   "files": [
     "dist",

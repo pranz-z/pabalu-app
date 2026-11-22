@@ -1,7 +1,7 @@
 import type { Bootstrap } from '../src/shared/local.js'
 
-export const bootstrap: Bootstrap = JSON.parse(document.getElementById('explainer-data')!.textContent!)
-const sessionKey = 'codebase-explainer-token'
+export const bootstrap: Bootstrap = JSON.parse(document.getElementById('pabalu-data')!.textContent!)
+const sessionKey = 'pabalu-token'
 
 function sessionToken() {
   if (bootstrap.mode !== 'local') return ''
@@ -23,7 +23,7 @@ async function request(path: string, body?: unknown, signal?: AbortSignal, works
   try {
     response = await fetch('/api/' + path, {
       method: body === undefined ? 'GET' : 'POST',
-      headers: { Authorization: 'Bearer ' + token, ...(workspace && { 'X-Explainer-Workspace': workspace }), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+      headers: { Authorization: 'Bearer ' + token, ...(workspace && { 'X-Pabalu-Workspace': workspace }), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: 'no-store', signal,
     })
@@ -46,7 +46,7 @@ export async function downloadExport() {
   const url = URL.createObjectURL(await (await request('export')).blob())
   const link = document.createElement('a')
   link.href = url
-  link.download = 'explainer.html'
+  link.download = 'pabalu.html'
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

@@ -1,14 +1,14 @@
 # Workspace storage
 
 The local workspace keeps one JSON file per decision and change under
-`.explainer/decisions/` and `.explainer/changes/`. Dragging boxes or
-using the position form updates `.explainer/layout.json`. These files
-can be shared in Git. The source scanner skips `.explainer/`.
+`.pabalu/decisions/` and `.pabalu/changes/`. Dragging boxes or
+using the position form updates `.pabalu/layout.json`. These files
+can be shared in Git. The source scanner skips `.pabalu/`.
 
 The application stores scan baselines, provenance, readiness, approvals,
 confirmations and human completion outside the project, in the OS user
-configuration directory under `codebase-explainer/projects`. Set
-`CODEBASE_EXPLAINER_USER_DIR` to use a different directory outside the
+configuration directory under `pabalu/projects`. Set
+`PABALU_USER_DIR` to use a different directory outside the
 project. The application keys this state by the canonical project root.
 Record markers bind to the exact file content, including formatting.
 When a record is copied to another root or edited, its trust markers do

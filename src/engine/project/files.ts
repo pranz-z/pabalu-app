@@ -5,7 +5,7 @@ import ignore, { type Ignore } from 'ignore'
 import type { Diagnostic } from '../../shared/index.js'
 
 export const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/i
-const skip = new Set(['.git', 'node_modules', '.next', '.output', '.nuxt', '.turbo', '.vercel', '.explainer', 'dist', 'build', 'out', 'coverage'])
+const skip = new Set(['.git', 'node_modules', '.next', '.output', '.nuxt', '.turbo', '.vercel', '.pabalu', 'dist', 'build', 'out', 'coverage'])
 
 export function inside(root: string, target: string) {
   const path = relative(root, target)

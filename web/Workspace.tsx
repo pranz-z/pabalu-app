@@ -125,7 +125,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
     <a className="skip-link" href="#workspace-content">Skip to diagram and details</a>
     <header className="topbar">
       <button className="nav-toggle" aria-expanded={drawer} aria-controls="navigation" onClick={() => setDrawer(!drawer)}><Menu aria-hidden /> Navigation</button>
-      <div className="project-name"><strong>Codebase Explainer</strong><span className="muted">{project.name}{project.readOnly ? ' · Read-only' : ''}</span></div>
+      <div className="project-name"><strong>Pabalu</strong><span className="muted">{project.name}{project.readOnly ? ' · Read-only' : ''}</span></div>
       <div className="button-row mode-switch" aria-label="Workspace mode">
         <button aria-pressed={mode === 'learn'} onClick={() => setMode('learn')}>Learn</button>
         <button aria-pressed={mode === 'design'} onClick={() => setMode('design')}>Design</button>

@@ -30,7 +30,7 @@ afterAll(async () => {
 async function mcp(command: string, args: string[], use: (client: Client) => Promise<void>) {
   const client = new Client({ name: 'release-test', version: '1.0.0' })
   const transport = new StdioClientTransport({ command, args, stderr: 'pipe',
-    env: { CODEBASE_EXPLAINER_USER_DIR: fixture({}) } })
+    env: { PABALU_USER_DIR: fixture({}) } })
   try {
     await client.connect(transport)
     await use(client)
@@ -46,20 +46,20 @@ test('init writes a command that a stdio client can launch without a package on 
   const configPath = join(root, '.mcp.json')
   await exec(process.execPath, argsToInit)
   const generated = JSON.parse(await readFile(configPath, 'utf8'))
-  const { command, args } = generated.mcpServers['codebase-explainer']
+  const { command, args } = generated.mcpServers['pabalu']
   await mcp(command, args, async client => {
     expect((await client.listTools()).tools.map(tool => tool.name)).toContain('get_feature')
   })
   expect(command).toBe(process.execPath)
   expect(args[0]).toBe(entry)
-  const legacy = { command: 'codebase-explainer', args: ['mcp', await realpath(root)] }
-  await writeFile(configPath, JSON.stringify({ mcpServers: { 'codebase-explainer': legacy, other: { command: 'existing' } } }))
+  const legacy = { command: 'pabalu', args: ['mcp', await realpath(root)] }
+  await writeFile(configPath, JSON.stringify({ mcpServers: { 'pabalu': legacy, other: { command: 'existing' } } }))
   const { stdout } = await exec(process.execPath, argsToInit)
   const upgraded = JSON.parse(await readFile(configPath, 'utf8'))
   expect(upgraded.mcpServers).toEqual({ ...generated.mcpServers, other: { command: 'existing' } })
   expect(stdout).toContain('machine-specific')
 
-  const customized = { mcpServers: { 'codebase-explainer': { ...legacy, env: { MODE: 'example' } } } }
+  const customized = { mcpServers: { 'pabalu': { ...legacy, env: { MODE: 'example' } } } }
   await writeFile(configPath, JSON.stringify(customized))
   await exec(process.execPath, argsToInit)
   expect(JSON.parse(await readFile(configPath, 'utf8'))).toEqual(customized)

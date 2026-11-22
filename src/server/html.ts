@@ -37,11 +37,11 @@ export function renderHtml(assets: Assets, data: Bootstrap) {
   return '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="' + policy + '">' +
-    '<title>Codebase Explainer</title><style>' + assets.css + '</style></head><body>' +
+    '<title>Pabalu</title><style>' + assets.css + '</style></head><body>' +
     (data.mode === 'export' ? '<p class="export-notice">Read-only export. This file contains code from the scanned project.</p>' : '') +
     '<div id="root"></div><noscript>Enable JavaScript to read the diagrams.</noscript>' +
     (data.mode === 'export' ? '<details class="license-notices"><summary>Licenses for this viewer (they do not apply to the scanned project)</summary><pre>' +
       escapeText(assets.notices) + '</pre></details>' : '') +
-    '<script type="application/json" id="explainer-data">' + json + '</script>' +
+    '<script type="application/json" id="pabalu-data">' + json + '</script>' +
     '<script>' + assets.script + '</script></body></html>'
 }

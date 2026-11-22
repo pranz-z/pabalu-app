@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path'
 import { onTestFinished } from 'vitest'
 
 export function fixture(files: Record<string, string>) {
-  const root = mkdtempSync(join(tmpdir(), 'explainer-engine-'))
+  const root = mkdtempSync(join(tmpdir(), 'pabalu-engine-'))
   onTestFinished(() => {
     const absolute = resolve(root)
     if (dirname(absolute) !== resolve(tmpdir())) throw new Error('Invalid fixture path')

@@ -10,7 +10,7 @@ export interface CredentialStore {
 export function keychain(clientId: string): CredentialStore {
   const entry = async () => {
     const { AsyncEntry } = await import('@napi-rs/keyring')
-    return new AsyncEntry('codebase-explainer', clientId, { linux: { store: 'secret-service' } })
+    return new AsyncEntry('pabalu', clientId, { linux: { store: 'secret-service' } })
   }
   return {
     read: async () => (await entry()).getPassword(AbortSignal.timeout(5000)),

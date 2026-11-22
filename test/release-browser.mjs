@@ -81,7 +81,7 @@ async function checkLanding(page, url, holdMeasurements) {
   }
 }
 
-const root = await mkdtemp(join(tmpdir(), 'explainer-browser-'))
+const root = await mkdtemp(join(tmpdir(), 'pabalu-browser-'))
 let server, browser
 try {
   const project = join(root, 'project')
@@ -141,7 +141,7 @@ try {
     assert.equal(response.status, 200)
     const html = await response.text()
     assert.ok(Buffer.byteLength(html) < 5_000_000)
-    const output = join(root, 'explainer.html')
+    const output = join(root, 'pabalu.html')
     await writeFile(output, html)
     await page.close()
     await context.setOffline(true)

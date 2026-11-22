@@ -1,6 +1,6 @@
-# Codebase Explainer: specification
+# Pabalu: specification
 
-Working name: `codebase-explainer`.
+*Pabalu* is Kapampangan for "let them know". The command is `pabalu`.
 
 ## Intent
 
@@ -77,10 +77,10 @@ Each diagram has a templated summary: who triggers it, what it reads and writes,
 
 ## Commands
 
-- `codebase-explainer [path|github-url]` opens the local app.
-- `codebase-explainer export [path|url] [-o explainer.html]` writes one self-contained, read-only HTML file that works offline and warns that it contains code.
-- `codebase-explainer mcp [path]` runs the stdio MCP server.
-- `codebase-explainer init [path]` offers MCP config and a short agent rule, shows both, and writes only after confirmation. Existing files are merged, never overwritten.
+- `pabalu [path|github-url]` opens the local app.
+- `pabalu export [path|url] [-o pabalu.html]` writes one self-contained, read-only HTML file that works offline and warns that it contains code.
+- `pabalu mcp [path]` runs the stdio MCP server.
+- `pabalu init [path]` offers MCP config and a short agent rule, shows both, and writes only after confirmation. Existing files are merged, never overwritten.
 
 `mcp` and `export` never show onboarding or ask for login.
 
@@ -160,7 +160,7 @@ No shell, no path arguments outside the root. Repo text is labelled as untrusted
 
 ## Storage
 
-`.explainer/` in the project: one JSON file per decision and change, plus layout, meant for git. Scan cache is gitignored. Approvals, confirmations and the trusted scan baseline are per-user, outside the repo, keyed by project root and bound to a hash of the record's content, so a cloned or edited record starts unapproved. A process with shell access could forge them: document this as a guard, not a security boundary.
+`.pabalu/` in the project: one JSON file per decision and change, plus layout, meant for git. Scan cache is gitignored. Approvals, confirmations and the trusted scan baseline are per-user, outside the repo, keyed by project root and bound to a hash of the record's content, so a cloned or edited record starts unapproved. A process with shell access could forge them: document this as a guard, not a security boundary.
 
 ## Safety
 

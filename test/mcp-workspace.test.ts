@@ -22,7 +22,7 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
   const cli = join(build, 'cli/index.js')
   const client = new Client({ name: 'library-test', version: '1.0.0' })
   const transport = new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp', root],
-    env: { CODEBASE_EXPLAINER_USER_DIR: userDir }, stderr: 'pipe' })
+    env: { PABALU_USER_DIR: userDir }, stderr: 'pipe' })
   const errors: Error[] = []
   client.onerror = error => errors.push(error)
   let server: Awaited<ReturnType<typeof OpenServer>> | undefined
@@ -79,13 +79,13 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
     const decision = (written.structuredContent as { decision: { id: string; version: string } }).decision
     expect((await http('workspace/decision-confirm', { id: decision.id, version: decision.version })).status).toBe(200)
 
-    const changePath = join(root, '.explainer', 'changes', id + '.json')
+    const changePath = join(root, '.pabalu', 'changes', id + '.json')
     const original = await readFile(changePath, 'utf8')
     await writeFile(changePath, JSON.stringify({ ...JSON.parse(original), approved: true, state: 'matches_code' }))
     expect((await call('list_changes')).structuredContent).toMatchObject({ changes: [] })
     await writeFile(changePath, JSON.stringify({ ...JSON.parse(original), operation: { ...draft.data.operation, field: 'other' } }))
     expect((await http('workspace')).data.changes.find((item: { id: string }) => item.id === id)).toMatchObject({ approved: false, ready: false })
-    const decisionPath = join(root, '.explainer', 'decisions', decision.id + '.json')
+    const decisionPath = join(root, '.pabalu', 'decisions', decision.id + '.json')
     const originalDecision = await readFile(decisionPath, 'utf8')
     await writeFile(decisionPath, JSON.stringify({ ...JSON.parse(originalDecision), reason: 'Edited', author: 'human' }))
     expect((await http('workspace')).data.decisions[0].label).toBe('AI, reconstructed')

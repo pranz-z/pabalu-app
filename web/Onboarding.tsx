@@ -68,7 +68,7 @@ export function Onboarding({ state, preview, onFinish, busy }: {
   const node = feature?.nodes.find(node => node.id === step?.id)
   const title = page === 1 ? 'Start' : page === 2 ? 'How should it look?' : 'Project'
   return <main className="setup">
-    <p className="muted">Codebase Explainer</p>
+    <p className="muted">Pabalu</p>
     <h1 ref={heading} tabIndex={-1}>{title}</h1>
     {state.scan.phase === 'error' && <p className="warning" role="alert">{state.scan.message}</p>}
     {page === 1 && <>

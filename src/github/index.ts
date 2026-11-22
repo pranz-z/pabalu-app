@@ -100,7 +100,7 @@ export class GitHub {
 }
 
 export function configuredGitHub() {
-  return new GitHub({ clientId: process.env.CODEBASE_EXPLAINER_GITHUB_CLIENT_ID })
+  return new GitHub({ clientId: process.env.PABALU_GITHUB_CLIENT_ID })
 }
 
 export function repositoryInput(input: string) {

@@ -24,7 +24,7 @@ Read `SPEC.md` first. For UI work also read `DESIGN.md`. Work only on the phase 
 | `src/engine/sweep/` | Independent safety sweep |
 | `src/engine/index.ts` | `scanProject(root): Promise<ProjectFacts>` |
 | `src/explain/` | Templates and glossary, pure functions of facts |
-| `src/store/` | `.explainer/` records, per-user state, hashes |
+| `src/store/` | `.pabalu/` records, per-user state, hashes |
 | `src/changes/` | Change operations and structural verification |
 | `src/github/` | Device flow, keychain, archive fetch |
 | `src/server/` | Local HTTP server |

@@ -60,7 +60,7 @@ function LocalApp() {
   }
 
   let content
-  if (!state) content = <main className="setup"><h1>Codebase Explainer</h1>
+  if (!state) content = <main className="setup"><h1>Pabalu</h1>
     {!error ? <p role="status">Connecting to the local server…</p> : <button onClick={() => setRefresh(refresh + 1)}>Try again</button>}
   </main>
   else if (!state.settings.onboarded) content = <Onboarding state={state}

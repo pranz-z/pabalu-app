@@ -267,7 +267,7 @@ describe('built GitHub entry points', () => {
   let BuiltGitHub: typeof GitHub
 
   beforeAll(async () => {
-    build = await mkdtemp(resolve('.explainer-github-test-'))
+    build = await mkdtemp(resolve('.pabalu-github-test-'))
     const compiler = resolve('node_modules/typescript/bin/tsc')
     await promisify(execFile)(process.execPath, [compiler, '-p', 'tsconfig.build.json', '--outDir', join(build, 'dist')])
     const load = (path: string) => import(pathToFileURL(join(build!, 'dist', path)).href)
@@ -277,7 +277,7 @@ describe('built GitHub entry points', () => {
   }, 30_000)
 
   afterAll(async () => {
-    if (build?.startsWith(resolve('.explainer-github-test-'))) await rm(build, { recursive: true, force: true })
+    if (build?.startsWith(resolve('.pabalu-github-test-'))) await rm(build, { recursive: true, force: true })
   })
 
 test('CLI export opens a public repository without app configuration or credentials', async () => {

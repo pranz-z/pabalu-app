@@ -43,7 +43,7 @@ export function thirdPartyNotices(): Plugin {
       this.emitFile({
         type: 'asset',
         fileName: 'THIRD_PARTY_NOTICES.txt',
-        source: 'Third-party software bundled in Codebase Explainer\n\n' + sections.join('\n\n' + '-'.repeat(72) + '\n\n') + '\n',
+        source: 'Third-party software bundled in Pabalu\n\n' + sections.join('\n\n' + '-'.repeat(72) + '\n\n') + '\n',
       })
     },
   }

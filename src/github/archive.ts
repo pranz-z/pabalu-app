@@ -132,7 +132,7 @@ export async function withExtractedArchive<T>(response: Response, signal: AbortS
     if (error instanceof GitHubError) throw error
     throw invalid()
   }
-  const temp = await mkdtemp(join(tmpdir(), 'explainer-github-')).catch(() => {
+  const temp = await mkdtemp(join(tmpdir(), 'pabalu-github-')).catch(() => {
     throw new GitHubError('Could not create a temporary folder for the GitHub repository.', 500)
   })
   try {

@@ -158,7 +158,7 @@ export async function openServer(options: Options) {
         const currentStore = store
         if (!current || current.project.readOnly) throw new HttpError(403, 'Open a local project to use workspace records.')
         if (!currentStore) throw new HttpError(503, 'Workspace storage is unavailable. Check the per-user storage directory.')
-        const supplied = req.headers['x-explainer-workspace']
+        const supplied = req.headers['x-pabalu-workspace']
         if (supplied !== undefined && supplied !== current.project.workspaceId) throw new HttpError(409, 'The open project changed. Reopen the workspace.')
         const update = (next?: Snapshot) => {
           operations.signal.throwIfAborted()
@@ -182,7 +182,7 @@ export async function openServer(options: Options) {
       } else if (method === 'GET' && path === '/api/export') {
         if (!snapshot) throw new HttpError(404, 'Open a project before exporting.')
         const html = renderHtml(options.assets, { mode: 'export', project: exportView(snapshot) })
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Disposition': 'attachment; filename="explainer.html"' })
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Disposition': 'attachment; filename="pabalu.html"' })
         res.end(html)
       } else if (method === 'GET' && path === '/api/source') {
         const query = new URLSearchParams(queryIndex === -1 ? '' : raw.slice(queryIndex + 1))
