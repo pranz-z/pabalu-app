@@ -63,7 +63,7 @@ export async function initProject(path: string, yes: boolean, output: (line: str
     Array.isArray(previous.args) && previous.args.length === 2 && previous.args[0] === 'mcp' && previous.args[1] === root
   const hasExisting = Object.hasOwn(servers, key) && !generatedByOlderInit
   output('.mcp.json\n' + JSON.stringify({ mcpServers: { [key]: entry } }, null, 2))
-  output('The generated .mcp.json entry is machine-specific. It uses absolute Node, CLI, and project paths.')
+  output('The generated .mcp.json entry is machine-specific. It uses absolute program and project paths.')
   if (generatedByOlderInit) output('Replacing the previous generated MCP command.')
   if (hasExisting) output('Keeping the existing Pabalu MCP entry.')
   output('AGENTS.md\n' + rule)

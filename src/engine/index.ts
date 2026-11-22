@@ -24,7 +24,7 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
     if (!sourceHashes.has(file)) sourceHashes.set(file, createHash('sha256').update(files.get(file) ?? '').digest('hex'))
     return sourceHashes.get(file)
   }
-  const foreignUse = foreignData()
+  const foreignUse = foreignData(generated)
   const features = entries.map(entry => {
     const walker = new Walker(analysis)
     const foreign = foreignUse()
@@ -42,7 +42,15 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
     } catch {
       walker.report(entry.site,'Unable to complete the reference sweep. Additional effects may be reachable.')
     }
-    for (const { node, reason } of foreign.found()) walker.report(node, reason)
+    const outside: NonNullable<ProjectFacts['features'][number]['outside']> = []
+    for (const found of foreign.found()) {
+      if (found.outside) outside.push({ ...location(found.node), reason: found.reason })
+      else {
+        const { file, line } = location(found.node)
+        // The walk may already have reported this very call.
+        if (!walker.flow.unknowns.some(item => item.file === file && item.line === line)) walker.report(found.node, found.reason)
+      }
+    }
     if (!models.length) walker.report(entry.site, noSchemaReason)
     const { reads, writes, nodes, edges, unknowns, exits, frameTable } = walker.flow
     const { id, name, file, line, triggers, route, method } = entry
@@ -55,7 +63,7 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
       const connected = new Set(edges.map(edge => edge.to))
       for (const node of nodes) if (node.kind === 'unknown' && !connected.has(node.id)) edges.push({from:entryNode.id,to:node.id,label:'may reach'})
     }
-    return { id, name, file, line, triggers, route, method, exits: [...exits], reads:[...reads], writes:[...writes.values()], ...(frameTable.length && { frameTable }), nodes, edges, unknowns }
+    return { id, name, file, line, triggers, route, method, exits: [...exits], reads:[...reads], writes:[...writes.values()], ...(frameTable.length && { frameTable }), nodes, edges, unknowns, ...(outside.length && { outside }) }
   })
   detectUnsupported(project.getSourceFiles(), diagnostics)
   return { features, models, declaredRelations, possibleRelations, pages, schemaFiles, symbolHashes:{...schemaHashes,...symbolHashes}, diagnostics }

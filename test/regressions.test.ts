@@ -33,7 +33,7 @@ test('handles the canonical cache assignment through a global alias', async () =
 test('does not attribute a lookalike class or an unused dependency to Prisma', async () => {
   const result = await scan(`import {PrismaClient} from 'package'; export function run(){return new PrismaClient().book.update({})}`)
   expect(result.features[0].writes).toEqual([])
-  expect(result.features[0].unknowns).toEqual([])
+  expect(result.features[0].unknowns.map(item => item.reason)).toEqual(["Uses package, which Pabalu can't see inside. It may read or write data"])
 })
 
 test('auth and signOut scope callbacks, signIn and handlers may reach authorize', async () => {

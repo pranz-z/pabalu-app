@@ -57,7 +57,9 @@ Two passes:
 The sweep must not reuse the walker's decisions about what is callable or harmless. That independence is the point.
 
 ### External calls
-A package or platform call that receives no client and no function that could reach one is an **external step**, not an unknown. This rests on one documented assumption: a package can't reach the app's client unless the app hands it a client or a function. Objects made by package factories that were configured with such functions (auth, action wrappers, routers) are covered by the sweep.
+A package is **unknown unless known safe**. Using one that isn't on the data-free list in `src/engine/sweep/foreign.ts` is an unknown: it may be an ORM, an SDK or a workspace package that writes data. So are raw SQL, runtime loaders and values only the platform provides (declared globals, environment bindings).
+
+A listed package or a platform call that receives no client and no function that could reach one is an **external step**, not an unknown. This rests on one documented assumption: a listed package can't reach data unless the app hands it a client or a function. `fetch` and the file system stay external steps too, but a feature that can reach either must name it in its summary and must never say it has no database writes or no unknown effects. Objects made by package factories that were configured with such functions (auth, action wrappers, routers) are covered by the sweep.
 
 next-auth rule: `auth` and `signOut` run only `callbacks` and `events`. `signIn` and `handlers` may run `authorize`, so they are unknown if it has effects.
 

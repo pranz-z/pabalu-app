@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { glossary } from '../src/explain/glossary.js'
-import { explainStep, featureName, unknownSummary } from '../src/explain/index.js'
+import { explainStep, featureName, outsideSummary, unknownSummary } from '../src/explain/index.js'
 import type { Feature, FlowNode, Location, Model, ProjectFacts } from '../src/shared/index.js'
 import type { ProjectView, Snippet } from '../src/shared/local.js'
 import type { Preferences } from '../src/shared/preferences.js'
@@ -90,6 +90,7 @@ export function Guess({ feature, models, answer, onAnswer }: {
       {extra.length > 0 && <p>No write found for: {extra.join(', ')}.</p>}
       {!writes.length && !answer.length && <p>No writes were found for this feature.</p>}
       {feature.unknowns.length > 0 && <p className="warning">The answer may be incomplete. {unknownSummary(feature.unknowns.length)}</p>}
+      {!!feature.outside?.length && <p className="warning">{outsideSummary(feature)}</p>}
     </section>
   }
   return <form className="guess" onSubmit={event => { event.preventDefault(); onAnswer(selected) }}>
@@ -99,6 +100,7 @@ export function Guess({ feature, models, answer, onAnswer }: {
       onChange={event => setSelected(event.target.checked ? [...selected, name] : selected.filter(item => item !== name))} /> {name}</label>)}
     </fieldset>
     {feature.unknowns.length > 0 && <p className="warning">There are unknown effects. The answer may be incomplete.</p>}
+    {!!feature.outside?.length && <p className="warning">{outsideSummary(feature)}</p>}
     <button className="primary">Check answer</button>
   </form>
 }

@@ -1,40 +1,110 @@
-import { Node, type SourceFile } from 'ts-morph'
-import { importSite } from '../project/syntax.js'
+import { Node, SyntaxKind, type Project, type SourceFile } from 'ts-morph'
+import { modulePaths } from '../project/compiler.js'
+import { prismaModule } from '../project/prisma.js'
+import { accessedKey, references } from '../project/syntax.js'
 
-// The engine reads Prisma and nothing else. These are data layers it must never report as "no database effects".
-const dataPackages = new RegExp('^(?:' + [
-  '@supabase/', '@neondatabase/', '@vercel/postgres', '@vercel/kv', '@vercel/edge-config', 'drizzle-orm', 'kysely', 'knex$', 'typeorm', 'sequelize', '@mikro-orm/',
-  'objection$', 'slonik', 'massive$', 'pg$', 'pg-pool$', 'pg-promise$', 'postgres$', 'postgres/', '@electric-sql/pglite', 'mysql$', 'mysql2', 'mariadb$', 'mssql$', 'oracledb$',
-  'sqlite$', 'sqlite3$', 'better-sqlite3', '(?:node:|bun:)sqlite$', '@libsql/', '@planetscale/database', '@tidbcloud/serverless', '@duckdb/', 'duckdb',
-  'mongodb$', 'mongoose$', 'redis$', '@redis/', 'ioredis$', '@upstash/redis', '@upstash/vector', 'firebase/(?:firestore|database|data-connect)', 'firebase-admin',
-  '@firebase/(?:firestore|database)', '@google-cloud/(?:firestore|bigquery|spanner|datastore)', '@aws-sdk/(?:client-dynamodb|lib-dynamodb|client-rds-data)', '@azure/cosmos',
-  'convex', '@convex-dev/', '@instantdb/', 'pocketbase$', 'appwrite$', 'node-appwrite$', '@sanity/client', '@pinecone-database/', '@elastic/elasticsearch',
-  '@clickhouse/client', 'neo4j-driver', 'cassandra-driver', 'surrealdb', 'edgedb$', 'gel$', '@xata.io/', '@payloadcms/db-', '@zenstackhq/',
-].join('|') + ')')
+/*
+ * The engine reads Prisma and nothing else, so a package is unknown unless it is listed here.
+ * Only list a package that can't read or write an app's data by itself. Callbacks handed to one are
+ * already covered by the safety sweep. A missing entry costs an extra unknown. A wrong entry costs a false fact.
+ */
+const dataFree = new RegExp('^(?:' + [
+  'next', 'next/(?:cache|headers|navigation|server|link|image|dynamic|script|form|error|og)(?:\\.js)?', 'next/font/(?:google|local)',
+  'next-auth', 'next-auth/(?:react|jwt|providers/[\\w-]+)',
+  'react', 'react/jsx-runtime', 'react-dom', 'server-only', 'client-only', 'lucide-react', 'clsx', 'classnames', 'tailwind-merge', 'class-variance-authority',
+  'zod', 'zod/(?:v3|v4|v4-mini|mini)', 'valibot', 'yup',
+  'bcrypt', 'bcryptjs', 'argon2', '@node-rs/(?:argon2|bcrypt)', 'jose', 'jsonwebtoken', 'otplib', 'qrcode', 'nanoid', 'uuid', '@paralleldrive/cuid2',
+  'date-fns', 'date-fns-tz', 'dayjs', 'luxon', 'decimal\\.js', 'slugify', 'superjson', 'ms',
+  '(?:node:)?(?:assert|async_hooks|buffer|crypto|events|os|path|path/posix|perf_hooks|querystring|stream|string_decoder|timers|timers/promises|url|util|zlib)',
+  '@prisma/adapter-[\\w-]+',
+].join('|') + ')$')
+
+// These stay external steps, but a feature that reaches one must say so.
+const fileModule = /^(?:node:)?fs(?:\/promises)?$/
+const opaqueGlobals = new Set(['Bun', 'Deno', 'XMLHttpRequest', 'WebSocket', 'eval'])
+const loaders = new Set(['getBuiltinModule', 'binding'])
+// An environment value is a string, unless the platform put a database or queue binding there.
+const stringMembers = new Set(Object.getOwnPropertyNames(String.prototype))
+const asset = /\.(?:json|css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff2?)$/i
 
 // Case-sensitive, so a sentence like "Select a date from the list" isn't taken for SQL.
 const sql = /^\s*(?:(?:select|SELECT)\s+[\w*"'([][\s\S]*?\s(?:from|FROM)\s|(?:insert|INSERT)\s+(?:into|INTO)\s|(?:update|UPDATE)\s+["\w.]+\s+(?:set|SET)\s|(?:delete|DELETE)\s+(?:from|FROM)\s|(?:merge|MERGE)\s+(?:into|INTO)\s)/
 
 export const noSchemaReason = "No Prisma schema was found, so database effects can't be checked. Pabalu reads Prisma only"
 
-/** Looking up a symbol is slow, and only a name this file imports from a data package can be a use of one. */
-function dataImports(source: SourceFile) {
-  const names = new Set<string>()
-  for (const declaration of source.getImportDeclarations()) {
-    if (declaration.isTypeOnly() || !dataPackages.test(declaration.getModuleSpecifierValue())) continue
-    const named = [declaration.getDefaultImport(), declaration.getNamespaceImport(),
-      ...declaration.getNamedImports().filter(item => !item.isTypeOnly()).map(item => item.getAliasNode() ?? item.getNameNode())]
-    for (const name of named) if (name) names.add(name.getText())
-  }
-  return names
+interface Verdict { key: string; reason: string; outside?: boolean }
+const opaque = (name: string): Verdict => ({ key: name, reason: `Uses ${name}, which Pabalu can't see inside. It may read or write data` })
+
+interface Binding { specifier: string; name: string; target?: SourceFile }
+
+function projectSource(target: SourceFile | undefined) {
+  // A declaration file only describes code that lives somewhere else.
+  return target && !target.isDeclarationFile() ? target : undefined
 }
 
-function packageUse(node: Node, importedNames: (source: SourceFile) => ReadonlySet<string>): string | undefined {
-  if (Node.isIdentifier(node)) return importedNames(node.getSourceFile()).has(node.getText()) ? importSite(node)?.module : undefined
-  if (!Node.isCallExpression(node)) return
-  const target = node.getExpression().getText()
-  const first = node.getArguments()[0]
-  if ((target === 'import' || target === 'require') && first && Node.isStringLiteral(first)) return first.getLiteralText()
+function fileBindings(source: SourceFile) {
+  const bindings = new Map<string, Binding>()
+  for (const declaration of source.getImportDeclarations()) {
+    if (declaration.isTypeOnly()) continue
+    const specifier = declaration.getModuleSpecifierValue()
+    const target = projectSource(declaration.getModuleSpecifierSourceFile())
+    const standard = declaration.getDefaultImport(), namespace = declaration.getNamespaceImport()
+    if (standard) bindings.set(standard.getText(), { specifier, target, name: 'default' })
+    if (namespace) bindings.set(namespace.getText(), { specifier, target, name: '*' })
+    for (const item of declaration.getNamedImports()) {
+      if (!item.isTypeOnly()) bindings.set((item.getAliasNode() ?? item.getNameNode()).getText(), { specifier, target, name: item.getName() })
+    }
+  }
+  return bindings
+}
+
+function declaredHere(source: SourceFile, name: string) {
+  return [source.getVariableDeclaration(name), source.getFunction(name), source.getClass(name), source.getEnum(name)]
+    .some(item => item?.isExported())
+}
+
+function inType(node: Node) {
+  return !!node.getFirstAncestor(item => Node.isTypeReference(item) || Node.isTypeQuery(item) || Node.isImportTypeNode(item)
+    || Node.isInterfaceDeclaration(item) || Node.isTypeAliasDeclaration(item))
+}
+
+function unwrap(node: Node): Node {
+  return Node.isParenthesizedExpression(node) || Node.isAsExpression(node) || Node.isNonNullExpression(node) || Node.isSatisfiesExpression(node)
+    ? unwrap(node.getExpression()) : node
+}
+
+function isEnv(node: Node) {
+  return unwrap(node).getText() === 'process.env'
+}
+
+/** A method other than a string's, called on an environment value directly or through a variable. */
+function envBinding(target: Node): boolean {
+  if (!Node.isPropertyAccessExpression(target) && !Node.isElementAccessExpression(target)) return false
+  if (stringMembers.has(accessedKey(target) ?? '')) return false
+  let value = unwrap(target.getExpression())
+  if (Node.isIdentifier(value)) {
+    const declared = references(value).find(Node.isVariableDeclaration)?.getInitializer()
+    if (declared) value = unwrap(declared)
+  }
+  return (Node.isPropertyAccessExpression(value) || Node.isElementAccessExpression(value)) && isEnv(value.getExpression())
+}
+
+/** Values the project only declares, so something Pabalu can't see provides them. */
+function ambientNames(project: Project) {
+  const names = new Map<string, Set<Node>>()
+  for (const source of project.getSourceFiles()) {
+    if (!source.isDeclarationFile() && !/\bdeclare\b/.test(source.getFullText())) continue
+    for (const item of [...source.getDescendantsOfKind(SyntaxKind.VariableDeclaration), ...source.getDescendantsOfKind(SyntaxKind.FunctionDeclaration)]) {
+      const statement = Node.isVariableDeclaration(item) ? item.getVariableStatement() : item
+      const ambient = source.isDeclarationFile() || statement?.hasDeclareKeyword()
+        || !!item.getFirstAncestor(parent => Node.isModuleDeclaration(parent) && parent.hasDeclareKeyword())
+      const name = item.getName()
+      // A cache slot for the Prisma client is followed as a client.
+      if (!ambient || !name || /PrismaClient/.test(item.getText())) continue
+      names.set(name, (names.get(name) ?? new Set<Node>()).add(item))
+    }
+  }
+  return names
 }
 
 function rawSql(node: Node): boolean {
@@ -51,32 +121,131 @@ function rawSql(node: Node): boolean {
 }
 
 /**
- * Collects data access outside Prisma from every node the safety sweep could reach. It makes no decision
- * about whether a call is harmless: touching a data package is enough for an unknown.
+ * Judges every node the safety sweep could reach, independently of the precise walk.
  * Create it once per scan: features share helpers, so each node is only judged once.
  */
-export function foreignData() {
-  const files = new Map<SourceFile, ReadonlySet<string>>()
-  const judged = new Map<Node, { key: string; reason: string } | null>()
-  function importedNames(source: SourceFile) {
-    let names = files.get(source)
-    if (!names) files.set(source, names = dataImports(source))
-    return names
+export function foreignData(generated: ReadonlySet<string>) {
+  const files = new Map<SourceFile, ReadonlyMap<string, Binding>>()
+  const judged = new Map<Node, Verdict[]>()
+
+  let ambient: ReadonlyMap<string, ReadonlySet<Node>> | undefined
+
+  function bindingsIn(source: SourceFile) {
+    let bindings = files.get(source)
+    if (!bindings) files.set(source, bindings = fileBindings(source))
+    return bindings
   }
-  function judge(node: Node) {
-    const module = packageUse(node, importedNames)
-    if (module && dataPackages.test(module)) return { key: module, reason: `Uses ${module}, which Pabalu can't read. It may read or write data` }
-    if (rawSql(node)) return { key: 'sql', reason: "Runs SQL directly, which Pabalu can't read. It may read or write data" }
-    return null
+
+  function packageVerdict(site: Node, specifier: string): Verdict[] {
+    if (dataFree.test(specifier) || prismaModule(site, specifier, generated) || asset.test(specifier)) return []
+    if (fileModule.test(specifier)) return [{ key: 'files', outside: true, reason: "Uses the file system, which Pabalu doesn't follow" }]
+    return [opaque(specifier)]
   }
+
+  /** Follows re-exports to the packages an imported name can come from. */
+  function origins({ specifier, name, target }: Binding, site: Node, seen: Set<string>): Verdict[] {
+    if (!target) return packageVerdict(site, specifier)
+    const key = target.getFilePath() + '#' + name
+    if (seen.has(key)) return []
+    seen.add(key)
+    const found: Verdict[] = []
+    const follow = (next: Binding | undefined, at: Node) => { if (next) found.push(...origins(next, at, seen)) }
+    const own = bindingsIn(target)
+    for (const declaration of target.getExportDeclarations()) {
+      if (declaration.isTypeOnly()) continue
+      const from = declaration.getModuleSpecifierValue()
+      const next = projectSource(declaration.getModuleSpecifierSourceFile())
+      const namespace = declaration.getNamespaceExport()
+      if (namespace) {
+        if (from && (name === '*' || namespace.getName() === name)) follow({ specifier: from, target: next, name: '*' }, declaration)
+      } else if (declaration.isNamespaceExport()) {
+        if (from && name !== 'default' && (name === '*' || !declaredHere(target, name))) follow({ specifier: from, target: next, name }, declaration)
+      } else {
+        for (const item of declaration.getNamedExports()) {
+          if (item.isTypeOnly() || (name !== '*' && (item.getAliasNode()?.getText() ?? item.getName()) !== name)) continue
+          follow(from ? { specifier: from, target: next, name: item.getName() } : own.get(item.getName()), declaration)
+        }
+      }
+    }
+    if (name === 'default' || name === '*') {
+      for (const assignment of target.getExportAssignments()) follow(own.get(assignment.getExpression().getText()), assignment)
+    }
+    return found
+  }
+
+  function identifierVerdicts(node: Node): Verdict[] {
+    const text = node.getText(), parent = node.getParent()
+    const binding = bindingsIn(node.getSourceFile()).get(text)
+    const global = text === 'fetch' || opaqueGlobals.has(text)
+    ambient ??= ambientNames(node.getProject())
+    const declared = ambient.get(text)
+    if ((!binding && !global && !declared && !loaders.has(text)) || inType(node)) return []
+    const member = Node.isPropertyAccessExpression(parent) && parent.getNameNode() === node
+    if (member && loaders.has(text) && parent.getExpression().getText() === 'process') return [opaque('process.' + text)]
+    if (declared && !member && !binding) {
+      // Its own declaration isn't a use.
+      if ((Node.isVariableDeclaration(parent) || Node.isFunctionDeclaration(parent)) && parent.getNameNode() === node) return []
+      const declarations = node.getSymbol()?.getDeclarations() ?? []
+      if (declarations.length && declarations.every(item => declared.has(item))) return [opaque(text)]
+    }
+    if (binding && !member) {
+      const symbol = Node.isShorthandPropertyAssignment(parent) ? parent.getValueSymbol() : node.getSymbol()
+      // A local name can shadow an import. An unresolved one counts as the import.
+      const declarations = symbol?.getDeclarations() ?? []
+      const imported = !declarations.length
+        || declarations.some(item => Node.isImportSpecifier(item) || Node.isImportClause(item) || Node.isNamespaceImport(item))
+      if (imported) {
+        const access = binding.name === '*' && Node.isPropertyAccessExpression(parent) && parent.getExpression() === node
+        return origins(access && binding.target ? { ...binding, name: parent.getName() } : binding, node, new Set())
+      }
+    }
+    if (!global || (member && text !== 'fetch')) return []
+    if (references(node).some(item => !item.getSourceFile().isDeclarationFile())) return []
+    return text === 'fetch'
+      ? [{ key: 'fetch', outside: true, reason: "Uses fetch, which Pabalu doesn't follow" }]
+      : [opaque(text)]
+  }
+
+  function callVerdicts(node: Node): Verdict[] {
+    if (!Node.isCallExpression(node) && !Node.isNewExpression(node)) return []
+    const callee = node.getExpression()
+    const target = callee.getText()
+    if (target === 'Function' && references(callee).every(item => item.getSourceFile().isDeclarationFile())) return [opaque('new Function')]
+    if (Node.isNewExpression(node)) return []
+    if (envBinding(callee)) return [opaque('an environment binding')]
+    if (target !== 'import' && target !== 'require') return []
+    // An app can have its own function called require.
+    if (target === 'require' && references(callee).some(item => !item.getSourceFile().isDeclarationFile())) return []
+    const first = node.getArguments()[0]
+    if (!first || !(Node.isStringLiteral(first) || Node.isNoSubstitutionTemplateLiteral(first))) {
+      return [{ key: 'dynamic import', reason: "Loads code by a name Pabalu can't resolve. It may read or write data" }]
+    }
+    const specifier = first.getLiteralText()
+    const project = node.getProject()
+    for (const path of modulePaths(node, specifier)) {
+      for (const suffix of ['', '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '/index.ts', '/index.tsx', '/index.js']) {
+        const source = projectSource(project.getSourceFile((suffix ? path.replace(/\.[cm]?js$/, '') : path) + suffix))
+        if (source) return origins({ specifier, target: source, name: '*' }, node, new Set())
+      }
+    }
+    return packageVerdict(node, specifier)
+  }
+
+  function judge(node: Node): Verdict[] {
+    if (Node.isIdentifier(node)) return identifierVerdicts(node)
+    const found = callVerdicts(node)
+    return rawSql(node) ? [...found, { key: 'sql', reason: "Runs SQL directly, which Pabalu can't read. It may read or write data" }] : found
+  }
+
   return () => {
-    const found = new Map<string, { node: Node; reason: string }>()
+    const found = new Map<string, { node: Node; reason: string; outside: boolean }>()
     return {
       inspect(node: Node) {
-        if (!Node.isIdentifier(node) && !Node.isCallExpression(node) && !Node.isTaggedTemplateExpression(node)) return
-        let verdict = judged.get(node)
-        if (verdict === undefined) judged.set(node, verdict = judge(node))
-        if (verdict && !found.has(verdict.key)) found.set(verdict.key, { node, reason: verdict.reason })
+        if (!Node.isIdentifier(node) && !Node.isCallExpression(node) && !Node.isNewExpression(node)
+          && !Node.isTaggedTemplateExpression(node)) return
+        let verdicts = judged.get(node)
+        if (!verdicts) judged.set(node, verdicts = judge(node))
+        for (const { key, reason, outside = false } of verdicts) if (!found.has(key)) found.set(key, { node, reason, outside })
       },
       found: () => found.values(),
     }

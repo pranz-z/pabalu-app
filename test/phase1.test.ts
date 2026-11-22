@@ -77,7 +77,7 @@ test('60 features sharing guarded helpers finish in under ten seconds', { timeou
 test('resolves a service object with validation and harmless package callbacks', async () => {
   const facts = await scan({
     'service.ts': `import { db } from './db'
-      import { normalize } from 'form-helpers'
+      import { normalize } from 'valibot'
       const scrub = (value: string) => value.trim()
       export const parcels = {
         async prepare(data: FormData) {
@@ -210,7 +210,7 @@ test('a promise rejection escapes a synchronous wrapper that simply returns it',
 
 test('ordinary property mutations stay clear and callback escapes are reported once per site', async () => {
   const facts = await scan({
-    'actions.ts': `'use server'; import { db } from './db'; import { getState } from 'adapter'
+    'actions.ts': `'use server'; import { db } from './db'; import { getState } from 'superjson'
       function configure(callback: () => unknown) {
         const state = getState()
         state.user.id = 'placeholder'

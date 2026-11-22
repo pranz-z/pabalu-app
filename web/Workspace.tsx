@@ -67,6 +67,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
   const chosenSteps = feature && active ? (active.details ?? active.ids).flatMap(id => feature.nodes.find(node => node.id === id) ?? []) : []
   const explicitId = supportingId || (selection?.kind === 'step' && selection.ids.length === 1 && active?.kind !== 'helper' ? selection.ids[0] : '')
   const step = chosenSteps.find(node => node.id === explicitId) ?? (active?.kind === 'helper' ? undefined : chosenSteps[0])
+  const allOutside = facts.features.flatMap(feature => (feature.outside ?? []).map(site => ({ site, feature })))
   const allUnknowns = facts.features.flatMap(feature => feature.unknowns.map(unknown => ({ unknown, feature })))
   const guess = view === 'feature' && feature && mode === 'learn' && settings.preferences.guessFirst
   const answer = feature ? answers[feature.id] : undefined
@@ -213,6 +214,12 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
             <button className="text-button location" onClick={() => setDiagnostic(unknown)}>{unknown.file}:{unknown.line}</button>
             <button className="text-button" onClick={() => openFeature(feature.id)}>Open {featureName(feature)}</button>
           </li>)}</ul>
+          {allOutside.length > 0 && <><h2>Outside the database</h2>
+            <p>Pabalu does not follow these, so data could be read or changed there without showing in the diagrams.</p>
+            <ul className="findings">{allOutside.map(({ site, feature }, index) => <li key={index}>
+              <p>{featureName(feature)}: {site.reason}</p>
+              <button className="text-button location" onClick={() => setDiagnostic(site)}>{site.file}:{site.line}</button>
+            </li>)}</ul></>}
           <h2>Scan diagnostics</h2>
           {facts.diagnostics.length ? <ul className="findings">{facts.diagnostics.map((item, index) => <li key={index}>
             <p>{item.message}</p><button className="text-button location" onClick={() => setDiagnostic(item)}>{item.file}:{item.line}</button>

@@ -83,7 +83,7 @@ export function exportView({ project, linesById }: Snapshot): ProjectView {
   const ids = new Map(project.sources.map(source => [source.file, source.id]))
   const { features, models, pages, diagnostics, declaredRelations, possibleRelations } = project.facts
   const locations = [
-    ...features.flatMap(feature => [feature, ...feature.nodes, ...(feature.frameTable ?? []), ...feature.triggers, ...feature.unknowns]),
+    ...features.flatMap(feature => [feature, ...feature.nodes, ...(feature.frameTable ?? []), ...feature.triggers, ...feature.unknowns, ...(feature.outside ?? [])]),
     ...models.flatMap(model => [model, ...model.fields]),
     ...pages, ...diagnostics, ...declaredRelations, ...possibleRelations,
   ]

@@ -79,7 +79,7 @@ For an existing AI-built project, open it locally, connect your agent, and try t
 - **Decisions** are claims about why something was done. An AI reason written about existing code is labelled **AI, reconstructed** and can be wrong. A person can confirm a decision, and changes to its linked code can make it **Outdated**.
 - **Plans** describe proposed edits. **Matches code** means the parser verified the expected schema structure. It says nothing about runtime behavior, migration success, or intent. Logic changes, notes, and renames whose continuity cannot be proved require human review.
 
-The external-call assumption is that a package cannot reach the app's Prisma client unless the app passes it a client or a function that can reach one. A package call with neither is shown as an external step. The safety sweep also checks callbacks passed through configured factories and wrappers. Dynamic code and effects outside this assumption can escape static analysis.
+A package is unknown unless Pabalu lists it as data-free, so an unfamiliar library, SDK or workspace package shows as an unknown. `fetch` and the file system are not followed: features that use them say so, because data can change there. For listed packages and platform calls, the external-call assumption is that they cannot reach data unless the app passes them a client or a function that can reach one. A call with neither is shown as an external step. The safety sweep also checks callbacks passed through configured factories and wrappers. Dynamic code and effects outside this assumption can escape static analysis.
 
 ## Security model
 

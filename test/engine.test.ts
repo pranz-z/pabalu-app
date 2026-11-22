@@ -99,7 +99,7 @@ test('helper/cache, paths, custom client, class, extensions, transactions, relat
     'tsconfig.json': '{"compilerOptions":{"paths":{"@/*":["./lib/*"]}}}',
     'lib/db.ts': `import {PrismaClient as Client} from './generated/client'; function create(){ return new Client() }; function factory(){return create()}; globalThis.cache ||= factory(); export const base = globalThis.cache || factory(); export {base as db}`,
     'lib/index.ts': "export {db as connection} from './db'",
-    'actions.ts': `'use server'; import {connection} from '@/index'; import {cookies} from 'next/headers'; import path from 'node:path'; import {randomUUID} from 'node:crypto'; import {builder} from 'package'; import {Prisma} from './lib/generated/client';
+    'actions.ts': `'use server'; import {connection} from '@/index'; import {cookies} from 'next/headers'; import path from 'node:path'; import {randomUUID} from 'node:crypto'; import {builder} from 'zod'; import {Prisma} from './lib/generated/client';
      function standalone(tx: Prisma.TransactionClient){return tx.post.findMany({select:{tags:true},where:{tags:{some:{id:'x'}}}, orderBy:{tags:{_count:'asc'}}})}
      class Store { client = connection; run(flag:any, input:FormData) {
        const parser = builder().string().transform((s:string) => s.trim());

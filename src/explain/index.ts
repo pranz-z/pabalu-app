@@ -309,7 +309,14 @@ export function unknownSummary(count: number) {
   return count ? 'The scan reports ' + countOf(count, 'unknown effect') + ' and may be incomplete.' : 'The scan reports no unknown effects.'
 }
 
+export function outsideSummary(feature: Feature) {
+  if (!feature.outside?.length) return ''
+  const uses = [...new Set(feature.outside.map(item => item.reason.includes('fetch') ? 'fetch' : 'the file system'))]
+  return 'It also uses ' + list(uses) + ", which Pabalu doesn't follow. Data could be read or changed there."
+}
+
 export function featureSummary(feature: Feature) {
+  const outside = outsideSummary(feature)
   const writes = feature.writes.map(write => {
     const verb = writeVerbs[write.op]?.[1] ?? 'changes'
     const action = verb.replace(/ (?:a|the|matching)$/, '')
@@ -317,9 +324,10 @@ export function featureSummary(feature: Feature) {
   })
   return [
     feature.reads.length ? 'It reads ' + list(feature.reads) + '.'
-      : feature.unknowns.length ? 'The scan could not confirm which data it reads.' : 'The scan found no database reads.',
-    ...(writes.length ? [...new Set(writes)] : [feature.unknowns.length ? 'The scan could not confirm which data it writes.' : 'The scan found no database writes.']),
-    unknownSummary(feature.unknowns.length),
+      : feature.unknowns.length ? 'The scan could not confirm which data it reads.' : outside ? 'The scan found no reads through Prisma.' : 'The scan found no database reads.',
+    ...(writes.length ? [...new Set(writes)] : [feature.unknowns.length ? 'The scan could not confirm which data it writes.' : outside ? 'The scan found no writes through Prisma.' : 'The scan found no database writes.']),
+    ...(!outside || feature.unknowns.length ? [unknownSummary(feature.unknowns.length)] : []),
+    ...(outside ? [outside] : []),
   ]
 }
 
@@ -369,6 +377,7 @@ export function featureStory(feature: Feature) {
   const json = feature.nodes.some(node => node.call?.module === 'Response' && node.call.name === 'json')
   const unknown = feature.unknowns.length ? unknownSummary(feature.unknowns.length) : ''
   const ending = redirect ? 'can ' + lower(stopHeadline(redirect)) : json ? 'sends a JSON response' : feature.exits?.length ? 'can return to its caller' : ''
+  const outside = outsideSummary(feature)
   const action = singleWrite ?? list(actions)
   const last = action ? (transaction ? 'In one transaction, it ' : 'It ') + action + (ending && (redirect || json) ? ' and ' + ending.replace(/^can /, 'can then ') : '')
     : ending && !unknown ? 'It ' + ending : ''
@@ -383,7 +392,7 @@ export function featureStory(feature: Feature) {
     ? [rule(before), initial + (readLine ? ' and ' + lower(readLine) : ''), last]
     : [before ? (initial ? initial + ' and ' + rule(before, false) : rule(before)) : initial, readLine, last]
   ).filter(Boolean)
-  return [sentence(start), ...parts.slice(0, unknown ? 2 : 3).map(sentence), ...(unknown ? [unknown] : [])].join(' ')
+  return [sentence(start), ...parts.slice(0, unknown ? 2 : 3).map(sentence), ...(unknown ? [unknown] : []), ...(outside ? [outside] : [])].join(' ')
 }
 
 function externalStory(feature: Feature) {
@@ -405,5 +414,7 @@ export function diagramSummary(facts: ProjectFacts, diagram: 'map' | 'database')
     'Only server actions and route handlers are traced. Queries made while rendering a page or in other scripts are not.',
     countOf(stops, 'feature') + (stops === 1 ? ' has' : ' have') + ' an explicit stop or error path.',
     unknownSummary(facts.features.reduce((count, feature) => count + feature.unknowns.length, 0)),
+    ...(facts.features.some(feature => feature.outside?.length)
+      ? ['Some features use fetch or the file system, which Pabalu does not follow.'] : []),
   ]
 }

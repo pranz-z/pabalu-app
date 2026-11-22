@@ -82,6 +82,8 @@ export interface Feature extends Location {
   nodes: FlowNode[]
   edges: FlowEdge[]
   unknowns: Unknown[]
+  /** Reached effects outside the database layer, such as fetch. They are never followed. */
+  outside?: Unknown[]
 }
 
 export function framesFor(feature: Feature, node: FlowNode): CallFrame[] {
