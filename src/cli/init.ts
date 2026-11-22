@@ -55,7 +55,9 @@ export async function initProject(path: string, yes: boolean, output: (line: str
     throw new Error('Use a JSON object for .mcp.json and its mcpServers property.')
   }
   const servers = object(parsed.mcpServers) ? parsed.mcpServers : {}
-  const entry = { command: process.execPath, args: [fileURLToPath(new URL('./index.js', import.meta.url)), 'mcp', root] }
+  // Inside the desktop app execPath is Pabalu.exe, which only behaves as Node with this variable set.
+  const entry = { command: process.execPath, args: [fileURLToPath(new URL('./index.js', import.meta.url)), 'mcp', root],
+    ...(process.versions.electron && { env: { ELECTRON_RUN_AS_NODE: '1' } }) }
   const previous = servers[key]
   const generatedByOlderInit = object(previous) && Object.keys(previous).length === 2 && previous.command === key &&
     Array.isArray(previous.args) && previous.args.length === 2 && previous.args[0] === 'mcp' && previous.args[1] === root

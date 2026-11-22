@@ -4,6 +4,7 @@ import type { LocalState, ProjectView } from '../src/shared/local.js'
 import { preset, type Preferences, type PresetName } from '../src/shared/preferences.js'
 import { explainTeachingStep, mainSteps, preferredFeature } from '../src/explain/steps.js'
 import { GitHubAccess } from './GitHubAccess.js'
+import { desktop } from './desktop.js'
 import { StepExplanation } from './Reading.js'
 
 export type ProjectChoice = { choice: 'cwd' | 'sample' } | { choice: 'path' | 'github' | 'repository' | 'nested'; path: string }
@@ -29,10 +30,14 @@ export function ProjectPicker({ folder, onChoose, busy, githubConfigured }: { fo
   const [url, setUrl] = useState('')
   return <div className="picker">
     <div className="button-row">
-      <button className="primary" disabled={busy} onClick={() => onChoose({ choice: 'cwd' })}>Use this folder</button>
+      {desktop ? <button className="primary" disabled={busy} onClick={async () => {
+        const chosen = await desktop?.chooseFolder()
+        if (chosen) onChoose({ choice: 'path', path: chosen })
+      }}>Choose folder…</button>
+        : <button className="primary" disabled={busy} onClick={() => onChoose({ choice: 'cwd' })}>Use this folder</button>}
       <button disabled={busy} onClick={() => onChoose({ choice: 'sample' })}>Open the sample app</button>
     </div>
-    <p className="muted">Current folder: {folder}</p>
+    {!desktop && <p className="muted">Current folder: {folder}</p>}
     <form onSubmit={event => { event.preventDefault(); if (path.trim()) onChoose({ choice: 'path', path }) }}>
       <label htmlFor="project-path">Local folder path</label>
       <div className="input-row"><input id="project-path" value={path} disabled={busy} onChange={event => setPath(event.target.value)} maxLength={4096} required />

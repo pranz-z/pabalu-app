@@ -28,6 +28,15 @@ node dist/cli/index.js export "/path/to/project" -o pabalu.html
 
 With `--no-open`, open the session URL printed by the CLI yourself. The HTML export is read-only and works offline. It contains source excerpts, so review it before sharing.
 
+## Desktop app (Windows)
+
+```sh
+npm run desktop:setup
+npm run desktop
+```
+
+This writes an installer to `desktop/release/`. It installs for the current user without admin rights and needs neither Node nor a browser. It adds **Choose folder**, recent projects, and **File > Connect AI Agent**, which sets up MCP using the app's own runtime. It is not code-signed, so Windows SmartScreen will warn the first time. macOS and Linux packages are not built yet.
+
 ## Make it yours
 
 Choose **Customize** to switch themes or edit every color, change the font, text size, spacing and corners, and move, resize or hide panels. Detail sections can be reordered. **Export setup** saves it all as a file you can share. Unknowns and warnings stay visible in every setup.

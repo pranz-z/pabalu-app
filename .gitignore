@@ -1,6 +1,8 @@
 node_modules/
 dist/
 spike/
+desktop/stage/
+desktop/release/
 .work/
 *.log
 .env*

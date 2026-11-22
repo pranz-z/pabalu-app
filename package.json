@@ -1,6 +1,6 @@
 {
   "name": "pabalu",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "license": "Apache-2.0",
   "description": "Know what your AI built, let it know what to change. Diagrams and plain explanations of Next.js + Prisma projects, from the code itself.",
@@ -21,7 +21,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json && vite build --config web/vite.config.ts",
-    "check": "npm run typecheck && npm test && npm run build"
+    "check": "npm run typecheck && npm test && npm run build",
+    "desktop:setup": "npm --prefix desktop ci --ignore-scripts && node desktop/node_modules/electron/install.js",
+    "desktop": "npm run build && node desktop/build.js"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",

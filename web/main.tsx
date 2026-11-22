@@ -10,6 +10,7 @@ import { defaultAppearance } from '../src/shared/appearance.js'
 import { AppearanceProvider } from './appearance.js'
 import { Customizer } from './Customizer.js'
 import { NotAnApp } from './NotAnApp.js'
+import { desktop } from './desktop.js'
 import { Workspace } from './Workspace.js'
 
 function LocalApp() {
@@ -68,6 +69,9 @@ function LocalApp() {
     } catch (error) { setError((error as Error).message) }
     finally { setBusy(false) }
   }
+
+  // File > Open in the desktop menu, or launching Pabalu again with a folder.
+  useEffect(() => desktop?.onOpenProject(choice => void perform(() => choose(choice))), [])
 
   let content
   if (!state) content = <main className="setup"><h1>Pabalu</h1>

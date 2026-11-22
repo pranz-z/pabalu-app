@@ -29,7 +29,7 @@ const escapeText = (value: string) => value.replace(/&/g, '&amp;').replace(/</g,
 
 const icon = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
   '<rect width="32" height="32" rx="6" fill="#006763"/><g fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round">' +
-  '<path d="M9 10v12M11 10h8a4 4 0 0 1 0 8h-8"/></g><circle cx="9" cy="24" r="3" fill="#ffc53d"/></svg>')
+  '<path stroke-linejoin="round" d="M9 22V10h10a4 4 0 0 1 0 8H9"/></g><circle cx="9" cy="24" r="3" fill="#ffc53d"/></svg>')
 
 export function renderHtml(assets: Assets, data: Bootstrap) {
   if (/<\/(?:script|style)/i.test(assets.script + assets.css) || /<!--/.test(assets.script)) {
