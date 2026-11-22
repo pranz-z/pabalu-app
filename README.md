@@ -91,6 +91,12 @@ Project records live in `.explainer/`. Approvals, confirmations and scan baselin
 
 5. Choose **Log in with GitHub**, then open the verification page and enter the displayed device code. Use the repository picker after sign-in. The CLI also offers `github login`, `github repos`, and `github logout`. Use GitHub's revoke page to revoke remote authorization.
 
+## License
+
+Codebase Explainer is licensed under the [Apache License 2.0](LICENSE). If you redistribute it, keep the [NOTICE](NOTICE) file and mark the files you changed.
+
+Exported HTML files include the viewer's code, so they carry its license and the notices for the packages bundled in it. The license does not apply to the projects you scan or to their code shown in an export.
+
 ## Status
 
-This is an early release and is unpublished on npm. The owner has yet to choose a license. Windows was tested locally. Linux and macOS are untested for this release. The GitHub flow has tests with a simulated service and keychain. Login against a real GitHub App is untested.
+This is an early release and is unpublished on npm. Windows was tested locally. Linux and macOS are untested for this release. The GitHub flow has tests with a simulated service and keychain. Login against a real GitHub App is untested.

@@ -29,7 +29,7 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
   try {
     await promisify(execFile)(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '-p', 'tsconfig.build.json', '--outDir', build])
     const { openServer }: { openServer: typeof OpenServer } = await import(pathToFileURL(join(build, 'server/index.js')).href)
-    server = await openServer({ cwd: root, sample: root, path: root, port: 0, preferencesFile, userDir, assets: { script: '', css: '' } })
+    server = await openServer({ cwd: root, sample: root, path: root, port: 0, preferencesFile, userDir, assets: { script: '', css: '', notices: '' } })
     async function http(path: string, body?: unknown) {
       const response = await fetch(server!.origin + '/api/' + path, {
         method: body === undefined ? 'GET' : 'POST',

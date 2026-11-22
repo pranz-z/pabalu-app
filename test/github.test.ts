@@ -258,7 +258,7 @@ test('abort removes the checkout even when it interrupts the scan', async () => 
 
 const sourceArchive = () => new Response(archive('library-root/app/api/orders/route.ts',
   'File', "export function GET() { return Response.json({ status: 'synthetic' }) }"))
-const assets = { script: 'window.start = true', css: 'body{}' }
+const assets = { script: 'window.start = true', css: 'body{}', notices: '' }
 
 describe('built GitHub entry points', () => {
   let build: string | undefined

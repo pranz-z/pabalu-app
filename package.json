@@ -2,6 +2,7 @@
   "name": "codebase-explainer",
   "version": "0.4.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "Diagrams and plain explanations of a Next.js + Prisma project, from the code itself.",
   "type": "module",
   "bin": {
@@ -9,7 +10,9 @@
   },
   "files": [
     "dist",
-    "sample"
+    "sample",
+    "LICENSE",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=22.12"

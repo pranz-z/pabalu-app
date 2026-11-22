@@ -69,6 +69,9 @@ input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; m
 .app-message, .export-notice { margin: 0; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
 .app-message.warning, .export-notice { background: var(--warning-bg); color: var(--warning); }
 
+.license-notices { padding: 8px 16px; border-top: 1px solid var(--border); }
+.license-notices pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+
 .setup { width: min(100%, 640px); margin: 0 auto; padding: 48px 24px; }
 .setup > * + *, .picker > * + * { margin-top: 12px; }
 .preview, .preference-fields { padding: 16px 0; border-block: 1px solid var(--border); }

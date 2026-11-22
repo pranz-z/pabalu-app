@@ -11,6 +11,10 @@ node --experimental-strip-types test/release-browser.mjs scan-error
 node --experimental-strip-types test/release-browser.mjs large
 ```
 
+## License of contributions
+
+Contributions are licensed under [Apache-2.0](LICENSE), as section 5 of that license describes. Don't copy code from GPL, AGPL or noncommercial projects, including through an AI assistant. Code from MIT, BSD, ISC or Apache-2.0 projects needs its notice kept.
+
 ## Add a reader or rule
 
 - Start with [the specification](docs/SPEC.md). Put source discovery and config parsing in `src/engine/project/`, schema readers in `src/engine/schema/`, and entry discovery in `src/engine/entries/`. Route file reads through safe discovery so ignored paths, environment files, and links outside the root stay excluded. Return parsed facts and diagnostics with source locations. A reader must never execute project code or load its config as a module.

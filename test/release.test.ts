@@ -68,7 +68,7 @@ test('init writes a command that a stdio client can launch without a package on 
 test('a 60-feature project with 12,400 steps opens and exports compact facts and MCP flows', { timeout: 45_000 }, async () => {
   const root = fixture(largeProjectFiles())
   const user = fixture({ 'preferences.json': JSON.stringify({ ...defaults, onboarded: true }) })
-  const server = await serverFactory({ path: root, cwd: root, sample: root, port: 0, assets: { script: '', css: '' },
+  const server = await serverFactory({ path: root, cwd: root, sample: root, port: 0, assets: { script: '', css: '', notices: '' },
     userDir: user, preferencesFile: join(user, 'preferences.json') })
   try {
     const get = (route: string) => fetch(server.origin + '/api/' + route, { headers: { Authorization: 'Bearer ' + server.token } })

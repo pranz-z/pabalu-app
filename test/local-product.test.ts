@@ -33,7 +33,7 @@ test('CLI entry point prints help, version and the GitHub availability message',
 
 test('export escapes repo text and uses the same inline application bundle', () => {
   const hostile = '</sCrIpT><img src=x onerror=alert(1)>&'
-  const page = renderHtml({ script: 'window.start = true', css: 'body{}' }, { mode: 'export', project: { name: hostile, facts: {features: [], models: [], pages: [], diagnostics: [], declaredRelations: [], possibleRelations: [], symbolHashes: {}}, sources: [], snippets: {} } })
+  const page = renderHtml({ script: 'window.start = true', css: 'body{}', notices: '' }, { mode: 'export', project: { name: hostile, facts: {features: [], models: [], pages: [], diagnostics: [], declaredRelations: [], possibleRelations: [], symbolHashes: {}}, sources: [], snippets: {} } })
   expect(page).not.toContain(hostile)
   expect(page).toContain('window.start = true')
   expect(page).toContain('contains code')
@@ -41,10 +41,19 @@ test('export escapes repo text and uses the same inline application bundle', () 
   expect(JSON.parse(json).project.name).toBe(hostile)
 })
 
+test('only exports carry the license notices, as text', () => {
+  const assets = { script: '', css: '', notices: 'Copyright <someone@example.com> </pre><b>markup</b> & co' }
+  const project = { name: 'app', facts: {features: [], models: [], pages: [], diagnostics: [], declaredRelations: [], possibleRelations: [], symbolHashes: {}}, sources: [], snippets: {} }
+  const page = renderHtml(assets, { mode: 'export', project })
+  expect(page).toContain('Copyright &lt;someone@example.com&gt; &lt;/pre&gt;&lt;b&gt;markup&lt;/b&gt; &amp; co')
+  expect(page).not.toContain('<b>markup</b>')
+  expect(renderHtml(assets, { mode: 'local' })).not.toContain('license-notices"><summary>')
+})
+
 test('server rejects invalid security inputs and persists every setting on a new port', async () => {
   const dir = fixture({})
   const preferencesFile = join(dir, 'preferences.json')
-  const assets = { script: '', css: '' }
+  const assets = { script: '', css: '', notices: '' }
   const settings = { ...defaults, onboarded: true, guessOffered: true, preferences: { ...preset('senior'), opensOn: 'learn' as const, detail: 'main' as const, explanations: 'off' as const, glossary: true, guessFirst: true } }
   const first = await openServer({ cwd: dir, sample: dir, assets, preferencesFile, port: 0 })
   let second: Awaited<ReturnType<typeof openServer>> | undefined

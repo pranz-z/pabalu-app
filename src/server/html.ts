@@ -2,14 +2,17 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type { Bootstrap } from '../shared/local.js'
 
-export interface Assets { script: string; css: string }
+export interface Assets { script: string; css: string; notices: string }
 
 export async function loadAssets(): Promise<Assets> {
-  const [script, css] = await Promise.all([
+  const [script, css, license, notice, thirdParty] = await Promise.all([
     readFile(new URL('../web/app.js', import.meta.url), 'utf8'),
     readFile(new URL('../web/app.css', import.meta.url), 'utf8'),
+    readFile(new URL('../../LICENSE', import.meta.url), 'utf8'),
+    readFile(new URL('../../NOTICE', import.meta.url), 'utf8'),
+    readFile(new URL('../web/THIRD_PARTY_NOTICES.txt', import.meta.url), 'utf8'),
   ])
-  return { script, css }
+  return { script, css, notices: [notice, license, thirdParty].map(text => text.trim()).join('\n\n') }
 }
 
 const hash = (value: string) => "'sha256-" + createHash('sha256').update(value).digest('base64') + "'"
@@ -21,6 +24,8 @@ export function csp(assets: Assets, mode: Bootstrap['mode']) {
     "connect-src " + (mode === 'export' ? "'none'" : "'self'"),
   ].join('; ')
 }
+
+const escapeText = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 export function renderHtml(assets: Assets, data: Bootstrap) {
   if (/<\/(?:script|style)/i.test(assets.script + assets.css) || /<!--/.test(assets.script)) {
@@ -35,6 +40,8 @@ export function renderHtml(assets: Assets, data: Bootstrap) {
     '<title>Codebase Explainer</title><style>' + assets.css + '</style></head><body>' +
     (data.mode === 'export' ? '<p class="export-notice">Read-only export. This file contains code from the scanned project.</p>' : '') +
     '<div id="root"></div><noscript>Enable JavaScript to read the diagrams.</noscript>' +
+    (data.mode === 'export' ? '<details class="license-notices"><summary>Licenses for this viewer (they do not apply to the scanned project)</summary><pre>' +
+      escapeText(assets.notices) + '</pre></details>' : '') +
     '<script type="application/json" id="explainer-data">' + json + '</script>' +
     '<script>' + assets.script + '</script></body></html>'
 }
