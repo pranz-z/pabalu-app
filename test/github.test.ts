@@ -212,7 +212,7 @@ test('enforces compressed, expanded and entry limits', async () => {
     const github = new GitHub({ fetch: async () => body })
     await expect(github.open(repo, false, undefined, async () => {})).rejects.toThrow('too large')
   }
-})
+}, 30_000) // builds 97 MB and 20,001 tar entries: about 1s alone, over 5s when the suite runs in parallel
 
 function pax(key: string, value: string) {
   const payload = key + '=' + value + '\n'
