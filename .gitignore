@@ -1,0 +1,8 @@
+node_modules/
+dist/
+spike/
+.work/
+*.log
+.env*
+coverage/
+explainer.html

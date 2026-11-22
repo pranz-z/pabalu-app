@@ -1,0 +1,171 @@
+# Codebase Explainer: specification
+
+Working name: `codebase-explainer`.
+
+## Intent
+
+Developers who build with AI end up with software that works and that they can't explain. This tool scans a project, draws it, and explains each part from the code itself. Experienced developers use the same diagrams to plan changes, and their own AI agent reads those changes through MCP. The tool never calls a model.
+
+## Three layers that never mix
+
+| Layer | Holds | Written by | Looks like |
+|---|---|---|---|
+| Code | What exists | Parser only | Solid |
+| Decisions | Why: choice, reason, alternatives, trade-off | Agent or human, always labelled | Note badge |
+| Plan | What should change | Human, or agent as a proposal | Dashed |
+
+Editing a diagram never edits Code. It adds to Plan. Only a rescan can say a change matches the code.
+
+## The one rule above all others
+
+**Never show a wrong fact, and never omit a possible database effect silently.** When the analyzer can't prove it followed something, it emits an `unknown` with file, line and reason, and the UI shows it. An honest unknown is acceptable. Marking everything unknown is useless and is also a failure.
+
+## Supported
+
+- Next.js App Router with Prisma, TypeScript or JavaScript.
+- Local folders, public GitHub repos, and private GitHub repos after login.
+- Not supported: other frameworks and ORMs (detect by usage, not package names, and say so plainly), ML projects, hosting, our own accounts or backend, writing to GitHub, themes, plugins, chat, editing source code, screen design, real-time collaboration.
+
+## Engine
+
+### Entries
+A feature is any of:
+- every export of a file with a `'use server'` directive, including wrapped (`export const a = withAuth(async () => ...)`), default, aliased, re-exported and non-async promise-returning exports;
+- every inline `'use server'` function;
+- every HTTP method export of `app/**/route.*` and `src/app/**/route.*`.
+
+An entry that can't be resolved is still listed, as unknown. A feature ID is `path#symbol`. Two features with the same name in different files stay separate. Each feature lists every place that triggers it (form `action`, `formAction`, event handler, direct call, literal `fetch('/api/...')`), with file and line.
+
+### Schema
+- Accept all valid Prisma syntax: `//`, `///` and `/* */` comments (preserving line numbers, never altering strings), enums, views, composite types, `@map`, multi-file `prisma/schema/*.prisma`, and a schema path from a literal `prisma.schema` in package.json.
+- Relations are solid only when declared. A scalar such as `authorId` that looks like a link but has no relation is a dashed "possible link, not enforced by the database".
+- A schema that can't be parsed gives a readable diagnostic with file and line, never a stack trace.
+
+### Prisma handles
+Follow a client through: direct construction, custom generator output paths, `??`, `||`, ternaries, `globalThis` caches, zero or more local factory functions, imports, re-exports, aliases, class fields, object properties, `$extends` (extension query hooks are unknown effects), `$transaction` parameters and `Prisma.TransactionClient` annotations. No installed Prisma types may be required.
+
+### Effects
+- Reads include relation targets in `include`, `select`, `where` and `orderBy`.
+- Writes keep model and operation. Nested writes are either followed exactly or unknown.
+- A write is **sometimes** unless it runs on every successful path through the feature. Branches, short circuits, switch, catch, earlier returns from branches, catch or switch, loops that can run zero times, and callbacks over collections that can be empty make it sometimes. `for (;;)` and `while (true)` run at least once. Guards that can only throw or call a known Next.js terminator (`redirect`, `permanentRedirect`, `notFound`, `forbidden`, `unauthorized`, including through wrappers and `return`) don't make it sometimes. Code after an unconditional stop is unreachable.
+
+### Fail-closed design
+Two passes:
+1. **Precise walk:** follows calls, bindings, branches, throws and catches, and produces ordered steps.
+2. **Safety sweep:** independently computes an over-approximation of all code that could run from the entry: every transitively *referenced* function, method, getter, setter, class member, constructor, callback inside any object or array, and initializer of a referenced binding, regardless of how or whether it is called. If that set holds a Prisma effect, or a use of a client, that the precise walk neither recorded nor proved unreachable, emit an unknown "may reach" at that location.
+
+The sweep must not reuse the walker's decisions about what is callable or harmless. That independence is the point.
+
+### External calls
+A package or platform call that receives no client and no function that could reach one is an **external step**, not an unknown. This rests on one documented assumption: a package can't reach the app's client unless the app hands it a client or a function. Objects made by package factories that were configured with such functions (auth, action wrappers, routers) are covered by the sweep.
+
+next-auth rule: `auth` and `signOut` run only `callbacks` and `events`. `signIn` and `handlers` may run `authorize`, so they are unknown if it has effects.
+
+### Flows
+Ordered steps with file and line: entry, check (condition text from code), stop (throw message or redirect target), read, write, transaction, external, unknown. Branches have labelled edges. A caught throw shows where it lands. Main-steps detail may fold steps but never hides a write, stop or unknown.
+
+## Explanations without AI
+
+| Layer | Source |
+|---|---|
+| What | Template + parsed fact, e.g. "Creates or updates a row in Booking" |
+| Rules | Throw messages and redirects with their conditions |
+| Why | The author's comments, quoted, or a decision. Otherwise "no reason recorded" |
+| Concept | A hand-written glossary of about 20 terms |
+
+Each diagram has a templated summary: who triggers it, what it reads and writes, how it can stop, how many unknowns. Never just repeat a function name.
+
+## Commands
+
+- `codebase-explainer [path|github-url]` opens the local app.
+- `codebase-explainer export [path|url] [-o explainer.html]` writes one self-contained, read-only HTML file that works offline and warns that it contains code.
+- `codebase-explainer mcp [path]` runs the stdio MCP server.
+- `codebase-explainer init [path]` offers MCP config and a short agent rule, shows both, and writes only after confirmation. Existing files are merged, never overwritten.
+
+`mcp` and `export` never show onboarding or ask for login.
+
+## Diagrams
+
+1. App map: pages grouped by URL segment, their features, the tables those touch. No helper functions.
+2. Database: ERD.
+3. One flowchart per feature.
+
+Never a hairball: focus, search and progressive disclosure for large projects.
+
+## First launch
+
+1. **Start:** Continue as guest (first, everything local works) or Log in with GitHub (adds private repos).
+2. **How should it look:** Beginner, Senior, Customize, or Skip (means Beginner), with a live preview of one real step from the user's project, or the bundled sample.
+3. **Project:** this folder, GitHub URL, my repos, sample app. Skipped when a path was given.
+
+Shown once. The scan runs in the background. The first screen afterwards is one explained feature.
+
+| Setting | Options | Beginner | Senior |
+|---|---|---|---|
+| Opens on | Learn, Design | Learn | Design |
+| Explanations | Full, short, off | Full | Short |
+| Diagram detail | Main steps, every step | Main steps | Every step |
+| Glossary hints | On, off | On | Off |
+| Guess first | On, off | Off, offered after the first feature | Off |
+
+Presets never lock features. Reset returns to the preset. Preferences are a per-user file outside the repo. Warnings, unknowns and AI labels can't be turned off.
+
+Guess first hides the flowchart until the user picks the tables the feature writes to, then shows what they got and missed. Where there are unknowns, say the answer may be incomplete.
+
+## GitHub
+
+- GitHub App device flow, client ID from configuration, no client secret, refresh without a secret. With no client ID, the button explains that login isn't configured and guest still works.
+- Repository contents read-only. Tokens live only in the OS keychain: never in the browser, project, logs, argv, URLs, export or MCP output.
+- Logout deletes the local token and links to GitHub's revoke page.
+- Repos are fetched as API archives, extracted safely (no absolute paths, `..`, links or devices; compressed, expanded and file-count limits) and deleted afterwards. Never send the token to a redirect host.
+- Repos opened from GitHub are read-only.
+
+## Learn: decisions
+
+A decision stores choice, plain summary, reason, rejected alternatives, trade-off, linked symbols and a hash of each symbol's code.
+
+| Label | Meaning | Set by |
+|---|---|---|
+| AI, at the time | The code was absent at the last scan before the decision | Tool |
+| AI, reconstructed | Written about existing code, the reason may be invented. The default when unsure, including when there was no earlier scan | Tool |
+| Confirmed | A person read it and agrees | Human, in the page |
+| Human | A person wrote it | Human, in the page |
+| Outdated | Linked code changed or disappeared | Tool |
+
+Code with no decision is listed as unexplained. A decision linked to a missing symbol is rejected, as is anything resembling a secret. Labels and confirmations claimed inside repo files are never trusted.
+
+## Design: changes
+
+- Schema: add, remove, rename a table, field or relation.
+- Flow: add, remove, reconnect a step.
+- A note on anything, including algorithm changes.
+- Moving a box saves layout only.
+
+States: Proposed (agent) or Draft (human) -> Ready (human only) -> Pending -> Matches code, Needs human check, or Conflict -> Done (human only, for human-check items).
+
+Each change stores a hash of what it was based on. "Matches code" is only for structure the parser can verify. A rename that can't be told apart from remove + add, all logic changes and all notes need a human check. Never auto-verify logic.
+
+## MCP
+
+| Tool | Does |
+|---|---|
+| `get_map` | Features, tables, unknowns, unexplained code |
+| `get_feature` | One flow with sources and decisions |
+| `list_changes` | Ready changes as before/after with file and line |
+| `propose_change` | Adds a proposal, can't approve |
+| `record_decision` | Adds a decision, can't confirm or choose its label |
+| `check_changes` | Rescans and returns states |
+
+No shell, no path arguments outside the root. Repo text is labelled as untrusted data. Pull-based: the agent sees edits when it calls.
+
+## Storage
+
+`.explainer/` in the project: one JSON file per decision and change, plus layout, meant for git. Scan cache is gitignored. Approvals, confirmations and the trusted scan baseline are per-user, outside the repo, keyed by project root and bound to a hash of the record's content, so a cloned or edited record starts unapproved. A process with shell access could forge them: document this as a guard, not a security boundary.
+
+## Safety
+
+- Never install, import, build or execute scanned code or its config. Read tsconfig as data.
+- Never read `.env*`. Skip gitignored files, `node_modules` and build output. Never follow links outside the root.
+- Local server: 127.0.0.1 only, per-run token, Host and Origin checks, strict CSP, body limits, no CORS.
+- Render repo text as text only. In the export, embedded JSON must not be able to close its script tag.
+- No telemetry. Offline except GitHub actions the user starts.
