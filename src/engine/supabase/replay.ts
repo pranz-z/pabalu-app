@@ -1,5 +1,5 @@
 import type { Diagnostic, Location } from '../../shared/index.js'
-import { expression, names, plpgsqlBody, qualify, relationKey, text, typeName, visit } from './ast.js'
+import { expression, names, otherSearchPath, plpgsqlBody, qualify, relationKey, text, typeName, visit } from './ast.js'
 import { harmless } from './builtins.js'
 import type { Parser, Tree } from './sql.js'
 
@@ -41,6 +41,8 @@ export interface Routine extends Location {
   source: string
   sql?: string
   inline?: Tree
+  /** Unqualified names in its body resolve in this schema. */
+  searchPath?: string
 }
 
 export interface Trigger extends Location {
@@ -87,7 +89,7 @@ interface Context extends Location {
 // Statements that can't add a database effect to an app query.
 const ignored = new Set(`
   GrantStmt GrantRoleStmt AlterDefaultPrivilegesStmt CreateExtensionStmt AlterExtensionStmt AlterExtensionContentsStmt
-  CommentStmt SecLabelStmt VariableSetStmt VariableShowStmt TransactionStmt CreateSeqStmt AlterSeqStmt AlterOwnerStmt
+  CommentStmt SecLabelStmt VariableShowStmt TransactionStmt CreateSeqStmt AlterSeqStmt AlterOwnerStmt
   CompositeTypeStmt CreateEnumStmt CreateRangeStmt AlterEnumStmt AlterTypeStmt CreateSchemaStmt CreateRoleStmt
   AlterRoleStmt AlterRoleSetStmt DropRoleStmt DropOwnedStmt ReassignOwnedStmt CreatePublicationStmt AlterPublicationStmt
   AlterDatabaseSetStmt CreateStatsStmt RefreshMatViewStmt ReindexStmt VacuumStmt LockStmt NotifyStmt DiscardStmt
@@ -340,16 +342,18 @@ export function replay(parser: Parser, files: ReadonlyMap<string, string>, order
     let language = node.sql_body ? 'sql' : ''
     let definer = false
     let sql: string | undefined
+    let searchPath: string | undefined
     for (const { DefElem: option } of node.options ?? []) {
       if (option.defname === 'language') language = text(option.arg).toLowerCase()
       if (option.defname === 'as') sql = text(option.arg?.List?.items?.[0])
       if (option.defname === 'security') definer = !!option.arg?.Boolean?.boolval
+      if (option.defname === 'set') searchPath = otherSearchPath(option.arg?.VariableSetStmt)
     }
     const signature = (node.parameters ?? []).map((item: Tree) => item.FunctionParameter)
       .filter((item: Tree) => !item.mode || routineModes.has(item.mode)).map((item: Tree) => argumentType(item.argType)).join(',')
     const key = qualify(names(node.funcname))
     db.routines.set(key, [...(db.routines.get(key) ?? []).filter(item => item.signature !== signature),
-      { key, signature, language, definer, source, sql, inline: node.sql_body, file: at.file, line: at.line }])
+      { key, signature, language, definer, source, sql, searchPath, inline: node.sql_body, file: at.file, line: at.line }])
   }
 
   function createTrigger(node: Tree, at: Context) {
@@ -415,7 +419,13 @@ export function replay(parser: Parser, files: ReadonlyMap<string, string>, order
       case 'CreatePolicyStmt': return createPolicy(node, at)
       case 'AlterPolicyStmt': return createPolicy(node, at, true)
       case 'DoStmt': return doBlock(node, at)
-      case 'SelectStmt': return setupCall(node, at)
+      case 'SelectStmt':
+        if (node.intoClause) return unclear(at, 'A table created with SELECT INTO is not read')
+        return setupCall(node, at)
+      case 'CallStmt': return setupCall({ FuncCall: node.funccall }, at)
+      case 'VariableSetStmt':
+        if (otherSearchPath(node)) unclear(at, 'A changed search_path is not followed')
+        return
       case 'CreateFunctionStmt':
         // Nested in a DO block there is no source text to parse the body from.
         return source ? createRoutine(node, source, at) : unclear(at, 'A function created inside a DO block could not be read')

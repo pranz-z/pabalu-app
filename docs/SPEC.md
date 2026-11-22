@@ -22,7 +22,7 @@ Editing a diagram never edits Code. It adds to Plan. Only a rescan can say a cha
 
 ## Supported
 
-- Next.js App Router with Prisma, TypeScript or JavaScript.
+- Next.js App Router with Prisma, Supabase or both, TypeScript or JavaScript.
 - Local folders, public GitHub repos, and private GitHub repos after login.
 - Not supported: other frameworks and ORMs (detect by usage, not package names, and say so plainly), ML projects, hosting, our own accounts or backend, writing to GitHub, plugins, chat, editing source code, screen design, real-time collaboration.
 
@@ -55,6 +55,13 @@ Two passes:
 2. **Safety sweep:** independently computes an over-approximation of all code that could run from the entry: every transitively *referenced* function, method, getter, setter, class member, constructor, callback inside any object or array, and initializer of a referenced binding, regardless of how or whether it is called. If that set holds a Prisma effect, or a use of a client, that the precise walk neither recorded nor proved unreachable, emit an unknown "may reach" at that location.
 
 The sweep must not reuse the walker's decisions about what is callable or harmless. That independence is the point.
+
+### Supabase
+- The [reader design](superpowers/specs/2026-11-23-supabase-reader-design.md) governs. Tables and database effects come from the project's SQL, parsed with Postgres's own parser and never run.
+- A direct write is an attempt ("tries to"), because the client returns errors and access rules can match no rows. "Always" and "sometimes" describe the path.
+- A cascade, trigger, access rule, view or function adds a "may", never an "always".
+- A query counts when it is sent, not when it is built. One the scan loses track of is an unknown.
+- SQL that can't be accounted for makes every query unknown. So does a project with Supabase queries and no SQL files.
 
 ### External calls
 A package is **unknown unless known safe**. Using one that isn't on the data-free list in `src/engine/sweep/foreign.ts` is an unknown: it may be an ORM, an SDK or a workspace package that writes data. So are raw SQL, runtime loaders and values only the platform provides (declared globals, environment bindings).

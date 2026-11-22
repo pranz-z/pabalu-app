@@ -289,6 +289,11 @@ function authCall(walk: Walker, method: string, site: Node, frame: Frame): Frame
     }
   } else if (authReads.has(method)) {
     walk.flow.step(site, 'external', call.name, frame, { call })
+    // These refresh an expired session, which updates the auth tables.
+    if (method === 'getUser' || method === 'getSession' || method === 'getClaims') {
+      beyond(walk, site, frame, walk.context.supabase.effects('auth.sessions', ['update']))
+      beyond(walk, site, frame, walk.context.supabase.effects('auth.users', ['update']))
+    }
   } else {
     walk.report(site, `Supabase auth.${method} isn't read. It may read or write data`, frame)
     return [settle(frame, external)]

@@ -20,11 +20,26 @@ const shortTypes: Record<string, string> = {
 export function typeName(type: Tree): string {
   const parts = names(type?.names).filter(part => part !== 'pg_catalog' && part !== 'public')
   const name = parts.join('.')
-  return shortTypes[name] ?? name
+  return short(name)
 }
 
 export function normalType(type: string) {
-  return shortTypes[type.toLowerCase()] ?? type.toLowerCase()
+  return short(type.toLowerCase())
+}
+
+function short(name: string) {
+  // A type can be named after an Object property.
+  return Object.hasOwn(shortTypes, name) ? shortTypes[name] : name
+}
+
+/** The first schema of a SET search_path, unless it is public or can't hold app tables. */
+export function otherSearchPath(node: Tree): string | undefined {
+  if (node?.name !== 'search_path' || node.kind !== 'VAR_SET_VALUE') return
+  for (const item of node.args ?? []) {
+    const schema = item.A_Const?.sval?.sval ?? ''
+    if (schema === 'public') return
+    if (!['', 'pg_catalog', 'pg_temp', 'extensions', '$user'].includes(schema)) return schema
+  }
 }
 
 /** Short display text for a default. Anything complex only needs a stable label. */
@@ -70,14 +85,13 @@ export interface Body {
 /** Every statement and expression inside a PL/pgSQL body, as parsed SQL. Throws when one can't be parsed. */
 export function plpgsqlBody(parser: Parser, createFunction: string): Body {
   const body: Body = { statements: [], dynamic: false }
-  const queue: Tree[] = [parser.body(createFunction)]
-  while (queue.length) {
-    const item = queue.pop()
-    if (!item || typeof item !== 'object') continue
+  // Source order, because the flow shows these as steps.
+  function walk(item: Tree) {
+    if (!item || typeof item !== 'object') return
     for (const [key, value] of Object.entries<Tree>(item)) {
       if (key === 'PLpgSQL_stmt_dynexecute' || key === 'PLpgSQL_stmt_dynfors' || key === 'dynquery') body.dynamic = true
       if (key !== 'PLpgSQL_expr') {
-        queue.push(value)
+        walk(value)
         continue
       }
       // Parse modes: 0 statement, 1 type name, 2 expression, 3 to 5 assignment.
@@ -87,5 +101,6 @@ export function plpgsqlBody(parser: Parser, createFunction: string): Body {
       body.statements.push(...parser.parse(sql).statements)
     }
   }
+  walk(parser.body(createFunction))
   return body
 }

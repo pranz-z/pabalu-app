@@ -422,7 +422,11 @@ export function featureStory(feature: Feature) {
     const verb = (!write.via && write.conditional ? 'sometimes ' : '') + action
     writes.set(verb, [...(writes.get(verb) ?? []), write.model])
   }
-  const actions = Array.from(writes, ([verb, models]) => verb + ' ' + list(models))
+  const phrases = Array.from(writes, ([verb, models]) => verb + ' ' + list(models))
+  // What the database may add gets its own sentence, unless it is all there is.
+  const direct = phrases.filter(phrase => !phrase.startsWith('may '))
+  const actions = direct.length ? direct : phrases
+  const added = direct.length ? phrases.filter(phrase => phrase.startsWith('may ')) : []
   const singleWrite = written.length === 1 && feature.writes.length === 1 && !feature.writes[0].conditional
     ? explainStep(feature, written[0]).what.split(/\. It may also /)[0].replace(/^It |\.$/g, '') : undefined
   const txKeys = new Set(written.map(node => framesFor(feature, node).findLast(frame => frame.boundary === 'transaction')?.key))
@@ -447,7 +451,7 @@ export function featureStory(feature: Feature) {
     ? [rule(before), initial + (readLine ? ' and ' + lower(readLine) : ''), last]
     : [before ? (initial ? initial + ' and ' + rule(before, false) : rule(before)) : initial, readLine, last]
   ).filter(Boolean)
-  return [sentence(start), ...parts.slice(0, unknown ? 2 : 3).map(sentence), ...(unknown ? [unknown] : []), ...(outside ? [outside] : [])].join(' ')
+  return [sentence(start), ...parts.slice(0, unknown ? 2 : 3).map(sentence), ...(added.length ? [sentence('The database ' + list(added))] : []), ...(unknown ? [unknown] : []), ...(outside ? [outside] : [])].join(' ')
 }
 
 function externalStory(feature: Feature) {

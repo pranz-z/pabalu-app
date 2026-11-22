@@ -195,3 +195,8 @@ test('reexports preserve symbol identities and distinguish named routes from dir
   ]))
   expect(result.features.find(item=>item.name==='missing')?.unknowns.length).toBeGreaterThan(0)
 })
+
+test('exported types in a server file are not features', async () => {
+  const result = await scan("export interface State { ok: boolean }\nexport type Mode = 'a' | 'b'\nexport type { Other } from 'package'\nexport async function run(){ return 1 }")
+  expect(result.features.map(feature => feature.name)).toEqual(['run'])
+})

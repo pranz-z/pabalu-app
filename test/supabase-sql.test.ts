@@ -142,3 +142,39 @@ test('a missing table or function is a problem, not "no effects"', async () => {
   expect(catalog.effects('missing', ['update']).problems).not.toEqual([])
   expect(catalog.rpc('public', 'missing').problems).not.toEqual([])
 })
+
+test('CALL runs the procedure it names', async () => {
+  const { catalog } = await read(`create table log (n int);
+create procedure p() language sql as $$ insert into log values (1) $$;
+create function f() returns void language plpgsql as $$ begin call p(); end $$;`)
+  expect(writes(catalog.rpc('public', 'f'))).toEqual(['log.create function'])
+})
+
+test('a WITH name hides a table only where Postgres says it does', async () => {
+  const { catalog } = await read(`create table log (n int);
+create function f() returns int language sql as $$ with log as (select * from log) select n from log $$;`)
+  expect(catalog.rpc('public', 'f')).toEqual({ reads: ['log'], writes: [], problems: [] })
+})
+
+test('everyday PL/pgSQL forms parse', async () => {
+  const { catalog } = await read(`create table t (id int, tags text[], updated_at timestamptz);
+create function touch() returns trigger language plpgsql as $$ begin new.updated_at = now(); return new; end $$;
+create function listing() returns table(n int) language plpgsql as $$
+declare c cursor for select id from t; x int; arr int[];
+begin
+  arr[1] := 2;
+  open c; fetch c into x; close c;
+  get diagnostics x = row_count;
+  return query select id from t;
+end $$;
+create trigger touch before update on t for each row execute function touch();`)
+  expect(catalog.rpc('public', 'listing')).toEqual({ reads: ['t'], writes: [], problems: [] })
+  expect(catalog.effects('t', ['update'])).toEqual({ reads: [], writes: [], problems: [] })
+})
+
+test('function effects keep the order of the source', async () => {
+  const { catalog } = await read(`create table one (n int);
+create table two (n int);
+create function f() returns void language plpgsql as $$ begin insert into one values (1); update two set n = 2; end $$;`)
+  expect(catalog.rpc('public', 'f').writes.map(write => write.table)).toEqual(['one', 'two'])
+})

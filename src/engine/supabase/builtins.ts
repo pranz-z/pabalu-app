@@ -51,5 +51,5 @@ const platform: Record<string, ReadonlySet<string>> = {
 
 export function harmless(parts: string[]) {
   const name = parts.at(-1) ?? ''
-  return parts.length > 1 ? !!platform[parts.at(-2)!]?.has(name) : core.has(name) || extensions.has(name)
+  return parts.length > 1 ? Object.hasOwn(platform, parts.at(-2)!) && platform[parts.at(-2)!].has(name) : core.has(name) || extensions.has(name)
 }

@@ -4,7 +4,7 @@
 
 **Know what your AI built. Let it know what to change.**
 
-Pabalu scans a Next.js App Router project that uses Prisma and draws an app map, a database diagram, and a flowchart for each feature. Use Learn to follow what the code does, or use Design to sketch changes that you or your agent can implement. Explanations come from static analysis and templates, and the tool never calls an AI model.
+Pabalu scans a Next.js App Router project that uses Prisma or Supabase and draws an app map, a database diagram, and a flowchart for each feature. Use Learn to follow what the code does, or use Design to sketch changes that you or your agent can implement. Explanations come from static analysis and templates, and the tool never calls an AI model.
 
 ## Run from source
 
@@ -66,15 +66,18 @@ For an existing AI-built project, open it locally, connect your agent, and try t
 
 ## Supported projects and limits
 
-- Next.js App Router with Prisma in TypeScript or JavaScript. Entry points include route handlers and server actions. The analyzer follows supported local calls and reports unresolved paths that could reach a database effect.
+- Next.js App Router with Prisma or Supabase in TypeScript or JavaScript. Entry points include route handlers and server actions. The analyzer follows supported local calls and reports unresolved paths that could reach a database effect.
 - Local folders and public GitHub repositories can be opened as a guest. Private repository access uses an optional GitHub App. GitHub scans open read-only.
-- **Prisma is the only data layer it reads.** In a project with Supabase, Drizzle, raw SQL or any other data layer, features are marked unknown: it won't say what they read or write.
+- **It reads two data layers: Prisma and Supabase.** With Drizzle, SQL run from app code or any other data layer, features are marked unknown: it won't say what they read or write.
+- **Supabase is read from `supabase/migrations` and `supabase/schemas`.** Pabalu never connects to your project, so changes made only in the dashboard are invisible. It doesn't check whether grants or policies are correct.
+- **Some Supabase features are always unknown:** Storage, Realtime, Edge Functions, dynamic table names, and SQL it can't follow, such as `EXECUTE` inside a function.
 - Queries made while rendering a page, in middleware, or in scripts are not traced. Only server actions and route handlers are.
 - Other frameworks and ORMs, ML projects, hosted workspaces, chat, plugins, screen design, and real-time collaboration are outside the scope. The tool cannot edit source or write to GitHub. It does not run migrations.
 - Very large scans can still hit resource limits. If the app reports a size or time limit, open a smaller folder that includes the source and schema you want to inspect.
 
 ## How to read the evidence
 
+- **Tries to** means the app sends a Supabase write that can fail or match no rows without throwing. **May** means the database can add it through a cascade, trigger, access rule, view or function.
 - **Code facts** are what the scanner can derive from source. Declared relations and possible links are shown differently. An unknown includes a source location and a reason. Review unknowns before relying on a summary of reads and writes.
 - **Decisions** are claims about why something was done. An AI reason written about existing code is labelled **AI, reconstructed** and can be wrong. A person can confirm a decision, and changes to its linked code can make it **Outdated**.
 - **Plans** describe proposed edits. **Matches code** means the parser verified the expected schema structure. It says nothing about runtime behavior, migration success, or intent. Logic changes, notes, and renames whose continuity cannot be proved require human review.

@@ -24,6 +24,13 @@ function url(dirs = '') {
   return '/' + dirs.split('/').filter(item => item && !/^\([^)]*\)$/.test(item) && !item.startsWith('@')).join('/')
 }
 
+/** A type has no code to run, so exporting one doesn't make a feature. */
+function typeOnly(source: SourceFile, name: string, roots: Node[]) {
+  if (roots.length) return roots.every(node => Node.isInterfaceDeclaration(node) || Node.isTypeAliasDeclaration(node))
+  return source.getExportDeclarations().some(declaration => declaration.getNamedExports().some(item =>
+    (item.getAliasNode()?.getText() ?? item.getName()) === name && (declaration.isTypeOnly() || item.isTypeOnly())))
+}
+
 function symbolHash(nodes: Node[]) {
   return createHash('sha256').update(JSON.stringify(nodes.map(node => node.getText()))).digest('hex')
 }
@@ -65,12 +72,12 @@ export function discoverEntries(project: Project) {
         source.getExportDeclarations().find(item => item.getModuleSpecifierSourceFile() === roots[0]?.getSourceFile()) ?? source
       if (roots.length) symbolHashes[file + '#' + name] = symbolHash(roots)
       const route = app?.[2] === 'route' && http.has(name) ? url(app[1]) : undefined
-      if (server || route) exported.set(name, add(source, name, site, roots, route, route ? name : undefined))
+      if ((server || route) && !typeOnly(source, name, roots)) exported.set(name, add(source, name, site, roots, route, route ? name : undefined))
     }
     for (const [name, roots] of resolved) {
       if (roots.length) symbolHashes[file + '#' + name] = symbolHash(roots)
       const route = app?.[2] === 'route' && http.has(name) ? url(app[1]) : undefined
-      if (!exported.has(name) && (server || route)) {
+      if (!exported.has(name) && (server || route) && !typeOnly(source, name, roots)) {
         const site = source.getExportDeclarations().find(item => item.getModuleSpecifierSourceFile() === roots[0]?.getSourceFile()) ?? roots[0] ?? source
         exported.set(name, add(source, name, site, roots, route, route ? name : undefined))
       }

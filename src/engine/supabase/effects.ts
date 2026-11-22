@@ -1,5 +1,5 @@
 import type { Location, Unknown } from '../../shared/index.js'
-import { names, plpgsqlBody, qualify, relationKey, visit, type Body } from './ast.js'
+import { names, otherSearchPath, plpgsqlBody, qualify, relationKey, typeName, visit, type Body } from './ast.js'
 import { harmless } from './builtins.js'
 import type { Database, Routine } from './replay.js'
 import type { Parser, Tree } from './sql.js'
@@ -32,7 +32,9 @@ export function effectsReader(parser: Parser, db: Database, label: (key: string)
     let body = bodies.get(routine)
     if (body !== undefined) return body
     try {
-      if (routine.language === 'plpgsql') {
+      if (routine.searchPath) {
+        body = `resolves names in the ${routine.searchPath} schema, which isn't followed`
+      } else if (routine.language === 'plpgsql') {
         body = plpgsqlBody(parser, routine.source)
         if (body.dynamic) body = 'builds SQL at run time'
       } else if (routine.language !== 'sql') {
@@ -41,6 +43,9 @@ export function effectsReader(parser: Parser, db: Database, label: (key: string)
         body = { statements: [{ kind: 'SelectStmt', node: routine.inline }], dynamic: false }
       } else {
         body = { statements: parser.parse(routine.sql ?? '').statements, dynamic: false }
+      }
+      if (typeof body !== 'string' && body.statements.some(item => item.kind === 'VariableSetStmt' && otherSearchPath(item.node))) {
+        body = "changes search_path, so its table names can't be resolved"
       }
     } catch {
       body = "has a body Pabalu can't parse"
@@ -140,10 +145,17 @@ export function effectsReader(parser: Parser, db: Database, label: (key: string)
     function evaluate(root: Tree, via: Via, at: Location, locals: string[], bypass: boolean) {
       if (!root) return
       const local = new Set(locals)
-      visit(root, (kind, node) => {
-        if (kind === 'CommonTableExpr') local.add(node.ctename)
-      })
       const each = (kind: string, node: Tree): boolean | void => {
+        // A WITH name hides a table only inside its own statement.
+        const ctes: string[] = (node?.withClause?.ctes ?? []).map((item: Tree) => item.CommonTableExpr?.ctename).filter((name: string) => !local.has(name))
+        if (!ctes.length) return inScope(kind, node)
+        for (const name of ctes) local.add(name)
+        if (inScope(kind, node) !== false) visit(node, each)
+        for (const name of ctes) local.delete(name)
+        return false
+      }
+      const inScope = (kind: string, node: Tree): boolean | void => {
+        if (node?.intoClause) problem(at, "Creates a table with SELECT INTO, which Pabalu doesn't follow")
         const target = (op: keyof typeof asWrite) => write(relationKey(node.relation), op, via, at, bypass)
         const children = (...skip: string[]) => {
           for (const [key, value] of Object.entries(node)) if (key !== 'relation' && !skip.includes(key)) visit({ [key]: value }, each)
@@ -174,6 +186,22 @@ export function effectsReader(parser: Parser, db: Database, label: (key: string)
           case 'LockingClause':
           case 'LockStmt':
             return false
+          case 'CallStmt':
+            // Its call is not wrapped like other calls.
+            visit({ FuncCall: node.funccall }, each)
+            return false
+          case 'TypeCast':
+            for (const rule of db.domains.get(typeName(node.typeName)) ?? []) if (first(`domain:${typeName(node.typeName)}:${via}`)) evaluate(rule, via, at, [], bypass)
+            return
+          case 'CommonTableExpr': {
+            // Unless recursive, its own name means the real table inside it.
+            const name = node.ctename
+            if (!local.has(name) || !db.tables.get('public.' + name)?.created) return
+            local.delete(name)
+            visit(node.ctequery, each)
+            local.add(name)
+            return false
+          }
           case 'FuncCall':
             call(names(node.funcname), via, at, locals, bypass)
             return

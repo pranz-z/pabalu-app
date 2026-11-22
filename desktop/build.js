@@ -15,7 +15,7 @@ if (!existsSync(join(root, 'dist/cli/index.js'))) throw new Error('Build the cor
 
 rmSync(stage, { recursive: true, force: true })
 mkdirSync(join(stage, 'desktop'), { recursive: true })
-for (const item of ['dist', 'sample', 'LICENSE', 'NOTICE', 'package.json', 'package-lock.json']) cpSync(join(root, item), join(stage, item), { recursive: true })
+for (const item of ['dist', 'sample', 'LICENSE', 'NOTICE', 'licenses', 'package.json', 'package-lock.json']) cpSync(join(root, item), join(stage, item), { recursive: true })
 for (const item of ['main.js', 'preload.cjs', 'icon.png']) cpSync(join(here, item), join(stage, 'desktop', item))
 
 // The same pinned production dependencies as the core, from the same lockfile.
