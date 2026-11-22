@@ -1,0 +1,219 @@
+import type { Location, Unknown } from '../../shared/index.js'
+import { names, plpgsqlBody, qualify, relationKey, visit, type Body } from './ast.js'
+import { harmless } from './builtins.js'
+import type { Database, Routine } from './replay.js'
+import type { Parser, Tree } from './sql.js'
+
+export type Operation = 'select' | 'insert' | 'update' | 'delete' | 'truncate'
+export type Via = 'cascade' | 'trigger' | 'function'
+
+export interface Effects {
+  reads: string[]
+  writes: { table: string; op: 'create' | 'update' | 'delete'; via: Via }[]
+  problems: Unknown[]
+}
+
+// Trigger event bits, from Postgres.
+const events = { insert: 4, delete: 8, update: 16, truncate: 32 }
+const asWrite = { insert: 'create', update: 'update', delete: 'delete', truncate: 'delete' } as const
+const statements = new Set(['SelectStmt', 'InsertStmt', 'UpdateStmt', 'DeleteStmt', 'MergeStmt', 'TruncateStmt', 'CallStmt', 'VariableSetStmt', 'LockStmt', 'NotifyStmt'])
+const systemSchemas = new Set(['pg_catalog', 'information_schema'])
+const platformSchemas = new Set(['auth', 'storage'])
+
+export function platformTable(key: string) {
+  return platformSchemas.has(key.slice(0, key.indexOf('.')))
+}
+
+/** Works out what the database does beyond the operation the app asked for. Everything it finds is a "may". */
+export function effectsReader(parser: Parser, db: Database, label: (key: string) => string) {
+  const bodies = new Map<Routine, Body | string>()
+
+  function bodyOf(routine: Routine): Body | string {
+    let body = bodies.get(routine)
+    if (body !== undefined) return body
+    try {
+      if (routine.language === 'plpgsql') {
+        body = plpgsqlBody(parser, routine.source)
+        if (body.dynamic) body = 'builds SQL at run time'
+      } else if (routine.language !== 'sql') {
+        body = `is written in ${routine.language || 'an unknown language'}`
+      } else if (routine.inline) {
+        body = { statements: [{ kind: 'SelectStmt', node: routine.inline }], dynamic: false }
+      } else {
+        body = { statements: parser.parse(routine.sql ?? '').statements, dynamic: false }
+      }
+    } catch {
+      body = "has a body Pabalu can't parse"
+    }
+    bodies.set(routine, body)
+    return body
+  }
+
+  function trace() {
+    const reads = new Set<string>()
+    const writes = new Map<string, Effects['writes'][number]>()
+    const problems = new Map<string, Unknown>()
+    const done = new Set<string>()
+
+    function first(key: string) {
+      if (done.has(key)) return false
+      done.add(key)
+      return true
+    }
+
+    function problem(at: Location, reason: string) {
+      problems.set(at.file + at.line + reason, { file: at.file, line: at.line, reason })
+    }
+
+    function read(key: string, via: Via, at: Location, bypass: boolean) {
+      if (systemSchemas.has(key.slice(0, key.indexOf('.')))) return
+      reads.add(label(key))
+      relation(key, 'select', via, at, bypass)
+    }
+
+    function write(key: string, op: keyof typeof asWrite, via: Via, at: Location, bypass: boolean) {
+      const table = label(key)
+      writes.set(table + asWrite[op] + via, { table, op: asWrite[op], via })
+      relation(key, op, via, at, bypass)
+    }
+
+    function relation(key: string, op: Operation, via: Via, at: Location, bypass: boolean) {
+      if (!first(['relation', key, op, via, bypass].join(':'))) return
+      const table = db.tables.get(key), view = db.views.get(key)
+      if (view && op === 'select') evaluate(view.query, via, view, [], bypass)
+      else if (view) problem(view, `Writes through the view ${label(key)}, whose effects Pabalu doesn't follow`)
+      else if (!table?.created && !platformTable(key)) problem(at, `${label(key)} isn't created in your SQL files, so its effects are unknown`)
+
+      if (!bypass && op !== 'truncate' && (table?.rls || (table && !table.created))) {
+        for (const policy of db.policies) {
+          // Filters and returned rows also apply the select rules.
+          if (policy.table !== key || !['all', 'select', op].includes(policy.command)) continue
+          for (const rule of policy.rules) evaluate(rule, 'function', policy, [], bypass)
+        }
+      }
+      if (op === 'select') return
+
+      if (op === 'delete' || op === 'update') {
+        for (const link of db.foreignKeys) {
+          if (link.to !== key) continue
+          const action = op === 'delete' ? link.onDelete : link.onUpdate
+          // c: cascade, n: set null, d: set default.
+          if (action !== 'c' && action !== 'n' && action !== 'd') continue
+          // Postgres applies these without checking access rules.
+          write(link.from, op === 'delete' && action === 'c' ? 'delete' : 'update', 'cascade', link, true)
+        }
+      }
+      for (const trigger of db.triggers) {
+        if (trigger.table !== key || !(trigger.events & events[op])) continue
+        evaluate(trigger.when, 'trigger', trigger, trigger.transitions, bypass)
+        call(trigger.routine, 'trigger', trigger, trigger.transitions, bypass)
+      }
+      if (!table || op === 'delete' || op === 'truncate') return
+      const computed = [
+        ...table.columns.flatMap(column => [column.value, ...(db.domains.get(column.type) ?? [])]),
+        ...table.checks.map(check => check.node), ...table.indexes,
+      ]
+      for (const node of computed) evaluate(node, 'function', table, [], bypass)
+    }
+
+    function call(parts: string[], via: Via, at: Location, locals: string[], bypass: boolean) {
+      const key = qualify(parts)
+      const routines = db.routines.get(key)
+      if (!routines) {
+        if (!harmless(parts)) problem(at, `Calls the SQL function ${parts.join('.')}, which isn't in your SQL files. It may read or write data`)
+        return
+      }
+      if (!first(['call', key, via, bypass, locals].join(':'))) return
+      for (const routine of routines) {
+        const body = bodyOf(routine)
+        if (typeof body === 'string') {
+          problem(routine, `The SQL function ${label(key)} ${body}. It may read or write data`)
+          continue
+        }
+        for (const { kind, node } of body.statements) {
+          if (statements.has(kind)) evaluate({ [kind]: node }, via, routine, locals, bypass || routine.definer)
+          else problem(routine, `The SQL function ${label(key)} runs ${kind.replace(/Stmt$/, '')}, which Pabalu doesn't follow`)
+        }
+      }
+    }
+
+    function evaluate(root: Tree, via: Via, at: Location, locals: string[], bypass: boolean) {
+      if (!root) return
+      const local = new Set(locals)
+      visit(root, (kind, node) => {
+        if (kind === 'CommonTableExpr') local.add(node.ctename)
+      })
+      const each = (kind: string, node: Tree): boolean | void => {
+        const target = (op: keyof typeof asWrite) => write(relationKey(node.relation), op, via, at, bypass)
+        const children = (...skip: string[]) => {
+          for (const [key, value] of Object.entries(node)) if (key !== 'relation' && !skip.includes(key)) visit({ [key]: value }, each)
+          return false
+        }
+        switch (kind) {
+          case 'InsertStmt':
+            target('insert')
+            if (node.onConflictClause?.action === 'ONCONFLICT_UPDATE') target('update')
+            return children()
+          case 'UpdateStmt':
+            target('update')
+            return children()
+          case 'DeleteStmt':
+            target('delete')
+            return children()
+          case 'MergeStmt':
+            for (const { MergeWhenClause: when } of node.mergeWhenClauses ?? []) {
+              if (when?.commandType === 'CMD_INSERT') target('insert')
+              else if (when?.commandType === 'CMD_UPDATE') target('update')
+              else if (when?.commandType === 'CMD_DELETE') target('delete')
+            }
+            return children()
+          case 'TruncateStmt':
+            for (const { RangeVar: range } of node.relations ?? []) write(relationKey(range), 'truncate', via, at, bypass)
+            return false
+          // FOR UPDATE OF names aliases, and LOCK reads nothing.
+          case 'LockingClause':
+          case 'LockStmt':
+            return false
+          case 'FuncCall':
+            call(names(node.funcname), via, at, locals, bypass)
+            return
+          case 'RangeVar': {
+            if (!node.schemaname && (local.has(node.relname) || /^pg_/.test(node.relname))) return false
+            read(relationKey(node), via, at, bypass)
+            return false
+          }
+        }
+      }
+      visit(root, each)
+    }
+
+    function result(): Effects {
+      if (db.incomplete) problem(db.incomplete, db.incomplete.message)
+      return {
+        reads: [...reads].sort(),
+        writes: [...writes.values()],
+        problems: [...problems.values()],
+      }
+    }
+    return { relation, call, result }
+  }
+
+  return {
+    table(key: string, ops: readonly Operation[], at: Location): Effects {
+      const run = trace()
+      for (const op of ops) run.relation(key, op, 'function', at, false)
+      return run.result()
+    },
+    routine(key: string, at: Location): Effects {
+      const run = trace()
+      const [schema, name] = [key.slice(0, key.indexOf('.')), key.slice(key.indexOf('.') + 1)]
+      // An RPC must be in the project's SQL: a built-in name is no proof of what is exposed.
+      if (!db.routines.has(key)) {
+        const result = run.result()
+        return { ...result, problems: [...result.problems, { file: at.file, line: at.line, reason: `The database function ${label(key)} isn't in your SQL files. It may read or write data` }] }
+      }
+      run.call([schema, name], 'function', at, [], false)
+      return run.result()
+    },
+  }
+}
