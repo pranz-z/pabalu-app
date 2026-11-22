@@ -6,7 +6,7 @@ import { explainTeachingStep, mainSteps, preferredFeature } from '../src/explain
 import { GitHubAccess } from './GitHubAccess.js'
 import { StepExplanation } from './Reading.js'
 
-export type ProjectChoice = { choice: 'cwd' | 'sample' } | { choice: 'path' | 'github' | 'repository'; path: string }
+export type ProjectChoice = { choice: 'cwd' | 'sample' } | { choice: 'path' | 'github' | 'repository' | 'nested'; path: string }
 
 export function PreferenceFields({ value, onChange }: { value: Preferences; onChange: (value: Preferences) => void }) {
   return <div className="preference-fields">

@@ -28,6 +28,12 @@ node dist/cli/index.js export "/path/to/project" -o pabalu.html
 
 With `--no-open`, open the session URL printed by the CLI yourself. The HTML export is read-only and works offline. It contains source excerpts, so review it before sharing.
 
+## Make it yours
+
+Choose **Customize** to switch themes or edit every color, change the font, text size, spacing and corners, and move, resize or hide panels. Detail sections can be reordered. **Export setup** saves it all as a file you can share. Unknowns and warnings stay visible in every setup.
+
+Pabalu opens in its own window when Chrome or Edge is installed, and closing that window quits it. Use `--browser` for a normal tab.
+
 ## Learn and Design
 
 - **Learn** shows what happens, the ordered steps and their source locations, then recorded decisions. Use the app map to find the pages and features that touch a table, Database to inspect relations, and Unknowns to see effects the scanner could not resolve. Expand a folded helper to see its supporting steps.

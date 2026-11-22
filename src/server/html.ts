@@ -19,13 +19,17 @@ const hash = (value: string) => "'sha256-" + createHash('sha256').update(value).
 
 export function csp(assets: Assets, mode: Bootstrap['mode']) {
   return [
-    "default-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
+    "default-src 'none'", "img-src data:", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
     "script-src " + hash(assets.script), "style-src " + hash(assets.css), "style-src-attr 'unsafe-inline'",
     "connect-src " + (mode === 'export' ? "'none'" : "'self'"),
   ].join('; ')
 }
 
 const escapeText = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+const icon = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
+  '<rect width="32" height="32" rx="6" fill="#006763"/><g fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round">' +
+  '<path d="M9 10v12M11 10h8a4 4 0 0 1 0 8h-8"/></g><circle cx="9" cy="24" r="3" fill="#ffc53d"/></svg>')
 
 export function renderHtml(assets: Assets, data: Bootstrap) {
   if (/<\/(?:script|style)/i.test(assets.script + assets.css) || /<!--/.test(assets.script)) {
@@ -37,7 +41,7 @@ export function renderHtml(assets: Assets, data: Bootstrap) {
   return '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="' + policy + '">' +
-    '<title>Pabalu</title><style>' + assets.css + '</style></head><body>' +
+    '<link rel="icon" href="' + icon + '"><title>Pabalu</title><style>' + assets.css + '</style></head><body>' +
     (data.mode === 'export' ? '<p class="export-notice">Read-only export. This file contains code from the scanned project.</p>' : '') +
     '<div id="root"></div><noscript>Enable JavaScript to read the diagrams.</noscript>' +
     (data.mode === 'export' ? '<details class="license-notices"><summary>Licenses for this viewer (they do not apply to the scanned project)</summary><pre>' +

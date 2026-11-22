@@ -5,7 +5,7 @@ import { Worker } from 'node:worker_threads'
 import type { GitHub } from '../github/index.js'
 import type { Repository } from '../github/network.js'
 import type { ProjectFacts } from '../shared/index.js'
-import type { ProjectView, Snippet } from '../shared/local.js'
+import type { FolderInfo, ProjectView, Snippet } from '../shared/local.js'
 
 export interface Snapshot {
   project: ProjectView
@@ -17,7 +17,7 @@ export class ScanError extends Error {}
 
 type WorkerMessage =
   | { phase: 'progress' | 'error'; message: string }
-  | { phase: 'ready'; facts: ProjectFacts; sourceFiles: Map<string, string[]> }
+  | { phase: 'ready'; folder: FolderInfo; facts: ProjectFacts; sourceFiles: Map<string, string[]> }
 
 export async function scanFolder(path: string, onProgress?: (message: string) => void, signal?: AbortSignal, fixedRoot = false) {
   if (/^[\\/]{2}/.test(path)) throw new ScanError('Choose a local folder path.')
@@ -55,7 +55,7 @@ export async function scanFolder(path: string, onProgress?: (message: string) =>
           linesById.set(id, lines)
           return { id, file, lines: lines.length }
         })
-        finish(undefined, { project: { name: basename(root) || root, facts: data.facts, sources }, root, linesById })
+        finish(undefined, { project: { name: basename(root) || root, folder: data.folder, facts: data.facts, sources }, root, linesById })
       }
     })
     worker.once('error', () => finish(new ScanError('The scan worker stopped. Try opening a smaller folder.')))

@@ -12,7 +12,7 @@ A well-annotated technical manual: calm, exact, legible. The diagram and the exp
 - Learn gives the explanation room. Design gives the canvas room and shows the change list. Same data, one switch.
 
 ## Visual language
-- Light and dark from the system, via tokens on `:root`. Neutral graphite surfaces, one teal accent.
+- Every color, the font, text size, spacing and radius are tokens on `:root`, so people can retheme everything. The default follows the system: neutral graphite surfaces, one teal accent. Never write a raw color in a component.
 - Meaning is carried by shape, line and words, never colour alone: code is solid, plans are dashed, possible links are dotted and labelled, decisions are badges, unknowns have an amber mark and the word "unknown".
 - System sans for UI, system monospace for code. 14px minimum for body, 12px for metadata. 4px spacing grid, 6px radii, borders before shadows.
 - Icons from lucide-react only, with accessible names.

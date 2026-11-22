@@ -24,7 +24,7 @@ Editing a diagram never edits Code. It adds to Plan. Only a rescan can say a cha
 
 - Next.js App Router with Prisma, TypeScript or JavaScript.
 - Local folders, public GitHub repos, and private GitHub repos after login.
-- Not supported: other frameworks and ORMs (detect by usage, not package names, and say so plainly), ML projects, hosting, our own accounts or backend, writing to GitHub, themes, plugins, chat, editing source code, screen design, real-time collaboration.
+- Not supported: other frameworks and ORMs (detect by usage, not package names, and say so plainly), ML projects, hosting, our own accounts or backend, writing to GitHub, plugins, chat, editing source code, screen design, real-time collaboration.
 
 ## Engine
 
@@ -111,6 +111,21 @@ Shown once. The scan runs in the background. The first screen afterwards is one 
 Presets never lock features. Reset returns to the preset. Preferences are a per-user file outside the repo. Warnings, unknowns and AI labels can't be turned off.
 
 Guess first hides the flowchart until the user picks the tables the feature writes to, then shows what they got and missed. Where there are unknowns, say the answer may be incomplete.
+
+## Appearance
+
+- Built-in themes, custom themes (every color token), font, text size, spacing, corner roundness and diagram dots.
+- Navigation and details panels move, resize or hide. Detail sections reorder and hide.
+- A setup exports and imports as JSON. It is data only: hex colors, enums and bounded numbers.
+- No theme or layout can hide an unknown or a warning. Appearance is per user, and an export from the app carries it.
+
+## Window
+
+Pabalu opens in its own window through installed Chrome or Edge, with a separate profile, and quits when that window closes. `--browser` uses a normal tab.
+
+## Folders
+
+A folder with no app or schema at its top is not analyzed as an app: it shows the apps found inside it.
 
 ## GitHub
 

@@ -11,6 +11,7 @@ import { exportView, scanFolder, scanRepository } from '../server/scan.js'
 import { startMcp } from '../mcp/index.js'
 import { initProject } from './init.js'
 import { help, parseArgs } from './args.js'
+import { openWindow } from './window.js'
 
 function openBrowser(url: string) {
   const [program, ...args] = process.platform === 'win32' ? ['rundll32.exe', 'url.dll,FileProtocolHandler', url]
@@ -100,10 +101,20 @@ export async function runCli(argv: string[], output = console.log, options: Opti
     output('Exported ' + target + '. This file contains code from the scanned project.')
     return
   }
-  const server = await openServer({ cwd: process.cwd(), sample: fileURLToPath(new URL('../../sample/', import.meta.url)),
+  let windowed = false
+  const onPagesGone = () => {
+    if (!windowed) return
+    output('Window closed. Pabalu stopped.')
+    void server.close().finally(() => process.exit(0))
+  }
+  const server = await openServer({ onPagesGone, cwd: process.cwd(), sample: fileURLToPath(new URL('../../sample/', import.meta.url)),
     path: args.path, port: args.port, assets, github })
   output('Open ' + server.url)
-  if (args.open) openBrowser(server.url)
+  if (args.open) {
+    windowed = !args.browser && openWindow(server.url)
+    if (windowed) output('Pabalu is open in its own window. Close it to quit.')
+    else openBrowser(server.url)
+  }
   const stop = () => { void server.close() }
   options.signal?.addEventListener('abort', stop, { once: true })
   if (options.signal?.aborted) stop()

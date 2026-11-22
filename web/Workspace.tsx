@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react'
-import { CircleHelp, Database, GitBranch, Map as MapIcon, Menu, Settings as SettingsIcon, TriangleAlert } from 'lucide-react'
+import { Fragment, useMemo, useState, type ReactNode } from 'react'
+import { CircleHelp, Database, GitBranch, Map as MapIcon, Menu, Palette, PanelRight, Settings as SettingsIcon, TriangleAlert } from 'lucide-react'
 import { countOf, diagramSummary, featureName, featureStory, featureSummary, list, stepHeadline } from '../src/explain/index.js'
 import { explainTeachingStep, preferredFeature } from '../src/explain/steps.js'
 import type { Location } from '../src/shared/index.js'
 import type { ProjectView } from '../src/shared/local.js'
 import { preset, type Settings } from '../src/shared/preferences.js'
+import type { SectionKey } from '../src/shared/appearance.js'
+import { useAppearance } from './appearance.js'
 import type { NoteTarget } from '../src/changes/operations.js'
 import { Decisions } from './Decisions.js'
 import { DesignPanel, type Connection } from './DesignPanel.js'
@@ -22,6 +24,11 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
 }) {
   const actions = useWorkspace(project, onRescan)
   const facts = project.facts
+  const appearance = useAppearance()
+  const { layout } = appearance.value
+  const [peek, setPeek] = useState(false)
+  const detailsHidden = layout.details === 'hidden' && !peek
+  const detailsPlace = detailsHidden ? 'hidden' : layout.details === 'hidden' ? 'right' : layout.details
   const [view, setView] = useState<View>(facts.features.length ? 'feature' : facts.models.length ? 'database' : 'map')
   const [featureId, setFeatureId] = useState(preferredFeature(facts.features)?.id ?? '')
   const [mode, setMode] = useState(settings.preferences.opensOn)
@@ -121,7 +128,44 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
     setConnection(previous => ({ from, to, key: (previous?.key ?? 0) + 1 }))
   }
 
-  return <div className={'workspace ' + (dense ? 'dense' : '')}>
+  const decisions = !dense && project.workspaceId
+    ? <Decisions actions={actions} facts={facts} selected={selectedSymbol} open={openSymbol} /> : null
+  const featureSections: Record<SectionKey, ReactNode> = {
+    decisions,
+    story: feature && settings.preferences.explanations !== 'off' ? <section className="reading-block"><h2>What happens</h2>
+      <p className="feature-story">{featureStory(feature)}</p>
+      <details><summary>Data effects and trigger locations</summary>
+        <ul>{featureSummary(feature).map(line => <li key={line}>{line}</li>)}</ul>
+        {feature.triggers.length > 0 && <ul>{feature.triggers.map((trigger, index) =>
+          <li className="location" key={index}>{trigger.file}:{trigger.line}</li>)}</ul>}
+      </details>
+    </section> : null,
+    steps: <section className="reading-block">
+      <h2>Steps</h2>
+      <ol className="step-list">{steps.map(item => <li key={item.id}>
+        <button className="text-button" aria-current={active?.id === item.id ? 'step' : undefined}
+          onClick={() => select(!item.ids.length ? { kind: 'step-summary', id: item.id } : { kind: 'step', ids: item.ids })}>{item.title}</button>
+      </li>)}</ol>
+    </section>,
+    step: feature && active ? <section className="reading-block">
+      <h2>Selected step</h2>
+      {(chosenSteps.length > 1 || active.helper) && <div className="fold-controls">
+        <label>Step detail <select value={step?.id ?? ''} onChange={event => setSupportingId(event.target.value)}>
+          {active.helper && <option value="">Helper overview</option>}
+          {chosenSteps.map(node => <option key={node.id} value={node.id}>{stepHeadline(feature, node)} · Line {node.line}</option>)}
+        </select></label>
+        {active.helper && <button onClick={() => {
+          setExpanded(new Set([...expanded, active.helper!]))
+          const target = step ?? chosenSteps.find(node => node.kind !== 'external') ?? chosenSteps[0]
+          setSelection(target && { kind: 'step', ids: [target.id] })
+        }}>Expand {active.title}</button>}
+      </div>}
+      <StepExplanation data={explainTeachingStep(feature, active, step)} node={step} preferences={settings.preferences} />
+    </section> : null,
+    source: active ? <section className="reading-block"><Source project={project} site={step ?? active.site} /></section> : null,
+  }
+
+  return <div className={['workspace', dense ? 'dense' : '', 'nav-' + layout.nav, 'details-' + detailsPlace].join(' ')}>
     <a className="skip-link" href="#workspace-content">Skip to diagram and details</a>
     <header className="topbar">
       <button className="nav-toggle" aria-expanded={drawer} aria-controls="navigation" onClick={() => setDrawer(!drawer)}><Menu aria-hidden /> Navigation</button>
@@ -131,6 +175,8 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
         <button aria-pressed={mode === 'design'} onClick={() => setMode('design')}>Design</button>
       </div>
       {project.workspaceId && <button disabled={actions.busy} onClick={() => void actions.act('rescan', {})}>Rescan</button>}
+      {layout.details === 'hidden' && <button aria-pressed={peek} onClick={() => setPeek(!peek)}><PanelRight aria-hidden /> Details</button>}
+      {appearance.update && <button aria-expanded={appearance.open} onClick={() => appearance.setOpen(!appearance.open)}><Palette aria-hidden /> Customize</button>}
       {onOpenProject && <button className="open-project" onClick={onOpenProject}>Open project</button>}
     </header>
     <nav className={'navigation ' + (drawer ? 'is-open' : '')} id="navigation" aria-label="Project navigation">
@@ -178,6 +224,9 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
             <div className={'diagram-column' + (graph?.scrollHeight ? ' diagram-scroll' : '')}>
               {!facts.features.length && <p className="banner">No features found. Open a Next.js App Router folder with route handlers or server actions.</p>}
               {!facts.models.length && <p className="banner">No schema models found. Check that the project has a readable Prisma schema.</p>}
+              {detailsHidden && view === 'feature' && !!feature?.unknowns.length && <p className="banner warning">
+                <TriangleAlert aria-hidden /> {countOf(feature.unknowns.length, 'unknown effect')}. <button className="text-button" onClick={() => navigate('unknowns')}>View unknowns</button>
+              </p>}
               {!!facts.diagnostics.length && <p className="banner">
                 {facts.diagnostics.some(item => item.message.startsWith('Unsupported')) ? 'Unsupported framework or ORM detected. ' : 'The scan reported diagnostics. '}
                 <button className="text-button" onClick={() => navigate('unknowns')}>View scan diagnostics</button>
@@ -232,37 +281,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
                 {feature.unknowns.length > 0 && <p className="warning"><TriangleAlert aria-hidden /> {feature.unknowns.length} unknown {feature.unknowns.length === 1 ? 'effect' : 'effects'}. <button className="text-button" onClick={() => navigate('unknowns')}>View unknowns</button></p>}
                 {!guessing && <>
                   {guess && answer && <Guess key={feature.id} feature={feature} models={facts.models} answer={answer} onAnswer={() => {}} />}
-                  {settings.preferences.explanations !== 'off' && <section className="reading-block"><h2>What happens</h2>
-                    <p className="feature-story">{featureStory(feature)}</p>
-                    <details><summary>Data effects and trigger locations</summary>
-                      <ul>{featureSummary(feature).map(line => <li key={line}>{line}</li>)}</ul>
-                      {feature.triggers.length > 0 && <ul>{feature.triggers.map((trigger, index) =>
-                        <li className="location" key={index}>{trigger.file}:{trigger.line}</li>)}</ul>}
-                    </details>
-                  </section>}
-                  <section className="reading-block">
-                    <h2>Steps</h2>
-                    <ol className="step-list">{steps.map(item => <li key={item.id}>
-                      <button className="text-button" aria-current={active?.id === item.id ? 'step' : undefined}
-                        onClick={() => select(!item.ids.length ? { kind: 'step-summary', id: item.id } : { kind: 'step', ids: item.ids })}>{item.title}</button>
-                    </li>)}</ol>
-                    {active && <>
-                      <h2>Selected step</h2>
-                      {(chosenSteps.length > 1 || active.helper) && <div className="fold-controls">
-                        <label>Step detail <select value={step?.id ?? ''} onChange={event => setSupportingId(event.target.value)}>
-                          {active.helper && <option value="">Helper overview</option>}
-                          {chosenSteps.map(node => <option key={node.id} value={node.id}>{stepHeadline(feature, node)} · Line {node.line}</option>)}
-                        </select></label>
-                        {active.helper && <button onClick={() => {
-                          setExpanded(new Set([...expanded, active.helper!]))
-                          const target = step ?? chosenSteps.find(node => node.kind !== 'external') ?? chosenSteps[0]
-                          setSelection(target && { kind: 'step', ids: [target.id] })
-                        }}>Expand {active.title}</button>}
-                      </div>}
-                      <StepExplanation data={explainTeachingStep(feature, active, step)} node={step} preferences={settings.preferences} />
-                      <Source project={project} site={step ?? active.site} />
-                    </>}
-                  </section>
+                  {layout.order.filter(key => !layout.hidden.includes(key)).map(key => <Fragment key={key}>{featureSections[key]}</Fragment>)}
                   {onOpenProject && !settings.guessOffered && mode === 'learn' && <section className="reading-block"><h2><CircleHelp aria-hidden /> Guess first</h2>
                     <p>Want to predict which tables change before you see the flow?</p>
                     <div className="button-row">
@@ -288,7 +307,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
                 {selectedPage && <section className="reading-block"><h2>Page details</h2><p>{selectedPage.route}</p><Source project={project} site={selectedPage} /></section>}
                 {!selection && <p className="muted">{view === 'map' ? group ? 'Choose a feature to follow its steps, or choose a table to see its fields.' : 'Choose a route group to see pages, features and the data they touch.' : 'Choose a model to see fields and relations.'}</p>}
               </>}
-              {!dense && project.workspaceId && <Decisions actions={actions} facts={facts} selected={selectedSymbol} open={openSymbol} />}
+              {(view !== 'feature' || !feature || guessing) && !layout.hidden.includes('decisions') && decisions}
             </aside>
           </div>}
     </main>

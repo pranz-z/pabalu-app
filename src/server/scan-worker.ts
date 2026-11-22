@@ -1,5 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { scanProject } from '../engine/index.js'
+import { inspectFolder } from './apps.js'
 
 const port = parentPort
 if (!port) throw new Error('Scan worker requires a parent.')
@@ -7,7 +8,9 @@ if (!port) throw new Error('Scan worker requires a parent.')
 try {
   const sourceFiles = new Map<string, string[]>()
   let bytes = 0
+  let paths: string[] = []
   const facts = await scanProject(workerData as string, files => {
+    paths = [...files.keys()]
     port.postMessage({ phase: 'progress', message: 'Tracing features and database effects...' })
     for (const [file, text] of files) {
       if (!/\.(?:[cm]?[jt]s|[jt]sx|prisma)$/i.test(file)) continue
@@ -18,7 +21,7 @@ try {
     }
   }, true)
   if (Buffer.byteLength(JSON.stringify(facts)) > 16_000_000) throw new Error('The scan results exceed the local app size limit. Open a smaller folder.')
-  port.postMessage({ phase: 'ready', facts, sourceFiles })
+  port.postMessage({ phase: 'ready', folder: inspectFolder(paths, facts.schemaFiles), facts, sourceFiles })
 } catch (error) {
   const code = (error as NodeJS.ErrnoException).code
   port.postMessage({ phase: 'error', message: code === 'ENOENT' || code === 'ENOTDIR'

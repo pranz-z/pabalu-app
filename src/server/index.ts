@@ -1,11 +1,14 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
-import { basename, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { configuredGitHub, repositoryInput, type GitHub } from '../github/index.js'
 import { GitHubError, parseRepository, type Repository } from '../github/network.js'
 import type { LocalState, ScanStatus } from '../shared/local.js'
+import { parseAppearance } from '../shared/appearance.js'
 import { parseSettings } from '../shared/preferences.js'
+import { presence } from './presence.js'
+import { appearanceStore } from '../store/appearance.js'
 import { projectStore, StoreError, type ProjectStore } from '../store/project.js'
 import { workspaceRoute } from './workspace.js'
 import { preferenceStore, preferencesPath } from '../store/preferences.js'
@@ -20,6 +23,8 @@ interface Options {
   port: number
   assets: Assets
   preferencesFile?: string
+  /** Runs shortly after the last open page goes away. */
+  onPagesGone?: () => void
   userDir?: string
   github?: GitHub
 }
@@ -27,7 +32,9 @@ interface Options {
 export async function openServer(options: Options) {
   const token = randomBytes(32).toString('hex')
   const bearer = Buffer.from('Bearer ' + token)
-  const preferences = preferenceStore(options.preferencesFile ?? preferencesPath())
+  const preferencesFile = options.preferencesFile ?? preferencesPath()
+  const preferences = preferenceStore(preferencesFile)
+  const appearance = appearanceStore(preferencesFile)
   const github = options.github ?? configuredGitHub()
   const initialRepo = options.path && repositoryInput(options.path) || undefined
   const page = renderHtml(options.assets, { mode: 'local' })
@@ -82,6 +89,13 @@ export async function openServer(options: Options) {
     return status
   }
 
+  // Only a folder the last scan listed, never an arbitrary relative path.
+  function nestedApp(path: unknown) {
+    if (typeof path !== 'string' || !snapshot || snapshot.project.readOnly || !snapshot.project.folder?.apps.includes(path)) return
+    return join(snapshot.root, path)
+  }
+
+  const pages = presence(options.onPagesGone)
   const server = createServer({ maxHeaderSize: 8192, requestTimeout: 15_000, headersTimeout: 10_000 }, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -120,6 +134,15 @@ export async function openServer(options: Options) {
           state.previewPending = previewPending
         }
         json(200, state)
+      } else if (method === 'GET' && path === '/api/alive') {
+        pages.hold(res)
+      } else if (method === 'GET' && path === '/api/appearance') {
+        json(200, await appearance.read())
+      } else if (method === 'POST' && path === '/api/appearance') {
+        const value = parseAppearance(await readBody(req))
+        if (!value) throw new HttpError(400, 'Invalid appearance values.')
+        await appearance.write(value)
+        json(200, value)
       } else if (method === 'POST' && path === '/api/preferences') {
         const settings = parseSettings(await readBody(req))
         if (!settings) throw new HttpError(400, 'Invalid preference values.')
@@ -131,7 +154,8 @@ export async function openServer(options: Options) {
           json(202, start(parseRepository(input.path), input.choice === 'repository'))
           return
         }
-        const folder = input?.choice === 'cwd' ? options.cwd : input?.choice === 'sample' ? options.sample
+        const folder = input?.choice === 'cwd' ? options.cwd
+          : input?.choice === 'nested' ? nestedApp(input.path) : input?.choice === 'sample' ? options.sample
           : input?.choice === 'path' && typeof input.path === 'string' && input.path.trim() &&
             input.path.length <= 4096 && !/^[\\/]{2}/.test(input.path.trim()) && !input.path.includes('\0') ? resolve(options.cwd, input.path.trim()) : undefined
         if (!folder) throw new HttpError(400, 'Choose a sample, the current folder, or a local folder path.')
@@ -181,7 +205,7 @@ export async function openServer(options: Options) {
         }
       } else if (method === 'GET' && path === '/api/export') {
         if (!snapshot) throw new HttpError(404, 'Open a project before exporting.')
-        const html = renderHtml(options.assets, { mode: 'export', project: exportView(snapshot) })
+        const html = renderHtml(options.assets, { mode: 'export', project: exportView(snapshot), appearance: await appearance.read() })
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Disposition': 'attachment; filename="pabalu.html"' })
         res.end(html)
       } else if (method === 'GET' && path === '/api/source') {
@@ -220,6 +244,7 @@ export async function openServer(options: Options) {
   return {
     origin, token, url: origin + '/#token=' + token,
     async close() {
+      pages.close()
       previewController.abort()
       operations.abort()
       active?.abort()

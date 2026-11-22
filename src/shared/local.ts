@@ -1,5 +1,13 @@
 import type { ProjectFacts } from './index.js'
+import type { Appearance } from './appearance.js'
 import type { Settings } from './preferences.js'
+
+export interface FolderInfo {
+  /** An app or schema sits at the top of the opened folder. */
+  supported: boolean
+  /** Folders inside it that look like apps, relative to it. */
+  apps: string[]
+}
 
 export interface SourceFile {
   id: string
@@ -17,6 +25,7 @@ export interface ProjectView {
   facts: ProjectFacts
   sources: SourceFile[]
   readOnly?: boolean
+  folder?: FolderInfo
   workspaceId?: string
   snippets?: Record<string, Snippet>
 }
@@ -37,5 +46,5 @@ export interface LocalState {
   previewPending?: boolean
 }
 
-export type Bootstrap = { mode: 'local' } | { mode: 'export'; project: ProjectView }
+export type Bootstrap = { mode: 'local' } | { mode: 'export'; project: ProjectView; appearance?: Appearance }
 

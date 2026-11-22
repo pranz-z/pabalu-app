@@ -42,6 +42,19 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal,
   return (await request(path, body, signal, workspace)).json() as Promise<T>
 }
 
+/** Holds a connection while this page is open, so the app can quit when its window closes. */
+export function stayConnected(signal: AbortSignal) {
+  void (async () => {
+    while (!signal.aborted) {
+      try {
+        const reader = (await request('alive', undefined, signal)).body!.getReader()
+        while (!(await reader.read()).done) { /* heartbeat */ }
+      } catch { /* the server restarted or stopped */ }
+      if (!signal.aborted) await new Promise(resolve => setTimeout(resolve, 2000))
+    }
+  })()
+}
+
 export async function downloadExport() {
   const url = URL.createObjectURL(await (await request('export')).blob())
   const link = document.createElement('a')

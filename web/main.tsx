@@ -4,8 +4,12 @@ import '@xyflow/react/dist/style.css'
 import './style.css'
 import type { LocalState, ScanStatus } from '../src/shared/local.js'
 import { defaults, type Preferences, type Settings } from '../src/shared/preferences.js'
-import { api, bootstrap, downloadExport } from './api.js'
+import { api, bootstrap, downloadExport, stayConnected } from './api.js'
 import { Onboarding, ProjectPicker, type ProjectChoice } from './Onboarding.js'
+import { defaultAppearance } from '../src/shared/appearance.js'
+import { AppearanceProvider } from './appearance.js'
+import { Customizer } from './Customizer.js'
+import { NotAnApp } from './NotAnApp.js'
 import { Workspace } from './Workspace.js'
 
 function LocalApp() {
@@ -36,6 +40,12 @@ function LocalApp() {
     void request()
     return () => { controller.abort(); clearTimeout(timer) }
   }, [poll, busy, refresh])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    stayConnected(controller.signal)
+    return () => controller.abort()
+  }, [])
 
   async function save(settings: Settings) {
     const next = await api<Settings>('preferences', settings)
@@ -86,17 +96,25 @@ function LocalApp() {
     </div>
     {error && <button onClick={() => setRefresh(refresh + 1)}>Retry connection</button>}
   </main>
+  else if (state.scan.project.folder?.supported === false) content = <NotAnApp project={state.scan.project} busy={busy}
+    onChoose={choice => void perform(() => choose(choice))} onOpenProject={() => setPicking(true)} />
   else content = <Workspace key={state.scan.project.workspaceId ?? state.scan.project.name} project={state.scan.project} settings={state.settings} saving={busy}
     save={settings => void perform(() => save(settings), 'Settings saved.')} onOpenProject={() => setPicking(true)}
     onExport={() => void perform(downloadExport)} onRescan={project => setState(previous => previous && { ...previous, scan: { phase: 'ready', project } })} />
+
+  const projectName = state?.scan.phase === 'ready' ? state.scan.project.name : ''
+  useEffect(() => { document.title = projectName ? projectName + ' - Pabalu' : 'Pabalu' }, [projectName])
 
   return <>
     {error && <p className="app-message warning" role="alert">{error}</p>}
     {notice && <p className="app-message" role="status">{notice} <button className="text-button" onClick={() => setNotice('')}>Dismiss</button></p>}
     {content}
+    <Customizer />
   </>
 }
 
 createRoot(document.getElementById('root')!).render(bootstrap.mode === 'export'
-  ? <Workspace project={bootstrap.project} settings={defaults} saving={false} save={() => {}} />
-  : <LocalApp />)
+  ? <AppearanceProvider fixed={bootstrap.appearance ?? defaultAppearance}>
+      <Workspace project={bootstrap.project} settings={defaults} saving={false} save={() => {}} />
+    </AppearanceProvider>
+  : <AppearanceProvider><LocalApp /></AppearanceProvider>)

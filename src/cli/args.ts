@@ -1,7 +1,7 @@
 export type Arguments =
   | { command: 'help' | 'version' }
   | { command: 'github'; action: 'login' | 'logout' | 'repos' }
-  | { command: 'open'; path?: string; port: number; open: boolean }
+  | { command: 'open'; path?: string; port: number; open: boolean; browser: boolean }
   | { command: 'mcp'; path?: string }
   | { command: 'init'; path?: string; yes: boolean }
   | { command: 'export'; path?: string; output: string }
@@ -23,6 +23,7 @@ export function parseArgs(args: string[]): Arguments {
   let output = 'pabalu.html'
   let port = 0
   let open = true
+  let browser = false
   let positional = false
   for (; index < args.length; index++) {
     const arg = args[index]
@@ -32,6 +33,7 @@ export function parseArgs(args: string[]): Arguments {
       if (arg === '--version' || arg === '-v') return { command: 'version' }
       if (arg === '--yes' && command === 'init') { yes = true; continue }
       if (arg === '--no-open' && command === 'open') { open = false; continue }
+      if (arg === '--browser' && command === 'open') { browser = true; continue }
       if ((arg === '--port' || arg.startsWith('--port=')) && command === 'open') {
         const raw = arg === '--port' ? args[++index] : arg.slice(7)
         if (!raw || !/^\d{1,5}$/.test(raw) || Number(raw) > 65535) throw new Error('Use --port with a number from 0 to 65535.')
@@ -50,11 +52,11 @@ export function parseArgs(args: string[]): Arguments {
   }
   if (command === 'mcp') return { command, path }
   if (command === 'init') return { command, path, yes }
-  return command === 'open' ? { command, path, port, open } : { command, path, output }
+  return command === 'open' ? { command, path, port, open, browser } : { command, path, output }
 }
 
 export const help = `Usage
-  pabalu [path|github-url] [--port <number>] [--no-open]
+  pabalu [path|github-url] [--port <number>] [--browser | --no-open]
   pabalu export [path|github-url] [-o pabalu.html]
   pabalu github <login|logout|repos>
   pabalu mcp [path]
@@ -64,6 +66,8 @@ export const help = `Usage
 
 Open a local Next.js and Prisma project. With no path, choose a folder or
 try the sample in the browser. A port of 0 selects an available local port.
+Pabalu opens in its own window when Chrome or Edge is installed. Closing
+that window quits Pabalu. Use --browser for a normal browser tab.
 Export defaults to the current folder and contains source excerpts.
 Open public GitHub repositories as a guest. GitHub login for private
 repositories requires PABALU_GITHUB_CLIENT_ID.`
