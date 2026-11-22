@@ -1,13 +1,14 @@
 import { Node, type Node as AstNode } from 'ts-morph'
-import { functionNode, references, staticKey } from '../project/syntax.js'
+import { functionNode, importSite, references, staticKey, unwrap } from '../project/syntax.js'
 import type { Walker } from './walker.js'
 import { joinValues } from './join.js'
-import { functionScope, functionValue, parameterValue } from './bindings.js'
-import { prismaCall } from './queries.js'
-import { alternatives, capabilities, clone, empty, external, opaque, primitive, promise, properties, settle, shape, truth, unknown, type Frame, type Value } from './values.js'
+import { errorBuiltins, functionScope, functionValue, parameterValue } from './bindings.js'
+import { isModelQuery, prismaCall } from './queries.js'
+import { alternatives, capabilities, clone, data, dataOnly, empty, external, opaque, primitive, promise, properties, settle, shape, truth, unknown, type Frame, type Value } from './values.js'
 
 const terminators = new Set(['redirect','permanentRedirect','notFound','forbidden','unauthorized'])
 const collections = new Set(['map','flatMap','filter','forEach','find','findIndex','some','every','reduce','reduceRight','sort','toSorted'])
+const arrayMutators = new Set(['push','unshift','splice','fill'])
 const authKeys = new Set(['auth','signIn','signOut','handlers'])
 
 export function member(walk: Walker, receiver: Value, key: string | undefined, site: AstNode, frame: Frame, read = true): Frame[] {
@@ -18,6 +19,12 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
     return [settle(frame, { kind:'delegate', model:key })]
   }
   if (key === undefined) {
+    if ((receiver.kind === 'object' || receiver.kind === 'array') && dataOnly(receiver,frame)) {
+      const items = receiver.kind === 'object' ? [...properties(receiver,frame).values()] :
+        [...receiver.entries,...(frame.objects.get(receiver)?.values() ?? [])]
+      return [settle(frame,joinValues([...items,empty],undefined,frame))]
+    }
+    if (receiver.kind === 'data') return [settle(frame,data)]
     if (receiver.kind === 'object' || receiver.kind === 'array') {
       walk.report(site, 'Dynamic dispatch may reach a local function, client, or getter', frame)
       return [settle(frame, unknown)]
@@ -35,10 +42,15 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
       })
       return [settle(frame, receiver.open ? unknown : key === 'toString' ? { kind:'method', receiver, name:key } : empty)]
     }
-    case 'array':
-      if (/^\d+$/.test(key)) return [settle(frame, receiver.entries[Number(key)] ?? (receiver.open ? unknown : empty))]
-      if (key === 'length' && !receiver.open) return [settle(frame, primitive(receiver.entries.length))]
+    case 'array': {
+      const changes = frame.objects.get(receiver)
+      const item = changes?.get(key) ?? receiver.entries[Number(key)] ?? (receiver.open ? receiver.entries[0] ?? unknown : empty)
+      const dynamic = changes?.get('[dynamic]')
+      if (/^\d+$/.test(key) || changes?.has(key)) return [settle(frame,dynamic
+        ? joinValues([item,dynamic],() => walk.report(site,'Array values may hide additional effects',frame),frame) : item)]
+      if (key === 'length' && !receiver.open && !changes) return [settle(frame, primitive(receiver.entries.length))]
       break
+    }
     case 'class': {
       const candidate = receiver.node.getMembers().find(item => 'isStatic' in item && item.isStatic() && 'getNameNode' in item && staticKey(item.getNameNode()) === key)
       if (candidate) {
@@ -87,6 +99,12 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
 }
 
 export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode, frame: Frame, observe: boolean, receiver?: Value, construct = false): Frame[] {
+  if (!isModelQuery(walk,target)) walk.otherInvocations.add(site)
+  if (target.kind === 'builtin' && target.name === 'Error.super') {
+    walk.externalCalls.add(site)
+    if (args.some(arg => capabilities(arg,frame))) walk.report(site,'Error constructor receives a Prisma capability',frame)
+    return [settle(frame,frame.receiver ?? data)]
+  }
   if (target.kind === 'operation' && !['call','bind','apply'].includes(target.name)) return prismaCall(walk, target, args, site, frame, observe)
   if (target.kind === 'fn') return local(walk, target, args, site, frame, observe, receiver, construct)
   if (target.kind === 'class' && construct) return instantiate(walk, target, args, site, frame)
@@ -97,6 +115,15 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
       if (name === 'call') return walk.invoke(base, args.slice(1), site, frame, observe, args[0])
       if (name === 'apply' && (args[1]?.kind === 'array' && !args[1].open || !args[1])) {
         return walk.invoke(base, args[1]?.kind === 'array' ? args[1].entries : [], site, frame, observe, args[0])
+      }
+    }
+    if (base.kind === 'array' && arrayMutators.has(name)) {
+      const items = name === 'splice' ? args.slice(2) : name === 'fill' ? args.slice(0,1) : args
+      if (items.length) {
+        const fields = new Map(frame.objects.get(base))
+        fields.set('[dynamic]',joinValues([fields.get('[dynamic]') ?? empty,...items],() =>
+          walk.report(site,'Array mutation may hide additional effects',frame),frame))
+        frame.objects.set(base,fields)
       }
     }
     if (collections.has(name) && (base.kind === 'array' || (base.kind === 'typed' && (base.type ?? base.node.getType()).isArray()))) {
@@ -144,6 +171,7 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
 
 function externalReceiver(receiver: Value): boolean {
   switch (receiver.kind) {
+    case 'data':
     case 'external':
     case 'builtin':
     case 'primitive':
@@ -223,12 +251,21 @@ function local(walk: Walker, target: Extract<Value,{ kind:'fn' }>, args: Value[]
   }
 }
 
+export function hasBuiltinErrorBase(node: Extract<Value,{kind:'class'}>['node']) {
+  const heritage = node.getExtends()
+  if (!heritage) return false
+  const base = unwrap(heritage.getExpression())
+  return Node.isIdentifier(base) && errorBuiltins.has(base.getText()) && !importSite(base) &&
+    !references(base).some(decl => decl.getSourceFile().getFilePath().startsWith('/project/'))
+}
+
 function instantiate(walk: Walker, target: Extract<Value,{ kind:'class' }>, args: Value[], site: AstNode, frame: Frame) {
   const node = target.node
   const props = new Map<string,Value>()
   const setters = new Map<string,Value>()
-  const instance: Value = { kind:'object', props, setters, open:!!node.getExtends() }
-  if (node.getExtends()) walk.report(site, 'Class inheritance may reach additional constructors or members', frame)
+  const inherited = !!node.getExtends() && !hasBuiltinErrorBase(node)
+  const instance: Value = { kind:'object', props, setters, open:inherited }
+  if (inherited) walk.report(site, 'Class inheritance may reach additional constructors or members', frame)
   for (const item of node.getMembers()) {
     if (!('getNameNode' in item) || ('isStatic' in item && item.isStatic())) continue
     const name = staticKey(item.getNameNode())
@@ -261,8 +298,9 @@ function collection(walk: Walker, base: Value, name: string, args: Value[], site
   walk.flow.step(site,'external','Array.' + name,frame)
   const callback = args[0]
   if (!callback) return [settle(frame, external)]
-  const items = base.kind === 'array' ? base.entries : []
-  const exact = base.kind === 'array' && !base.open
+  const changes = frame.objects.get(base)
+  const items = base.kind === 'array' ? [...base.entries,...(changes?.values() ?? [])] : []
+  const exact = base.kind === 'array' && !base.open && !changes
   if (exact && (items.length === 0 || (name.startsWith('reduce') && items.length === 1 && args.length === 1) || (['sort','toSorted'].includes(name) && items.length < 2))) {
     return [settle(frame, external)]
   }
@@ -281,11 +319,40 @@ function externalCall(walk: Walker, target: Value, args: Value[], site: AstNode,
   const risk = args.some(arg => capabilities(arg, frame)) || capabilities(target, frame)
   if (risk) walk.report(site, 'External call may reach Prisma effects through a passed or retained client', frame)
   walk.flow.step(site, 'external', site.getText().slice(0,180), frame)
-  const value: Value = { kind:'external', ...(risk && {risk:true}) }
+  const value = risk ? { kind:'external' as const, risk:true } : dataResult(target,site)
   return [
     settle(frame,value),
     ...(frame.capture ? [walk.stop(site,clone(frame),'Call may throw')] : []),
   ]
+}
+
+function dataResult(target: Value, site: AstNode): Value {
+  if (target.kind === 'builtin') {
+    switch (target.name) {
+      case 'String': return { kind:'data',family:'string' }
+      case 'Number': return { kind:'data',family:'number' }
+      case 'Boolean': return { kind:'data',family:'boolean' }
+      case 'Date': return { kind:'data',family:'date' }
+      case 'RegExp': return { kind:'data',family:'regexp' }
+    }
+    if (errorBuiltins.has(target.name)) return data
+  }
+  if (target.kind === 'method') {
+    const { receiver, name } = target
+    const callee = Node.isCallExpression(site) ? unwrap(site.getExpression()) : undefined
+    const base = callee && (Node.isPropertyAccessExpression(callee) || Node.isElementAccessExpression(callee))
+      ? callee.getExpression() : undefined
+    const type = base && base.getType()
+    const string = (receiver.kind === 'data' && receiver.family === 'string') ||
+      (receiver.kind === 'primitive' && typeof receiver.value === 'string') ||
+      (type && (type.isString() || type.isStringLiteral()))
+    if (string && name === 'split') return { kind:'array',entries:[{kind:'data',family:'string'}],open:true }
+    if (string && /^(?:trim(?:Start|End)?|to(?:Upper|Lower|LocaleUpper|LocaleLower)Case|slice|substring|substr|replace(?:All)?|concat|repeat|pad(?:Start|End)|normalize)$/.test(name)) {
+      return { kind:'data',family:'string' }
+    }
+    if (receiver.kind === 'data' || receiver.kind === 'primitive') return data
+  }
+  return external
 }
 
 function auth(walk: Walker, boundary: NonNullable<Extract<Value,{kind:'external'}>['auth']>, args: Value[], site: AstNode, frame: Frame): Frame[] {

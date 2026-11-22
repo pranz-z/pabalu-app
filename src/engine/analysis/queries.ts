@@ -1,12 +1,17 @@
 import type { Node } from 'ts-morph'
 import type { Model } from '../../shared/index.js'
 import type { Walker } from './walker.js'
-import { alternatives, clone, empty, external, promise, shape, type Frame, type Value } from './values.js'
+import { alternatives, clone, data, empty, external, promise, shape, type Frame, type Value } from './values.js'
 
 const reads = new Set(['findUnique', 'findUniqueOrThrow', 'findFirst', 'findFirstOrThrow', 'findMany', 'count', 'aggregate', 'groupBy'])
 const writes = new Set(['create', 'createMany', 'createManyAndReturn', 'update', 'updateMany', 'updateManyAndReturn', 'upsert', 'delete', 'deleteMany'])
 const relations = new Set(['include', 'select', 'where', 'orderBy'])
 const logical = new Set(['AND', 'OR', 'NOT', 'some', 'every', 'none', 'is', 'isNot'])
+
+export function isModelQuery(walk: Walker, target: Value): boolean {
+  return target.kind === 'operation' && !target.client && walk.byAccessor.has(target.model ?? '') &&
+    (reads.has(target.name) || writes.has(target.name))
+}
 
 export function prismaCall(walk: Walker, op: Extract<Value,{ kind:'operation' }>, args: Value[], site: Node, frame: Frame, observe: boolean): Frame[] {
   walk.covered.add(site)
@@ -32,6 +37,7 @@ export function prismaCall(walk: Walker, op: Extract<Value,{ kind:'operation' }>
     walk.report(site, 'Cannot resolve Prisma model operation ' + (op.model ?? '[dynamic]') + '.' + op.name, frame)
     return [{ ...frame, value: external }]
   }
+  walk.queryCalls.add(site)
   const failure = frame.capture ? clone(frame) : undefined
   if (reads.has(op.name)) walk.flow.read(site, model.name, op.name, frame)
   else walk.flow.write(site, model.name, op.name, frame)
@@ -47,7 +53,7 @@ export function prismaCall(walk: Walker, op: Extract<Value,{ kind:'operation' }>
       }
     }
   }
-  const result: Frame[] = [{ ...frame, value: promise(frame,external) }]
+  const result: Frame[] = [{ ...frame, value: promise(frame,data) }]
   if (failure) result.push({ ...failure, predecessors: frame.predecessors, value: promise(failure,external,true) })
   return result
 }

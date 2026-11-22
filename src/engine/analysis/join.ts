@@ -1,4 +1,4 @@
-import { alternatives, empty, external, properties, unbound, unknown, type Frame, type Value } from './values.js'
+import { alternatives, data, dataOnly, empty, external, unbound, unknown, type Frame, type Value } from './values.js'
 
 export function sameValue(left: Value, right: Value): boolean {
   if (left === right) return true
@@ -6,6 +6,7 @@ export function sameValue(left: Value, right: Value): boolean {
     case 'alternatives': return right.kind === left.kind && left.items.length === right.items.length &&
       left.items.every(item => right.items.some(candidate => sameValue(item,candidate)))
     case 'primitive': return right.kind === left.kind && Object.is(left.value, right.value)
+    case 'data': return right.kind === left.kind && left.family === right.family
     case 'typed': return right.kind === left.kind && left.node === right.node && left.type === right.type
     case 'external': return right.kind === left.kind && left.module === right.module && left.name === right.name &&
       left.risk === right.risk && left.auth === right.auth
@@ -40,12 +41,12 @@ function sameArguments(left: Value[] | undefined, right: typeof left): boolean {
 }
 
 function plain(value: Value): boolean {
-  return value.kind === 'primitive' || value.kind === 'typed' || value.kind === 'unknown' ||
+  return value.kind === 'primitive' || value.kind === 'data' || value.kind === 'typed' || value.kind === 'unknown' ||
     (value.kind === 'external' && !value.module && !value.name && !value.risk && !value.auth) ||
     (value.kind === 'method' && plain(value.receiver))
 }
 
-export function joinValues(values: Value[], overflow: () => void = () => {}): Value {
+export function joinValues(values: Value[], overflow: () => void = () => {}, frame?: Frame): Value {
   if (values.length && values.every(value => value === values[0])) return values[0]
   const items: Value[] = []
   const promises = new Map<string, Extract<Value,{ kind:'promise' }>>()
@@ -57,19 +58,21 @@ export function joinValues(values: Value[], overflow: () => void = () => {}): Va
       promises.set(key, previous ? {
         ...item,
         writes:new Set([...previous.writes].filter(write => item.writes.has(write))),
-        value:joinValues([previous.value,item.value],overflow),
+        value:joinValues([previous.value,item.value],overflow,frame),
       } : item)
     } else if (!items.some(previous => sameValue(previous,item))) {
       items.push(item)
     }
   }
   items.push(...promises.values())
-  const data = items.filter(plain)
-  if (data.length > 4) {
-    const widened = data.some(item => item.kind === 'unknown') ? unknown : external
-    return joinValues([...items.filter(item => !plain(item)), widened], overflow)
+  const scalars = items.filter(plain)
+  if (scalars.length > 4) {
+    const widened = scalars.some(item => item.kind === 'unknown') ? unknown :
+      scalars.every(item => item.kind === 'primitive' || item.kind === 'data') ? data : external
+    return joinValues([...items.filter(item => !plain(item)), widened], overflow, frame)
   }
-  if (items.length > 16) {
+  // Preserve the identities of data containers so later writes remain visible through aliases.
+  if (items.length > 16 && (!frame || items.some(item => !dataOnly(item,frame)))) {
     overflow()
     return unknown
   }
@@ -77,10 +80,10 @@ export function joinValues(values: Value[], overflow: () => void = () => {}): Va
   return { kind:'alternatives', items }
 }
 
-function mergeMap<K>(left: Map<K, Value>, right: Map<K, Value>, missing: (key: K) => Value, overflow: () => void) {
+function mergeMap<K>(left: Map<K, Value>, right: Map<K, Value>, missing: (key: K) => Value, overflow: () => void, frame: Frame) {
   const result = new Map<K, Value>()
   for (const key of new Set([...left.keys(), ...right.keys()])) {
-    result.set(key, joinValues([left.get(key) ?? missing(key), right.get(key) ?? missing(key)], overflow))
+    result.set(key, joinValues([left.get(key) ?? missing(key), right.get(key) ?? missing(key)], overflow, frame))
   }
   return result
 }
@@ -97,9 +100,6 @@ export function mergeFrames(paths: Frame[], overflow: (path: Frame) => void): Fr
     const report = () => overflow(path)
     const combined: Frame = {
       ...previous,
-      value:joinValues([previous.value, path.value], report),
-      env:mergeMap(previous.env, path.env, () => unbound, report),
-      globals:mergeMap(previous.globals, path.globals, name => ({kind:'cache',name}), report),
       writes:new Set([...previous.writes].filter(write => path.writes.has(write))),
       mayWrites:new Set([...previous.mayWrites, ...path.mayWrites]),
       objects:new Map(previous.objects),
@@ -113,10 +113,15 @@ export function mergeFrames(paths: Frame[], overflow: (path: Frame) => void): Fr
       }
     }
     for (const object of new Set([...previous.objects.keys(), ...path.objects.keys()])) {
-      if (object.kind !== 'object') continue
-      const left = properties(object, previous), right = properties(object, path)
-      combined.objects.set(object, left === right ? left : mergeMap(left, right, () => empty, report))
+      const base = object.kind === 'object' ? object.props : undefined
+      const left = previous.objects.get(object) ?? base ?? new Map<string, Value>()
+      const right = path.objects.get(object) ?? base ?? new Map<string, Value>()
+      combined.objects.set(object, left === right ? left : mergeMap(left, right, key =>
+        object.kind === 'array' && /^\d+$/.test(key) ? object.entries[Number(key)] ?? empty : empty, report, combined))
     }
+    combined.value = joinValues([previous.value, path.value], report, combined)
+    combined.env = mergeMap(previous.env, path.env, () => unbound, report, combined)
+    combined.globals = mergeMap(previous.globals, path.globals, name => ({kind:'cache',name}), report, combined)
     groups.set(key, combined)
   }
   return [...groups.values()]

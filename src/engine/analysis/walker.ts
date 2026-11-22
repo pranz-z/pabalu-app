@@ -42,6 +42,8 @@ export function context(project: Project, models: Model[], generated: Set<string
 export class Walker {
   readonly flow = new Flow()
   readonly escapedAssignments = new Set<Node>()
+  readonly queryCalls = new Set<Node>()
+  readonly otherInvocations = new Set<Node>()
   readonly externalCalls = new Set<Node>()
   readonly covered = new Set<Node>()
   private readonly tails: Frame[] = []
@@ -142,6 +144,10 @@ export class Walker {
 
   markDead(node: Node) {
     this.dead.add(node)
+  }
+
+  get queryResults() {
+    return new Set([...this.queryCalls].filter(site => !this.otherInvocations.has(site)))
   }
 
   get unreachable() {

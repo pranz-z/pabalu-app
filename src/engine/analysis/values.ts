@@ -9,6 +9,7 @@ export type Value =
   | { kind: 'external'; module?: string; name?: string; risk?: boolean; auth?: { key: string; config: Value } }
   | { kind: 'builtin'; name: string }
   | { kind: 'primitive'; value: string | number | boolean | null | undefined }
+  | { kind: 'data'; family?: 'string' | 'number' | 'boolean' | 'date' | 'regexp' }
   | { kind: 'typed'; node: Node; type?: import('ts-morph').Type }
   | { kind: 'fn'; node: FunctionNode; receiver?: Value; bound?: Value[]; closure?: Map<Node, Value> }
   | { kind: 'class'; node: import('ts-morph').ClassDeclaration | import('ts-morph').ClassExpression }
@@ -24,6 +25,7 @@ export type Value =
 
 export const unbound: Value = { kind: 'unbound' }
 export const unknown: Value = { kind: 'unknown' }
+export const data: Value = { kind:'data' }
 export const external: Value = { kind: 'external' }
 export const client: Value = { kind: 'client' }
 export const primitive = (value: Extract<Value, { kind: 'primitive' }>['value']): Value => ({ kind: 'primitive', value })
@@ -79,7 +81,7 @@ export function nullish(value: Value): boolean | undefined {
   if (value.kind === 'alternatives') return common(value.items.map(nullish))
   if (value.kind === 'primitive') return value.value == null
   if (value.kind === 'cache') return true
-  if (opaque(value) || value.kind === 'method') return undefined
+  if (opaque(value) || value.kind === 'method' || (value.kind === 'data' && !value.family)) return undefined
   return false
 }
 
@@ -104,12 +106,34 @@ export function capabilities(value: Value, frame: Frame, seen = new Set<Value>()
     }) === true
   }
   if (value.kind === 'object') return [...properties(value, frame).values()].some(item => capabilities(item, frame, seen))
-  if (value.kind === 'array') return value.entries.some(item => capabilities(item, frame, seen))
+  if (value.kind === 'array') return [...value.entries,...(frame.objects.get(value)?.values() ?? [])]
+    .some(item => capabilities(item,frame,seen))
   return false
 }
 
 export function properties(value: Extract<Value,{ kind: 'object' }>, frame: Frame) {
   return frame.objects.get(value) ?? value.props
+}
+
+export function dataOnly(value: Value, frame: Frame, seen = new Set<Value>()): boolean {
+  if (seen.has(value)) return true
+  seen.add(value)
+  switch (value.kind) {
+    case 'data':
+    case 'primitive': return true
+    case 'typed': {
+      const type = value.type ?? value.node.getType()
+      const parts = type.isUnion() ? type.getUnionTypes() : [type]
+      return parts.every(part => part.isString() || part.isStringLiteral() || part.isNumber() ||
+        part.isNumberLiteral() || part.isBoolean() || part.isBooleanLiteral() || part.isNull() || part.isUndefined())
+    }
+    case 'alternatives': return value.items.every(item => dataOnly(item,frame,seen))
+    case 'object': return !value.open && !value.setters?.size &&
+      [...properties(value,frame).values()].every(item => dataOnly(item,frame,seen))
+    case 'array': return !value.open && value.entries.every(item => dataOnly(item,frame,seen)) &&
+      [...(frame.objects.get(value)?.values() ?? [])].every(item => dataOnly(item,frame,seen))
+    default: return false
+  }
 }
 
 export function typedShape(node: Node, original = node.getType()): Map<string, Value> | undefined {

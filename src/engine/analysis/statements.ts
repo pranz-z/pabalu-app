@@ -262,7 +262,7 @@ function loopHeader(path: Frame) {
     if (value.kind === 'object') {
       pending.push(...properties(value,frame).values(), ...(value.setters?.values() ?? []))
     } else if (value.kind === 'alternatives') pending.push(...value.items)
-    else if (value.kind === 'array') pending.push(...value.entries)
+    else if (value.kind === 'array') pending.push(...value.entries,...(frame.objects.get(value)?.values() ?? []))
     else if (value.kind === 'promise') pending.push(value.value)
     else if (value.kind === 'external' && value.auth) pending.push(value.auth.config)
     else if (value.kind === 'method') pending.push(value.receiver)
@@ -295,7 +295,8 @@ function iterator(walk: Walker, node: import('ts-morph').ForOfStatement | import
   return walk.eval(node.getExpression(),frame).flatMap(start => {
     if (start.kind !== 'next') return [start]
     const iterable = start.value
-    const exact = Node.isForOfStatement(node) && iterable.kind === 'array' && !iterable.open
+    const changes = start.objects.get(iterable)
+    const exact = Node.isForOfStatement(node) && iterable.kind === 'array' && !iterable.open && !changes
     if (exact && !iterable.entries.length) { walk.markDead(body); return [start] }
     walk.flow.step(node.getExpression(),'check',node.getExpression().getText(),start)
 
@@ -315,8 +316,15 @@ function iterator(walk: Walker, node: import('ts-morph').ForOfStatement | import
 
     const first = clone(start,{edge:'item'})
     if (!exact) {
+      const entries = iterable.kind === 'array' && Node.isForOfStatement(node) ?
+        [...iterable.entries,...(changes?.values() ?? [])] : []
+      const expression = node.getExpression()
+      const element = Node.isForOfStatement(node) ? expression.getType().getArrayElementType() : undefined
+      const typed: Value = element && !element.isAny() && !element.isUnknown() ? {kind:'typed',node:expression,type:element} : unknown
+      const value = entries.length ? joinValues(entries,() =>
+        walk.report(node,'Iterable values may hide additional effects',start),start) : typed
       const outcomes = loopDataflow(walk,node,first,path => {
-        const step = item(path,unknown)
+        const step = item(path,value)
         if (step.back) step.exits.push(clone(step.back,{edge:'done'}))
         return step
       },false)

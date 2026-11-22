@@ -2,8 +2,6 @@ import { Node, SyntaxKind, type Project } from 'ts-morph'
 import { annotatedTransaction, prismaModule } from '../project/prisma.js'
 import { accessedKey, bindingSource, functionNode, importSite, isWriteOperator, references, staticKey, unwrap } from '../project/syntax.js'
 
-const queryNames = /^(?:find\w*|count|aggregate\w*|groupBy|create\w*|update\w*|upsert\w*|delete\w*|\$\w+)$/
-
 export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
   const assignments = new Map<Node, Node[]>()
   const argumentsByParameter = new Map<Node, {call:Node; argument:Node}[]>()
@@ -11,12 +9,14 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
   const propertyWrites = new Map<Node, Node[]>()
   const returns = new Map<Node, Node[]>()
   const transactionParameters = new Set<Node>()
+  const calls: (import('ts-morph').CallExpression | import('ts-morph').NewExpression)[] = []
 
   function candidates(target: Node, seen = new Set<Node>(), inScope: (call: Node) => boolean = () => true): Node[] {
     target = unwrap(target)
-    if (seen.has(target) || seen.size >= 20) return []
+    if (seen.has(target) || seen.size >= 200) return []
     seen.add(target)
     if (functionNode(target)) return [target]
+    if (Node.isClassDeclaration(target) || Node.isClassExpression(target)) return target.getConstructors().filter(ctor => !!ctor.getBody())
     if (Node.isVariableDeclaration(target) && target.getInitializer()) return candidates(target.getInitializerOrThrow(),seen,inScope)
     if (Node.isConditionalExpression(target)) return [target.getWhenTrue(),target.getWhenFalse()].flatMap(node => candidates(node,seen,inScope))
     return [...references(target),...(assignments.get(target) ?? []),...argumentsFor(target,inScope)]
@@ -35,18 +35,7 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
         const fn = node.getFirstAncestor(ancestor => !!functionNode(ancestor))
         if (fn && value) returns.set(fn, [...(returns.get(fn) ?? []), value])
       }
-      if (Node.isCallExpression(node) || Node.isNewExpression(node)) {
-        for (const candidate of candidates(node.getExpression())) {
-          functionNode(candidate)?.getParameters().forEach((parameter,index) => {
-            const argument = node.getArguments()[index]
-            if (argument) {
-              const values = argumentsByParameter.get(parameter) ?? []
-              values.push({call:node,argument})
-              argumentsByParameter.set(parameter,values)
-            }
-          })
-        }
-      }
+      if (Node.isCallExpression(node) || Node.isNewExpression(node)) calls.push(node)
       if (Node.isCallExpression(node) && accessedKey(node.getExpression()) === '$transaction') {
         const target = node.getArguments()[0]
         if (target) {
@@ -72,7 +61,25 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
     })
   }
 
-  function forEntry(inScope: (call: Node) => boolean) {
+  // Collect assignments before resolving call targets, including aliases in other modules.
+  for (const call of calls) {
+    for (const candidate of candidates(call.getExpression())) {
+      functionNode(candidate)?.getParameters().forEach((parameter,index) => {
+        const argument = call.getArguments()[index]
+        if (!argument) return
+        const values = argumentsByParameter.get(parameter) ?? []
+        values.push({call,argument})
+        argumentsByParameter.set(parameter,values)
+      })
+    }
+  }
+
+  function returnedValues(candidate: Node) {
+    const body = functionNode(candidate)?.getBody()
+    return body && !Node.isBlock(body) ? [body] : returns.get(candidate) ?? []
+  }
+
+  function forEntry(inScope: (call: Node) => boolean, queryResults: ReadonlySet<Node>) {
     const directCapabilities = new WeakMap<Node, boolean>()
     const containedCapabilities = new WeakMap<Node, boolean>()
 
@@ -106,18 +113,10 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
           const target = unwrap(node.getExpression())
           const name = accessedKey(target)
           if (name === '$extends' && (Node.isPropertyAccessExpression(target) || Node.isElementAccessExpression(target))) pending.push(target.getExpression())
-          else if (!name || !queryNames.test(name)) {
-            for (const candidate of [target, ...references(target)]) {
-              const fn = functionNode(candidate)
-              const body = fn?.getBody()
-              if (body && !Node.isBlock(body)) pending.push(body)
-              pending.push(...(returns.get(candidate) ?? []))
-              if (Node.isVariableDeclaration(candidate) && candidate.getInitializer()) {
-                const init = candidate.getInitializerOrThrow()
-                if (functionNode(init)) pending.push(...(returns.get(init) ?? []), ...(!Node.isBlock(functionNode(init)!.getBody() ?? init) ? [functionNode(init)!.getBody() ?? init] : []))
-              }
-            }
-            if (contents) pending.push(...node.getArguments())
+          else {
+            const local = candidates(target,new Set(),inScope)
+            for (const candidate of local) pending.push(...returnedValues(candidate))
+            if (contents && !queryResults.has(node)) pending.push(...node.getArguments())
           }
         } else if (Node.isIdentifier(node)) {
           pending.push(...references(node))
@@ -187,17 +186,38 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
             if (capability(target) || args.some(arg => capability(arg,true))) return true
             enqueue(target)
             for (const arg of args) enqueue(arg)
-          } else if (!capability(target)) {
+          } else {
             const local = candidates(target,new Set(),inScope)
-            for (const candidate of local) {
-              const body = functionNode(candidate)?.getBody()
-              if (body && !Node.isBlock(body)) enqueue(body)
-              for (const value of returns.get(candidate) ?? []) enqueue(value)
-            }
+            for (const candidate of local) for (const value of returnedValues(candidate)) enqueue(value)
             // Opaque wrappers can return an argument or a value containing it.
-            if (!local.length) for (const arg of args) enqueue(arg)
+            if (!local.length && !queryResults.has(node) && !capability(target)) for (const arg of args) enqueue(arg)
           }
           continue
+        }
+        if (!executing) {
+          if (Node.isConditionalExpression(node)) {
+            enqueue(node.getWhenTrue())
+            enqueue(node.getWhenFalse())
+            continue
+          }
+          if (Node.isBinaryExpression(node)) {
+            const operator = node.getOperatorToken().getKind()
+            if ([SyntaxKind.BarBarToken, SyntaxKind.QuestionQuestionToken, SyntaxKind.AmpersandAmpersandToken,
+                 SyntaxKind.BarBarEqualsToken, SyntaxKind.QuestionQuestionEqualsToken, SyntaxKind.AmpersandAmpersandEqualsToken].includes(operator)) {
+              enqueue(node.getLeft())
+              enqueue(node.getRight())
+            } else if (operator === SyntaxKind.EqualsToken || operator === SyntaxKind.CommaToken) {
+              enqueue(node.getRight())
+            }
+            continue
+          }
+          if (Node.isTemplateExpression(node) || Node.isTypeOfExpression(node) || Node.isVoidExpression(node) ||
+              Node.isPrefixUnaryExpression(node) || Node.isPostfixUnaryExpression(node) || Node.isDeleteExpression(node)) continue
+          if (Node.isElementAccessExpression(node)) {
+            for (const declaration of references(node)) enqueue(declaration)
+            enqueue(node.getExpression())
+            continue
+          }
         }
         if (executing && Node.isReturnStatement(node) && node.getExpression() && capability(node.getExpressionOrThrow(),true)) return true
         if (Node.isIdentifier(node) || Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node)) {

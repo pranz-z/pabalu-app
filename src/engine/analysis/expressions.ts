@@ -2,8 +2,9 @@ import { Node, SyntaxKind, ts, type Node as AstNode } from 'ts-morph'
 import { accessedKey, functionNode, isWriteOperator, staticKey, unwrap } from '../project/syntax.js'
 import { joinValues } from './join.js'
 import { assign, functionValue, identifier } from './bindings.js'
+import { hasBuiltinErrorBase } from './invocations.js'
 import type { Walker } from './walker.js'
-import { alternatives, empty, external, nullish, opaque, primitive, promise, properties, settle, shape, truth, unknown, type Frame, type Value } from './values.js'
+import { alternatives, data, empty, external, nullish, opaque, primitive, promise, properties, settle, shape, truth, unknown, type Frame, type Value } from './values.js'
 
 export function evaluate(walk: Walker, input: AstNode, frame: Frame, observe = false): Frame[] {
   if (frame.kind !== 'next') return [frame]
@@ -13,16 +14,26 @@ export function evaluate(walk: Walker, input: AstNode, frame: Frame, observe = f
 function expression(walk: Walker, input: AstNode, frame: Frame, observe: boolean): Frame[] {
   const node = unwrap(input)
   if (Node.isAsExpression(input) || Node.isTypeAssertion(input)) {
-    return walk.eval(input.getExpression(), frame, observe).map(path => path.kind === 'next' && opaque(path.value)
-      ? settle(path, { kind:'typed', node:input }) : path)
+    return walk.eval(input.getExpression(), frame, observe).map(path =>
+      path.kind === 'next' && opaque(path.value) && !(path.value.kind === 'external' && path.value.risk)
+        ? settle(path, { kind:'typed', node:input }) : path)
   }
   if (node !== input) return walk.eval(node, frame, observe)
   if (Node.isIdentifier(node)) return identifier(walk, node, frame)
+  if (node.getKind() === SyntaxKind.SuperKeyword) {
+    const owner = node.getFirstAncestor(ancestor => Node.isClassDeclaration(ancestor) || Node.isClassExpression(ancestor))
+    const parent = node.getParent()
+    if (owner && (Node.isClassDeclaration(owner) || Node.isClassExpression(owner)) && hasBuiltinErrorBase(owner) &&
+        Node.isCallExpression(parent) && parent.getExpression() === node) {
+      return [settle(frame,{kind:'builtin',name:'Error.super'})]
+    }
+  }
   if (Node.isThisExpression(node)) return [settle(frame, frame.receiver ?? unknown)]
   if (Node.isTrueLiteral(node) || Node.isFalseLiteral(node)) return [settle(frame, primitive(Node.isTrueLiteral(node)))]
   if (Node.isNullLiteral(node)) return [settle(frame, primitive(null))]
   if (Node.isStringLiteral(node) || Node.isNoSubstitutionTemplateLiteral(node) || Node.isNumericLiteral(node)) return [settle(frame, primitive(node.getLiteralValue()))]
-  if (Node.isRegularExpressionLiteral(node) || Node.isBigIntLiteral(node)) return [settle(frame, external)]
+  if (Node.isRegularExpressionLiteral(node)) return [settle(frame, {kind:'data',family:'regexp'})]
+  if (Node.isBigIntLiteral(node)) return [settle(frame, data)]
   const fn = functionNode(node)
   if (fn) return [settle(frame, functionValue(fn,frame))]
   if (Node.isClassExpression(node)) return [settle(frame, {kind:'class',node})]

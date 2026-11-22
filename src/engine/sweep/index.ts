@@ -8,6 +8,7 @@ export interface Coverage {
   covered: ReadonlySet<Node>
   unreachable: ReadonlySet<Node>
   externalCalls: ReadonlySet<Node>
+  queryResults: ReadonlySet<Node>
   escapedAssignments: ReadonlySet<Node>
 }
 
@@ -16,7 +17,7 @@ export function createSweep(project: Project, generated: ReadonlySet<string>) {
   function scan(entry: Entry, coverage: Coverage, report: (node: Node, reason: string) => void) {
     const calls: { node:Node; target:Node; args:Node[]; eager:boolean }[] = []
     const inspected: Node[] = []
-    const providers: { node:Node; key:string; sections:Node[] }[] = []
+    const providers = new Map<Node, string>()
     const visited = new Set<Node>()
     const eagerVisited = new Set<Node>()
     const pending: { node: Node; eager: boolean }[] = entry.roots.map(node => ({node,eager:false}))
@@ -39,8 +40,10 @@ export function createSweep(project: Project, generated: ReadonlySet<string>) {
         for (const section of authSections(scope.config, new Set(['callbacks','events']))) push(section)
         if (scope.key === 'signIn' || scope.key === 'handlers') {
           const sections = authSections(scope.config,new Set(['providers']))
-          providers.push({node,key:scope.key,sections})
-          for (const provider of sections) push(provider)
+          for (const provider of sections) {
+            providers.set(provider,scope.key)
+            push(provider,true)
+          }
         }
       } else if (reference) {
         for (const decl of references(node)) {
@@ -95,7 +98,7 @@ export function createSweep(project: Project, generated: ReadonlySet<string>) {
         !!call.getFirstAncestor(ancestor => !!functionNode(ancestor) && visited.has(ancestor))
       scopedCalls.set(call,inScope)
       return inScope
-    })
+    }, coverage.queryResults)
     const escaped = new Map<Node, boolean>()
     const reachesCallback = (node: Node) => {
       const previous = escaped.get(node)
@@ -105,9 +108,8 @@ export function createSweep(project: Project, generated: ReadonlySet<string>) {
       return result
     }
 
-    for (const {node, key, sections} of providers) {
-      if (sections.some(reachesCallback)) report(node,'NextAuth ' + key + ' may reach an effect in authorize')
-    }
+    const provider = [...providers].find(([section]) => reachesCallback(section))
+    if (provider) report(entry.site,'NextAuth ' + provider[1] + ' may reach an effect in authorize')
     for (const {node, target, args, eager} of calls) {
       if (!coverage.covered.has(node) || coverage.externalCalls.has(node)) {
         if (capability(target) || args.some(arg => capability(arg, true))) {

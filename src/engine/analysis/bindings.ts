@@ -6,9 +6,11 @@ import type { Walker } from './walker.js'
 import { joinValues } from './join.js'
 import { capabilities, clone, empty, properties, settle, shape, unknown, type Frame, type Value } from './values.js'
 
-const builtins = new Set(['Array','ArrayBuffer','BigInt','Boolean','Date','Error','EvalError','Function','Intl','JSON',
-  'Map','Math','Number','Object','Promise','RangeError','ReferenceError','Reflect','RegExp','Set','String','Symbol',
-  'SyntaxError','TypeError','URIError','URL','URLSearchParams','WeakMap','WeakSet','FormData','Blob','File','Request',
+export const errorBuiltins = new Set(['Error','AggregateError','EvalError','RangeError','ReferenceError','SyntaxError','TypeError','URIError','SuppressedError'])
+
+const builtins = new Set(['Array','ArrayBuffer','BigInt','Boolean','Date',...errorBuiltins,'Function','Intl','JSON',
+  'Map','Math','Number','Object','Promise','Reflect','RegExp','Set','String','Symbol',
+  'URL','URLSearchParams','WeakMap','WeakSet','FormData','Blob','File','Request',
   'Response','Headers','TextEncoder','TextDecoder','Buffer','console','crypto','fetch','globalThis','process',
   'structuredClone','setTimeout','setInterval','clearTimeout','clearInterval','queueMicrotask','performance',
   'parseInt','parseFloat','isNaN','isFinite','String','encodeURIComponent','decodeURIComponent','AbortController',
@@ -213,6 +215,18 @@ function writeProperty(walk: Walker, site: Node, receiver: Value, key: string | 
     if (capabilities(value,frame)) walk.report(site,'Dynamic assignment may store a Prisma client',frame)
     walk.escapedAssignments.add(site)
     return [settle(frame,value), ...setters]
+  }
+  if (receiver.kind === 'array') {
+    // An index assignment may change the values an alias can subsequently read.
+    const fields = new Map(frame.objects.get(receiver))
+    const name = key ?? '[dynamic]'
+    const previous = fields.get(name)
+    fields.set(name, key === undefined && previous ? joinValues([previous,value],() =>
+      walk.report(site,'Dynamic array assignment may hide additional effects',frame),frame) : value)
+    frame.objects.set(receiver,fields)
+    if (capabilities(value,frame)) walk.report(site,'Array assignment may store a Prisma client',frame)
+    walk.escapedAssignments.add(site)
+    return [settle(frame,value)]
   }
   if (receiver.kind === 'class' && key !== undefined) {
     const member = receiver.node.getMembers().find(item =>

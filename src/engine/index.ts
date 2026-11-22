@@ -24,7 +24,7 @@ export async function scanProject(root: string): Promise<ProjectFacts> {
       walker.report(entry.site,'Unable to complete precise analysis. Additional effects may be reachable.')
     }
     try {
-      sweep.scan(entry,{covered:walker.covered,unreachable:walker.unreachable,externalCalls:walker.externalCalls,escapedAssignments:walker.escapedAssignments}, (node,reason) => walker.report(node,reason))
+      sweep.scan(entry,{covered:walker.covered,unreachable:walker.unreachable,externalCalls:walker.externalCalls,queryResults:walker.queryResults,escapedAssignments:walker.escapedAssignments}, (node,reason) => walker.report(node,reason))
     } catch {
       walker.report(entry.site,'Unable to complete the reference sweep. Additional effects may be reachable.')
     }
