@@ -16,6 +16,7 @@ export interface ProjectView {
   name: string
   facts: ProjectFacts
   sources: SourceFile[]
+  readOnly?: boolean
   snippets?: Record<string, Snippet>
 }
 
@@ -30,6 +31,7 @@ export interface LocalState {
   scan: ScanStatus
   hasPath: boolean
   folder: string
+  githubConfigured: boolean
   preview?: ProjectView
   previewPending?: boolean
 }

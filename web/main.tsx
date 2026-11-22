@@ -4,7 +4,7 @@ import '@xyflow/react/dist/style.css'
 import './style.css'
 import type { LocalState, ScanStatus } from '../src/shared/local.js'
 import { defaults, type Preferences, type Settings } from '../src/shared/preferences.js'
-import { api, bootstrap } from './api.js'
+import { api, bootstrap, downloadExport } from './api.js'
 import { Onboarding, ProjectPicker, type ProjectChoice } from './Onboarding.js'
 import { Workspace } from './Workspace.js'
 
@@ -72,15 +72,23 @@ function LocalApp() {
   else if (picking || state.scan.phase === 'idle' || state.scan.phase === 'error') content = <main className="setup">
     <h1>Open a project</h1>
     {state.scan.phase === 'error' && <p className="warning" role="alert">{state.scan.message}</p>}
-    <ProjectPicker folder={state.folder} busy={busy || state.scan.phase === 'scanning'} onChoose={choice => void perform(() => choose(choice))} />
-    {state.scan.phase === 'ready' && <button onClick={() => setPicking(false)}>Back to project</button>}
+    <ProjectPicker folder={state.folder} githubConfigured={state.githubConfigured} busy={busy} onChoose={choice => void perform(() => choose(choice))} />
+    {(state.scan.phase === 'ready' || state.scan.phase === 'scanning') && <button onClick={() => setPicking(false)}>Back to project</button>}
   </main>
   else if (state.scan.phase === 'scanning') content = <main className="setup">
     <h1>Scanning project</h1><p role="status">{state.scan.message}</p>
+    <div className="button-row">
+      <button onClick={() => setPicking(true)}>Open a different project</button>
+      <button disabled={busy} onClick={() => void perform(async () => {
+        const scan = await api<ScanStatus>('scan/cancel', {})
+        setState(previous => previous && { ...previous, scan })
+      })}>Cancel scan</button>
+    </div>
     {error && <button onClick={() => setRefresh(refresh + 1)}>Retry connection</button>}
   </main>
   else content = <Workspace project={state.scan.project} settings={state.settings} saving={busy}
-    save={settings => void perform(() => save(settings), 'Settings saved.')} onOpenProject={() => setPicking(true)} />
+    save={settings => void perform(() => save(settings), 'Settings saved.')} onOpenProject={() => setPicking(true)}
+    onExport={() => void perform(downloadExport)} />
 
   return <>
     {error && <p className="app-message warning" role="alert">{error}</p>}

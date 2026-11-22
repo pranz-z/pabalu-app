@@ -73,6 +73,9 @@ input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; m
 .setup > * + *, .picker > * + * { margin-top: 12px; }
 .preview, .preference-fields { padding: 16px 0; border-block: 1px solid var(--border); }
 .preview.dense { padding-block: 8px; }
+.github-access > * + * { margin-top: 8px; }
+.github-device { padding: 8px 0; }
+.github-repos { max-height: 280px; overflow: auto; }
 .picker label, .preference-fields label:not(.choice) { display: block; }
 .input-row { display: flex; gap: 8px; margin-top: 4px; }
 .input-row input { min-width: 0; flex: 1; }
@@ -103,7 +106,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; m
 .diagram-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 34%); min-height: calc(100dvh - 142px); }
 .dense .diagram-layout { grid-template-columns: minmax(0, 1fr) minmax(240px, 25%); }
 .diagram-column { background: var(--canvas); position: sticky; top: 0; }
-.diagram-canvas { height: max(380px, calc(100dvh - 188px)); background: var(--canvas); overflow: hidden; }
+.diagram-canvas { height: max(380px, calc(100dvh - var(--canvas-top, 140px))); min-height: max(380px, calc(100dvh - var(--canvas-top, 140px))); background: var(--canvas); overflow: hidden; }
 .diagram-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .diagram-toolbar label { display: flex; align-items: center; gap: 8px; max-width: 100%; }
 .diagram-toolbar select { min-width: 0; }
@@ -179,7 +182,7 @@ blockquote::after { content: close-quote; }
   .navigation.is-open { display: grid; }
   .diagram-layout, .dense .diagram-layout { grid-template-columns: minmax(0, 1fr); }
   .diagram-column { position: static; }
-  .diagram-canvas { height: clamp(320px, 56dvh, 580px); }
+  .diagram-canvas { height: clamp(320px, 56dvh, 580px); min-height: 0; }
   .inspector { border-left: 0; border-top: 1px solid var(--border); }
 }
 @media (max-width: 420px) {

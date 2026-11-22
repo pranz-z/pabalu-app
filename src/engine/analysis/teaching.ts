@@ -1,7 +1,7 @@
 import { Node, SyntaxKind } from 'ts-morph'
 import type { CallFrame, QueryDetail } from '../../shared/index.js'
 import { location } from '../project/compiler.js'
-import { importSite, references, unwrap } from '../project/syntax.js'
+import { functionNode, importSite, references, unwrap } from '../project/syntax.js'
 import { alternatives, shape, type Frame, type Value } from './values.js'
 
 const comparisons = new Map([
@@ -16,9 +16,28 @@ function label(name: string) {
 function subject(node: Node): string | undefined {
   if (Node.isIdentifier(node)) return label(node.getText())
   if (Node.isPropertyAccessExpression(node)) {
-    const parent = subject(node.getExpression())
-    if (parent) return node.getName() === 'length' ? 'the length of ' + parent : parent + "'s " + label(node.getName())
+    const path = dottedName(node)
+    return path === 'session.user.id' ? "the signed-in user's id" : path
   }
+}
+
+function dottedName(node: Node): string | undefined {
+  if (Node.isIdentifier(node)) return node.getText()
+  if (Node.isPropertyAccessExpression(node)) {
+    const parent = dottedName(node.getExpression())
+    if (parent) return parent + '.' + node.getName()
+  }
+}
+
+export function conditionText(input: Node): string {
+  let node = unwrap(input)
+  let count = 0
+  while (Node.isPrefixUnaryExpression(node) && node.getOperatorToken() === SyntaxKind.ExclamationToken) {
+    count++
+    node = unwrap(node.getOperand())
+  }
+  if (count < 2) return input.getText()
+  return count % 2 === 0 ? node.getText() : '!(' + node.getText() + ')'
 }
 
 function operand(node: Node): string | undefined {
@@ -64,8 +83,8 @@ export function condition(input: Node, negate = false, depth = 0): string | unde
       if (name) return 'the type of ' + name + ' ' + relation + ' ' + right
     }
     const name = subject(left)
-    if (name) return (Node.isPropertyAccessExpression(left) && left.getName() !== 'length' && !['===', '!=='].includes(operator)
-      ? 'the value of ' + name : name) + ' ' + relation + ' ' + right
+    if (name) return operator === '<=' && Node.isNumericLiteral(rightNode)
+      ? name + ' is ' + right + ' or less' : name + ' ' + relation + ' ' + right
     return
   }
   if (Node.isCallExpression(node)) {
@@ -77,6 +96,18 @@ export function condition(input: Node, negate = false, depth = 0): string | unde
       if (name && item) return (negate && target.hasQuestionDotToken() ? name + ' is missing or ' : '') +
         name + (negate ? ' does not include ' : ' includes ') + item
     }
+    if (Node.isIdentifier(target) && args.every(arg => !Node.isSpreadElement(arg))) {
+      const type = node.getType()
+      const local = references(target).some(binding => {
+        if (functionNode(binding)?.getBody()) return true
+        const initializer = Node.isVariableDeclaration(binding) && binding.getInitializer()
+        return initializer && functionNode(unwrap(initializer))?.getBody()
+      })
+      const subjects = args.map(arg => dottedName(unwrap(arg)) ?? operand(unwrap(arg)))
+      if (local && (type.isBoolean() || type.isBooleanLiteral()) && subjects.every(Boolean)) {
+        return label(target.getText()) + (negate ? ' fails' : ' passes') + (subjects.length ? ' for ' + subjects.join(', ') : '')
+      }
+    }
     return
   }
   const name = subject(node)
@@ -85,7 +116,7 @@ export function condition(input: Node, negate = false, depth = 0): string | unde
     if (type.isBoolean() || type.isBooleanLiteral()) return name + (negate ? ' is false' : ' is true')
     if (type.isNumber() || type.isNumberLiteral()) return name + (negate ? ' is zero or NaN' : ' is a nonzero number')
   }
-  if (name) return name + (name.startsWith('the length of ') ? (negate ? ' is zero or missing' : ' is nonzero')
+  if (name) return name + (dottedName(node)?.endsWith('.length') ? (negate ? ' is zero or missing' : ' is nonzero')
     : negate ? ' is missing' : ' is present')
 }
 

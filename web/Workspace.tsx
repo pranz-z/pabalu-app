@@ -6,14 +6,14 @@ import type { Location } from '../src/shared/index.js'
 import type { ProjectView } from '../src/shared/local.js'
 import { preset, type Settings } from '../src/shared/preferences.js'
 import { Canvas } from './Canvas.js'
-import { appGraph, databaseGraph, flowGraph, mapGroups, mapPageSize, overviewPageSize, type Selection } from './graphs.js'
+import { appGraph, databaseGraph, databaseHub, flowGraph, mapGroups, mapPageSize, overviewPageSize, type Selection } from './graphs.js'
 import { PreferenceFields } from './Onboarding.js'
 import { Guess, ModelDetails, Source, StepExplanation } from './Reading.js'
 
 type View = 'feature' | 'map' | 'database' | 'unknowns' | 'settings'
 
-export function Workspace({ project, settings, save, onOpenProject, saving }: {
-  project: ProjectView; settings: Settings; save: (settings: Settings) => void; onOpenProject?: () => void; saving: boolean
+export function Workspace({ project, settings, save, onOpenProject, onExport, saving }: {
+  project: ProjectView; settings: Settings; save: (settings: Settings) => void; onOpenProject?: () => void; onExport?: () => void; saving: boolean
 }) {
   const facts = project.facts
   const [view, setView] = useState<View>(facts.features.length ? 'feature' : facts.models.length ? 'database' : 'map')
@@ -26,7 +26,8 @@ export function Workspace({ project, settings, save, onOpenProject, saving }: {
   const [expanded, setExpanded] = useState(new Set<string>())
   const [group, setGroup] = useState('')
   const [mapPage, setMapPage] = useState(0)
-  const [modelFocus, setModelFocus] = useState('')
+  const hub = useMemo(() => databaseHub(facts), [facts])
+  const [modelFocus, setModelFocus] = useState(hub)
   const [expandedModels, setExpandedModels] = useState(new Set<string>())
   const [diagnostic, setDiagnostic] = useState<Location>()
   const [answers, setAnswers] = useState<Record<string, string[]>>({})
@@ -37,8 +38,8 @@ export function Workspace({ project, settings, save, onOpenProject, saving }: {
   const graph = useMemo(() => {
     if (view === 'feature' && feature) return flowGraph(feature, settings.preferences.detail === 'main', dense, expanded)
     if (view === 'map') return appGraph(facts, groups, group, mapPage, dense)
-    if (view === 'database') return databaseGraph(facts, dense, expandedModels)
-  }, [view, feature, settings.preferences.detail, dense, expanded, facts, groups, group, mapPage, expandedModels])
+    if (view === 'database') return databaseGraph(facts, dense, expandedModels, modelFocus)
+  }, [view, feature, settings.preferences.detail, dense, expanded, facts, groups, group, mapPage, expandedModels, modelFocus])
   const selectedModel = selection?.kind === 'model' ? facts.models.find(model => model.name === selection.id) : undefined
   const selectedPage = selection?.kind === 'page' ? facts.pages.find(page => page.file === selection.id) : undefined
   const steps = graph?.steps ?? []
@@ -64,7 +65,7 @@ export function Workspace({ project, settings, save, onOpenProject, saving }: {
     setDiagnostic(undefined)
     setSupportingId('')
     setDrawer(false)
-    if (next === 'database') setModelFocus('')
+    if (next === 'database') setModelFocus(hub)
   }
   function openFeature(id: string) {
     navigate('feature')
@@ -90,7 +91,7 @@ export function Workspace({ project, settings, save, onOpenProject, saving }: {
     <a className="skip-link" href="#workspace-content">Skip to diagram and details</a>
     <header className="topbar">
       <button className="nav-toggle" aria-expanded={drawer} aria-controls="navigation" onClick={() => setDrawer(!drawer)}><Menu aria-hidden /> Navigation</button>
-      <div className="project-name"><strong>Codebase Explainer</strong><span className="muted">{project.name}</span></div>
+      <div className="project-name"><strong>Codebase Explainer</strong><span className="muted">{project.name}{project.readOnly ? ' · Read-only' : ''}</span></div>
       <div className="button-row mode-switch" aria-label="Workspace mode">
         <button aria-pressed={mode === 'learn'} onClick={() => setMode('learn')}>Learn</button>
         <button aria-pressed={mode === 'design'} onClick={() => setMode('design')}>Design</button>
@@ -117,7 +118,9 @@ export function Workspace({ project, settings, save, onOpenProject, saving }: {
       <div className="view-heading"><h1>{currentTitle}</h1>
         {view === 'feature' && feature && <p className="location path" title={feature.file + ':' + feature.line}><bdi>{feature.file}:{feature.line}</bdi></p>}
       </div>
-      {view === 'settings' ? <SettingsPanel settings={settings} save={save} saving={saving} /> :
+      {view === 'settings' ? <><SettingsPanel settings={settings} save={save} saving={saving} />
+          {onExport && <section className="full-panel"><h2>Export</h2><p>The HTML file contains code from this project and works offline.</p>
+            <button disabled={saving} onClick={onExport}>Download HTML</button></section>}</> :
         view === 'unknowns' ? <section className="full-panel" aria-label="Scan findings">
           <h2>Unknown effects</h2>
           {!allUnknowns.length && <p>No unknown effects were reported. Open a feature to see its known effects.</p>}
@@ -159,11 +162,13 @@ export function Workspace({ project, settings, save, onOpenProject, saving }: {
                 }}>
                   <option value="">All models</option>{facts.models.map(model => <option key={model.name}>{model.name}</option>)}
                 </select></label>
+                {graph && 'hiddenNeighbors' in graph && typeof graph.hiddenNeighbors === 'number' && graph.hiddenNeighbors > 0 &&
+                  <span className="muted">{graph.hiddenNeighbors} more connected models in All models</span>}
                 {facts.possibleRelations.length > 0 && <span className="legend"><i />Possible link</span>}
               </div>}
               {view === 'feature' && expanded.size > 0 && <div className="diagram-toolbar"><button onClick={() => { setExpanded(new Set()); setSelection(undefined); setSupportingId('') }}>Collapse expanded steps</button></div>}
               {guessing && feature && <Guess key={feature.id} feature={feature} models={facts.models} onAnswer={answer => setAnswers({ ...answers, [feature.id]: answer })} />}
-              {!guessing && graph && <Canvas graph={graph} selected={selectedId} focusId={view === 'database' ? modelFocus : undefined}
+              {!guessing && graph && <Canvas graph={graph} selected={selectedId}
                 label={view === 'map' ? 'App map canvas' : view === 'database' ? 'Database diagram' : 'Feature flowchart'} onSelect={select} />}
             </div>
             <aside className="inspector" aria-label="Explanation and source">

@@ -3,6 +3,7 @@ import { get, request } from 'node:http'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { parseArgs } from '../src/cli/args.js'
+import { GitHub } from '../src/github/index.js'
 import { runCli } from '../src/cli/run.js'
 import { renderHtml } from '../src/server/html.js'
 import { openServer } from '../src/server/index.js'
@@ -21,13 +22,13 @@ test('CLI recognizes paths, exports and local server controls', () => {
 test('CLI entry point prints help, version and the GitHub availability message', async () => {
   const run = async (...args: string[]) => {
     const lines: string[] = []
-    await runCli(args, line => lines.push(line))
+    await runCli(args, line => lines.push(line), { github: new GitHub() })
     return lines.join('\n')
   }
   expect((await run('--help'))).toContain('codebase-explainer export')
   const manifest = JSON.parse(await readFile('package.json', 'utf8'))
   expect((await run('--version')).trim()).toBe(manifest.version)
-  expect((await run('https://github.com/example/shop'))).toContain('arrives in the next phase')
+  expect((await run('github', 'login'))).toContain("GitHub login isn't configured. Continue as a guest")
 })
 
 test('export escapes repo text and uses the same inline application bundle', () => {

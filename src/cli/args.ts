@@ -1,9 +1,18 @@
 export type Arguments =
   | { command: 'help' | 'version' }
+  | { command: 'github'; action: 'login' | 'logout' | 'repos' }
   | { command: 'open'; path?: string; port: number; open: boolean }
   | { command: 'export'; path?: string; output: string }
 
 export function parseArgs(args: string[]): Arguments {
+  if (args[0] === 'github') {
+    const action = args[1]
+    if (action === '--help' || action === '-h') return { command: 'help' }
+    if (args.length !== 2 || (action !== 'login' && action !== 'logout' && action !== 'repos')) {
+      throw new Error('Use github login, github logout, or github repos.')
+    }
+    return { command: 'github', action }
+  }
   let index = args[0] === 'export' ? 1 : 0
   const command = index ? 'export' : 'open'
   let path: string | undefined
@@ -40,10 +49,12 @@ export function parseArgs(args: string[]): Arguments {
 export const help = `Usage
   codebase-explainer [path|github-url] [--port <number>] [--no-open]
   codebase-explainer export [path|github-url] [-o explainer.html]
+  codebase-explainer github <login|logout|repos>
   codebase-explainer --help
   codebase-explainer --version
 
 Open a local Next.js and Prisma project. With no path, choose a folder or
 try the sample in the browser. A port of 0 selects an available local port.
 Export defaults to the current folder and contains source excerpts.
-GitHub repositories arrive in the next phase.`
+Open public GitHub repositories as a guest. GitHub login for private
+repositories requires CODEBASE_EXPLAINER_GITHUB_CLIENT_ID.`

@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
 import { Worker } from 'node:worker_threads'
+import type { GitHub } from '../github/index.js'
+import type { Repository } from '../github/network.js'
 import type { ProjectFacts } from '../shared/index.js'
 import type { ProjectView, Snippet } from '../shared/local.js'
 
@@ -26,14 +28,19 @@ export async function scanFolder(path: string, onProgress?: (message: string) =>
     })
     const stop = () => finish(new Error('Scan cancelled.'))
     const timeout = setTimeout(() => finish(new Error('The scan took too long. Try opening a smaller folder.')), 90_000)
+    let finished = false
     function finish(error: Error | undefined, snapshot?: Snapshot) {
+      if (finished) return
+      finished = true
       clearTimeout(timeout)
       signal?.removeEventListener('abort', stop)
-      void worker.terminate()
-      if (snapshot) resolve(snapshot)
-      else reject(error)
+      void worker.terminate().then(() => {
+        if (snapshot) resolve(snapshot)
+        else reject(error)
+      }, () => reject(new Error('Could not stop the scan worker.')))
     }
     signal?.addEventListener('abort', stop, { once: true })
+    if (signal?.aborted) stop()
     worker.on('message', (data: WorkerMessage) => {
       if (data.phase === 'progress') onProgress?.(data.message)
       if (data.phase === 'error') finish(new Error(data.message))
@@ -49,6 +56,15 @@ export async function scanFolder(path: string, onProgress?: (message: string) =>
     })
     worker.once('error', () => finish(new Error('The scan worker stopped. Try opening a smaller folder.')))
     worker.once('exit', () => finish(new Error('The scan worker exited before returning results.')))
+  })
+}
+
+export function scanRepository(github: GitHub, repo: Repository, signIn: boolean, progress?: (message: string) => void, signal?: AbortSignal) {
+  progress?.('Downloading the GitHub repository...')
+  return github.open(repo, signIn, signal, async root => {
+    progress?.('Finding project files...')
+    const snapshot = await scanFolder(root, progress, signal)
+    return { ...snapshot, project: { ...snapshot.project, name: repo.owner + '/' + repo.repo, readOnly: true } }
   })
 }
 

@@ -17,7 +17,7 @@ function sessionToken() {
 }
 
 const token = sessionToken()
-export async function api<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+async function request(path: string, body?: unknown, signal?: AbortSignal) {
   if (!token) throw new Error('Open the URL printed by the CLI to unlock this session.')
   let response: Response
   try {
@@ -31,7 +31,22 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal)
     if (signal?.aborted) throw error
     throw new Error('The local server is offline. Keep the CLI running and reopen its URL.')
   }
-  const data = await response.json()
-  if (!response.ok) throw new Error(data.message ?? 'The request could not be completed.')
-  return data as T
+  if (!response.ok) {
+    const data = await response.json()
+    throw new Error(data.message ?? 'The request could not be completed.')
+  }
+  return response
+}
+
+export async function api<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  return (await request(path, body, signal)).json() as Promise<T>
+}
+
+export async function downloadExport() {
+  const url = URL.createObjectURL(await (await request('export')).blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'explainer.html'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { scanProject } from '../src/engine/index.js'
 import { featureStory, stepHeadline } from '../src/explain/index.js'
-import { mainSteps } from '../src/explain/steps.js'
+import { mainSteps, teachingFlow } from '../src/explain/steps.js'
 import { flowGraph } from '../web/graphs.js'
 import { fixture } from './fixture.js'
 
@@ -25,7 +25,7 @@ test('the sample teaches concrete steps and retains each write, stop and unknown
       "findBooking": "Someone submits Find booking. It finds one Booking by id (with their Receipt rows). It can return to its caller.",
       "joinWaitlist": "Someone submits Join the waitlist. If email does not include an @ sign, it passes "Waitlist email is missing." to the error handler, which creates a StudioNote row. It sometimes creates WaitlistEntry and StudioNote.",
       "listInstructors": "The app calls List instructors. It looks up Instructor rows (with their Workshop rows). It can return to its caller.",
-      "reserveSeat": "Someone submits Reserve a seat. If email does not include an @ sign, it raises the error "Enter an email address". It finds one Workshop by id and raises the error "There are no seats left" if the value of workshop's seats is at most 0. In one transaction, it updates Workshop and creates Booking and Receipt and can then go to /bookings.",
+      "reserveSeat": "Someone submits Reserve a seat. If email does not include an @ sign, it raises the error "Enter an email address". It finds one Workshop by id and raises the error "There are no seats left" if workshop.seats is 0 or less. In one transaction, it updates Workshop and creates Booking and Receipt and can then go to /bookings.",
       "runStudioReport": "Someone submits Run report. It calls selectStudioReport from studio-reports. The scan reports 1 unknown effect and may be incomplete.",
       "updateContact": "Someone submits Update contact. It updates the Booking row where id matches and changes email.",
     }
@@ -105,6 +105,55 @@ test('keeps callbacks and retries compact while exposing their database changes'
     expect(steps.some(step => (step.details ?? step.ids).includes(node.id)), node.text).toBe(true)
   }
   expect(featureStory(feature)).toMatchInlineSnapshot(`"The app can call Close room, a server action. It calls Save with retry. It looks up Room rows and raises the error "Choose a room" if id is missing. It updates the Room row where id matches and changes status to "CLOSED"."`)
+})
+
+
+test('a caught error inside a helper does not label the caller continuation as catch', async () => {
+  const root = fixture({
+    'app/orders/actions.ts': [
+      "'use server'",
+      "import { revalidatePath } from 'next/cache'",
+      "import { PrismaClient } from '@prisma/client'",
+      'const db = new PrismaClient()',
+      'function readOrder(input: string) {',
+      '  try { JSON.parse(input) } catch { return null }',
+      '  return db.order.findUniqueOrThrow({ where: { id: input } })',
+      '}',
+      'export async function refreshOrders(input: string) {',
+      '  await readOrder(input)',
+      "  revalidatePath('/orders')",
+      '}',
+    ].join('\n'),
+    'prisma/schema.prisma': 'model Order {\n id String @id\n}',
+  })
+  const [feature] = (await scanProject(root)).features
+  expect(feature.edges.some(edge => edge.label === 'catch')).toBe(true)
+  const graph = teachingFlow(feature, true, new Set())
+  const helper = graph.steps.find(step => step.title === 'Read order')!
+  const after = graph.steps.find(step => step.title === 'Refresh /orders')!
+  expect(graph.edges.filter(edge => edge.from === helper.id && edge.to === after.id)).toEqual([{ from: helper.id, to: after.id }])
+})
+
+test('names local boolean predicates and uses readable dotted comparisons', async () => {
+  const root = fixture({
+    'app/orders/actions.ts': [
+      "'use server'",
+      'function validName(name: string): boolean { return name.length >= 3 }',
+      'export async function placeOrder(displayName: string, session: { user: { id?: string } }, order: { seats: number }) {',
+      "  if (!(!validName(displayName))) { /* continue */ } else throw new Error('Invalid name')",
+      "  if (!session.user.id) throw new Error('Sign in')",
+      "  if (order.seats <= 0) throw new Error('No seats')",
+      '}',
+    ].join('\n'),
+  })
+  const [feature] = (await scanProject(root)).features
+  const steps = mainSteps(feature)
+  expect(steps.map(step => step.title)).toEqual(expect.arrayContaining([
+    'Stop if valid name fails for displayName',
+    "Stop if the signed-in user's id is missing",
+    'Stop if order.seats is 0 or less',
+  ]))
+  expect(JSON.stringify(steps)).not.toContain('!(!')
 })
 
 

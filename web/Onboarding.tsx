@@ -3,9 +3,10 @@ import { featureName } from '../src/explain/index.js'
 import type { LocalState, ProjectView } from '../src/shared/local.js'
 import { preset, type Preferences, type PresetName } from '../src/shared/preferences.js'
 import { explainTeachingStep, mainSteps, preferredFeature } from '../src/explain/steps.js'
+import { GitHubAccess } from './GitHubAccess.js'
 import { StepExplanation } from './Reading.js'
 
-export type ProjectChoice = { choice: 'cwd' | 'sample' } | { choice: 'path'; path: string }
+export type ProjectChoice = { choice: 'cwd' | 'sample' } | { choice: 'path' | 'github' | 'repository'; path: string }
 
 export function PreferenceFields({ value, onChange }: { value: Preferences; onChange: (value: Preferences) => void }) {
   return <div className="preference-fields">
@@ -23,10 +24,9 @@ export function PreferenceFields({ value, onChange }: { value: Preferences; onCh
   </div>
 }
 
-export function ProjectPicker({ folder, onChoose, busy }: { folder: string; onChoose: (choice: ProjectChoice) => void; busy: boolean }) {
+export function ProjectPicker({ folder, onChoose, busy, githubConfigured }: { folder: string; onChoose: (choice: ProjectChoice) => void; busy: boolean; githubConfigured: boolean }) {
   const [path, setPath] = useState('')
   const [url, setUrl] = useState('')
-  const [message, setMessage] = useState('')
   return <div className="picker">
     <div className="button-row">
       <button className="primary" disabled={busy} onClick={() => onChoose({ choice: 'cwd' })}>Use this folder</button>
@@ -38,13 +38,13 @@ export function ProjectPicker({ folder, onChoose, busy }: { folder: string; onCh
       <div className="input-row"><input id="project-path" value={path} disabled={busy} onChange={event => setPath(event.target.value)} maxLength={4096} required />
       <button disabled={busy}>Open folder</button></div>
     </form>
-    <form onSubmit={event => { event.preventDefault(); setMessage('Opening a GitHub URL arrives in the next phase. Choose a local folder or the sample app.') }}>
+    <form onSubmit={event => { event.preventDefault(); if (url.trim()) onChoose({ choice: 'github', path: url }) }}>
       <label htmlFor="repository-url">GitHub URL</label>
-      <div className="input-row"><input id="repository-url" type="url" value={url} onChange={event => setUrl(event.target.value)} required />
-      <button>Open GitHub URL</button></div>
+      <div className="input-row"><input id="repository-url" inputMode="url" maxLength={4096} disabled={busy} value={url} onChange={event => setUrl(event.target.value)} required />
+      <button disabled={busy}>Open GitHub URL</button></div>
     </form>
-    <button type="button" onClick={() => setMessage('GitHub login isn’t configured yet. Continue with a local folder or the sample app.')}>My repos</button>
-    {message && <p role="status">{message}</p>}
+    <GitHubAccess configured={githubConfigured} disabled={busy}
+      onRepo={name => onChoose({ choice: 'repository', path: 'github.com/' + name })} />
   </div>
 }
 
@@ -54,7 +54,6 @@ export function Onboarding({ state, preview, onFinish, busy }: {
   const [page, setPage] = useState(1)
   const [value, setValue] = useState(() => preset('beginner'))
   const [customize, setCustomize] = useState(false)
-  const [login, setLogin] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.focus() }, [page])
   const choosePreset = (name: PresetName) => { setValue(preset(name)); setCustomize(false) }
@@ -75,9 +74,8 @@ export function Onboarding({ state, preview, onFinish, busy }: {
       <p>Explore how a project works, from the pages that start a feature to the tables it changes.</p>
       <div className="button-row">
         <button className="primary" onClick={() => setPage(2)}>Continue as guest</button>
-        <button onClick={() => setLogin(true)}>Log in with GitHub</button>
       </div>
-      {login && <p role="status">GitHub login isn’t configured yet. Continue as a guest to open local projects.</p>}
+      <GitHubAccess configured={state.githubConfigured} onSignedIn={() => setPage(2)} />
     </>}
     {page === 2 && <>
       <div className="button-row" aria-label="View presets">
@@ -104,7 +102,7 @@ export function Onboarding({ state, preview, onFinish, busy }: {
       </div>
     </>}
     {page === 3 && <>
-      <ProjectPicker folder={state.folder} busy={busy} onChoose={choice => onFinish(value, choice)} />
+      <ProjectPicker folder={state.folder} githubConfigured={state.githubConfigured} busy={busy} onChoose={choice => onFinish(value, choice)} />
       <button disabled={busy} onClick={() => setPage(2)}>Back</button>
     </>}
   </main>

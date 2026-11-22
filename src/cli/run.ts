@@ -2,9 +2,12 @@ import { spawn } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadAssets, renderHtml } from '../server/html.js'
+import { setTimeout as delay } from 'node:timers/promises'
+import { configuredGitHub, repositoryInput, type GitHub } from '../github/index.js'
+import { githubLoginUnavailable, githubRevoke, githubVerification } from '../shared/github.js'
+import { loadAssets, renderHtml, type Assets } from '../server/html.js'
 import { openServer } from '../server/index.js'
-import { exportView, scanFolder } from '../server/scan.js'
+import { exportView, scanFolder, scanRepository } from '../server/scan.js'
 import { help, parseArgs } from './args.js'
 
 function openBrowser(url: string) {
@@ -16,7 +19,37 @@ function openBrowser(url: string) {
   child.unref()
 }
 
-export async function runCli(argv: string[], output = console.log) {
+interface Options { github?: GitHub; assets?: Assets; signal?: AbortSignal }
+
+async function githubCommand(github: GitHub, action: 'login' | 'logout' | 'repos', output: (line: string) => void, signal?: AbortSignal) {
+  if (!github.configured) { output(githubLoginUnavailable); return }
+  try {
+    if (action === 'logout') {
+      const result = await github.logout()
+      if (result.phase === 'guest' && result.message) output(result.message)
+      return
+    }
+    if (action === 'repos') {
+      const repos = await github.repositories(signal)
+      if (!repos.length) output('The GitHub App has access to no repositories for this account.')
+      for (const repo of repos) output(repo.name + (repo.private ? ' (private)' : ''))
+      return
+    }
+    let state = await github.begin()
+    if (state.phase === 'pending') output('Open ' + githubVerification + ' and enter code ' + state.code + '.')
+    while (state.phase === 'pending') {
+      if (state.message) output(state.message)
+      await delay(state.retryAfter, undefined, { signal })
+      state = await github.poll()
+    }
+    if (state.phase === 'signed-in') output('Signed in to GitHub.')
+    else if (state.message) output(state.message)
+  } finally {
+    if (action === 'logout') output('To revoke access on GitHub, visit ' + githubRevoke)
+  }
+}
+
+export async function runCli(argv: string[], output = console.log, options: Options = {}) {
   const args = parseArgs(argv)
   if (args.command === 'help') { output(help); return }
   if (args.command === 'version') {
@@ -24,19 +57,33 @@ export async function runCli(argv: string[], output = console.log) {
     output(pkg.version)
     return
   }
-  if (args.command !== 'open' && args.command !== 'export') return
-  if (args.path && /^[a-z][a-z\d+.-]*:\/\//i.test(args.path)) {
-    if (/^https?:\/\/github\.com\//i.test(args.path)) {
-      output('Opening GitHub repositories arrives in the next phase.')
-      return
-    }
-    throw new Error('Use a local folder path or a github.com URL.')
+  const github = options.github ?? configuredGitHub()
+  if (args.command === 'github') {
+    const stop = () => { void github.close() }
+    options.signal?.addEventListener('abort', stop, { once: true })
+    if (options.signal?.aborted) stop()
+    try { await githubCommand(github, args.action, output, options.signal) }
+    finally { options.signal?.removeEventListener('abort', stop); await github.close() }
+    return
   }
-  const assets = await loadAssets()
+  if (args.command !== 'open' && args.command !== 'export') return
+  const repo = args.path ? repositoryInput(args.path) : undefined
+  if (repo && !github.configured) output(githubLoginUnavailable)
+  const assets = options.assets ?? await loadAssets()
   if (args.command === 'export') {
     if (/^[\\/]{2}/.test(args.output)) throw new Error('Choose a local export file path.')
     const target = resolve(args.output)
-    const project = exportView(await scanFolder(args.path ?? process.cwd()))
+    const stop = () => { void github.close() }
+    options.signal?.addEventListener('abort', stop, { once: true })
+    let project
+    try {
+      project = exportView(await (repo ? scanRepository(github, repo, false, undefined, options.signal)
+        : scanFolder(args.path ?? process.cwd(), undefined, options.signal)))
+    } finally {
+      options.signal?.removeEventListener('abort', stop)
+      await github.close()
+    }
+    options.signal?.throwIfAborted()
     await writeFile(target, renderHtml(assets, { mode: 'export', project }), { flag: 'wx' }).catch(error => {
       if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new Error('The output file already exists. Choose a different path with -o.')
       throw error
@@ -45,9 +92,12 @@ export async function runCli(argv: string[], output = console.log) {
     return
   }
   const server = await openServer({ cwd: process.cwd(), sample: fileURLToPath(new URL('../../sample/', import.meta.url)),
-    path: args.path, port: args.port, assets })
+    path: args.path, port: args.port, assets, github })
   output('Open ' + server.url)
   if (args.open) openBrowser(server.url)
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void server.close() })
+  const stop = () => { void server.close() }
+  options.signal?.addEventListener('abort', stop, { once: true })
+  if (options.signal?.aborted) stop()
+  return server
 }
 

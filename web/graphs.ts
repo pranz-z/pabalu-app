@@ -12,7 +12,7 @@ export type Selection =
 type Card = { title: string; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void }
 export type DiagramNode = Node<Card, 'card'>
 export type DiagramEdge = Edge<{ points: Point[]; x?: number; y?: number }, 'routed'>
-export type Graph = { nodes: DiagramNode[]; edges: DiagramEdge[]; initial(width: number): Viewport; scrollHeight?(width: number): number; steps?: TeachingStep[] }
+export type Graph = { nodes: DiagramNode[]; edges: DiagramEdge[]; initial(width: number, height?: number): Viewport; scrollHeight?(width: number): number; steps?: TeachingStep[] }
 
 let measure: CanvasRenderingContext2D | null | undefined
 
@@ -40,7 +40,7 @@ function shortened(value: string, length: number) {
   return oneLine.length > length ? oneLine.slice(0, length - 1) + '…' : oneLine
 }
 
-function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[], dense: boolean, place: 'flow' | 'map' | 'database' = 'map'): Graph {
+function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[], dense: boolean, place: 'flow' | 'map' | 'database' = 'map', focus?: string, initialFocus = focus): Graph {
   const graph = new dagre.graphlib.Graph({ multigraph: true })
   const nodeGap = dense ? 28 : 40
   const rowGap = place === 'flow' || place === 'database' ? 40 : 55
@@ -59,8 +59,19 @@ function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[], dense
   if (place === 'flow' && layOutSpine(nodes, edges, rowGap)) {
     // The simple path has already been laid out.
   } else if (edges.length) {
+    const levels = new Map<string, number>()
+    if (focus) {
+      levels.set(focus, 0)
+      nodes.filter(node => node.id !== focus).forEach((node, index) => levels.set(node.id, index % 2 ? 1 : -1))
+    }
+    const routeEnds = (edge: DiagramEdge) => (levels.get(edge.source) ?? 0) > (levels.get(edge.target) ?? 0)
+      ? [edge.target, edge.source] as const : [edge.source, edge.target] as const
     edges.forEach(edge => {
-      graph.setEdge(edge.source, edge.target, edge.label ? { width: Math.max(24, String(edge.label).length * 7 + 12), height: 18 } : {}, edge.id)
+      const [from, to] = routeEnds(edge)
+      graph.setEdge(from, to, {
+        weight: focus && (from === focus || to === focus) ? 8 : 1,
+        ...(edge.label && { width: Math.max(24, String(edge.label).length * 7 + 12), height: 18 }),
+      }, edge.id)
     })
     dagre.layout(graph)
     nodes.forEach(node => {
@@ -68,8 +79,9 @@ function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[], dense
       node.position = { x: shape.x - shape.width / 2, y: shape.y - shape.height / 2 }
     })
     edges.forEach(edge => {
-      const route = graph.edge(edge.source, edge.target, edge.id) as { points: Point[]; x?: number; y?: number }
-      edge.data = { points: route.points, x: route.x, y: route.y }
+      const [from, to] = routeEnds(edge)
+      const route = graph.edge(from, to, edge.id) as { points: Point[]; x?: number; y?: number }
+      edge.data = { points: from === edge.source ? route.points : route.points.toReversed(), x: route.x, y: route.y }
     })
   } else {
     const columns = Math.min(4, Math.ceil(Math.sqrt(nodes.length)))
@@ -88,7 +100,20 @@ function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[], dense
   return {
     nodes, edges,
     ...(place === 'flow' && compact && { scrollHeight: (width: number) => Math.ceil(bottom * Math.max(0.25, fit(width)) + 65) }),
-    initial(width) {
+    initial(width, height = 540) {
+      if (initialFocus) {
+        const zoom = Math.max(0.8, Math.min(fit(width), (height - 32) / Math.max(1, bottom)))
+        const hub = nodes.find(node => node.id === initialFocus)!
+        const hubX = hub.position.x + hub.width! / 2
+        const hubY = hub.position.y + hub.height! / 2
+        const x = right - left <= (width - 24) / zoom
+          ? Math.max(12 - left * zoom, Math.min(width / 2 - hubX * zoom, width - 12 - right * zoom))
+          : width / 2 - hubX * zoom
+        const y = bottom <= (height - 32) / zoom
+          ? Math.max(16, Math.min(height / 2 - hubY * zoom, height - 16 - bottom * zoom))
+          : height / 2 - hubY * zoom
+        return { x, y, zoom }
+      }
       const top = nodes.reduce<DiagramNode | undefined>((best, node) => !best || node.position.y < best.position.y ? node : best, undefined)
       const zoom = compact ? Math.max(place === 'flow' ? 0.25 : 0.62, fit(width)) : width < 340 ? 0.9 : 1
       const row = top && !edges.length && nodes.filter(node => node.position.y === top.position.y)
@@ -244,9 +269,34 @@ export function appGraph(facts: ProjectFacts, groups: Map<string, Group>, focus:
   return layout(cards, edges, dense)
 }
 
-export function databaseGraph(facts: ProjectFacts, dense: boolean, expanded = new Set<string>()) {
-  const names = new Set(facts.models.map(model => model.name))
-  const cards = facts.models.map(model => {
+function databaseNeighbors(facts: ProjectFacts) {
+  const neighbors = new Map(facts.models.map(model => [model.name, new Set<string>()]))
+  for (const { from, to } of [...facts.declaredRelations, ...facts.possibleRelations]) {
+    if (from === to || !neighbors.has(from) || !neighbors.has(to)) continue
+    neighbors.get(from)!.add(to)
+    neighbors.get(to)!.add(from)
+  }
+  return neighbors
+}
+
+export function databaseHub(facts: ProjectFacts) {
+  const neighbors = databaseNeighbors(facts)
+  let hub = ''
+  let highest = 0
+  for (const [name, connected] of neighbors) {
+    if (connected.size > highest) { hub = name; highest = connected.size }
+  }
+  return hub
+}
+
+export function databaseGraph(facts: ProjectFacts, dense: boolean, expanded = new Set<string>(), focus = '') {
+  const models = new Map(facts.models.map(model => [model.name, model]))
+  const modelNames = new Set(models.keys())
+  const neighbors = focus ? databaseNeighbors(facts) : undefined
+  const nearby = neighbors?.get(focus)
+  const connections = nearby ? [...nearby].sort((a, b) => neighbors!.get(b)!.size - neighbors!.get(a)!.size || a.localeCompare(b)) : []
+  const names = nearby ? new Set([focus, ...connections.slice(0, 4)]) : modelNames
+  const cards = facts.models.filter(model => names.has(model.name)).map(model => {
     const fields = model.fields.toSorted((a, b) => fieldRank(a) - fieldRank(b))
     const shown = expanded.has(model.name) ? fields : fields.slice(0, Math.max(4, fields.filter(field => fieldRank(field) < 2).length))
     const detail = shown.map(field => (field.key ? 'Key ' : '') + field.name + '  ' + field.type + (field.list ? '[]' : field.optional ? '?' : ''))
@@ -255,12 +305,12 @@ export function databaseGraph(facts: ProjectFacts, dense: boolean, expanded = ne
       selection: { kind: 'model' as const, id: model.name } } }
   })
   function fieldRank(field: ProjectFacts['models'][number]['fields'][number]) {
-    return field.key || field.name === 'id' ? 0 : field.foreignKey || names.has(field.type) ? 1 : 2
+    return field.key || field.name === 'id' ? 0 : field.foreignKey || modelNames.has(field.type) ? 1 : 2
   }
   const edges = [
     ...facts.declaredRelations.filter(relation => names.has(relation.from) && names.has(relation.to)).map((relation, id) => {
-      const owner = facts.models.find(model => model.name === relation.from)?.fields.find(field => field.name === relation.field)
-      const inverse = facts.models.find(model => model.name === relation.to)?.fields
+      const owner = models.get(relation.from)?.fields.find(field => field.name === relation.field)
+      const inverse = models.get(relation.to)?.fields
         .filter(field => field.type === relation.from && !(relation.from === relation.to && field.name === relation.field))
       const many = inverse?.length === 1 ? inverse[0].list : undefined
       const from = many === undefined ? '?' : many ? '0..*' : '0..1'
@@ -270,5 +320,5 @@ export function databaseGraph(facts: ProjectFacts, dense: boolean, expanded = ne
     ...facts.possibleRelations.filter(relation => names.has(relation.from) && names.has(relation.to)).map((relation, id) =>
       wire(relation.from, relation.to, 'Possible link', facts.declaredRelations.length + id, true)),
   ]
-  return layout(cards, edges, dense, 'database')
+  return { ...layout(cards, edges, dense, 'database', nearby ? focus : undefined, nearby ? focus : databaseHub(facts)), hiddenNeighbors: Math.max(0, connections.length - 4) }
 }

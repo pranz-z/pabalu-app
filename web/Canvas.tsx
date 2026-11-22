@@ -23,28 +23,36 @@ function RoutedEdge({ id, sourceX, sourceY, targetX, targetY, data, label, label
 }
 const edgeTypes = { routed: RoutedEdge }
 
-export function Canvas({ graph, onSelect, selected, focusId, label }: {
-  graph: Graph; onSelect: (selection: Selection) => void; selected?: string; focusId?: string; label: string
+export function Canvas({ graph, onSelect, selected, label }: {
+  graph: Graph; onSelect: (selection: Selection) => void; selected?: string; label: string
 }) {
   const [instance, setInstance] = useState<ReactFlowInstance<DiagramNode, DiagramEdge>>()
   const element = useRef<HTMLElement>(null)
-  const [width, setWidth] = useState(0)
+  const [{ width, height }, setSize] = useState({ width: 0, height: 0 })
   useEffect(() => {
     const viewport = element.current
     if (!viewport) return
-    const observer = new ResizeObserver(() => setWidth(viewport.clientWidth))
+    const layout = viewport.closest('.diagram-layout')
+    const update = () => {
+      if (layout) {
+        const top = layout.getBoundingClientRect().top + window.scrollY + viewport.offsetTop
+        viewport.style.setProperty('--canvas-top', Math.max(0, top) + 'px')
+      }
+      const width = viewport.clientWidth, height = viewport.clientHeight
+      setSize(previous => previous.width === width && previous.height === height ? previous : { width, height })
+    }
+    const observer = new ResizeObserver(update)
     observer.observe(viewport)
-    setWidth(viewport.clientWidth)
-    return () => observer.disconnect()
-  }, [])
+    if (layout) observer.observe(layout)
+    window.addEventListener('resize', update)
+    update()
+    return () => { observer.disconnect(); window.removeEventListener('resize', update) }
+  }, [graph])
   useEffect(() => {
     if (!instance || !element.current) return
     const viewport = element.current
-    const node = graph.nodes.find(node => node.id === focusId)
-    const zoom = viewport.clientWidth < 340 ? 0.9 : 1
-    if (node) void instance.setCenter(node.position.x + (node.width ?? 0) / 2, node.position.y + (node.height ?? 0) / 2, { zoom })
-    else void instance.setViewport(graph.initial(viewport.clientWidth))
-  }, [graph, focusId, instance, width])
+    void instance.setViewport(graph.initial(viewport.clientWidth, viewport.clientHeight))
+  }, [graph, instance, width, height])
   return <section ref={element} className="diagram-canvas" style={graph.scrollHeight && width ? { height: graph.scrollHeight(width) } : undefined} aria-label={label}>
     {graph.nodes.length ? <ReactFlow<DiagramNode, DiagramEdge> nodes={graph.nodes.map(node => ({
       ...node, selected: node.id === selected, data: { ...node.data, activate: onSelect, reveal: () => {

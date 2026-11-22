@@ -84,7 +84,7 @@ export function teachingFlow(feature: Feature, main: boolean, expanded: Set<stri
     const title = stepHeadline(feature, node, facts)
     const detail = node.kind === 'unknown' ? node.text
       : guard ? branchCondition(node, guard.when) ? stopConsequence(feature, guard.stop)
-        : (guard.when === 'true' ? '!(' + node.text + ')' : node.text) + '\n' + stopConsequence(feature, guard.stop)
+        : node.text + ' is ' + guard.when + '\n' + stopConsequence(feature, guard.stop)
         : node.kind === 'check' && !node.condition?.yes ? node.text : undefined
     const step = add({ id: node.id, ids: [], title, kind: node.kind, site: node, detail, guard })
     if (main && node.call?.boundaryKey && !expanded.has(node.call.boundaryKey) && helperMembers.has(node.call.boundaryKey)) {
@@ -125,7 +125,7 @@ export function teachingFlow(feature: Feature, main: boolean, expanded: Set<stri
     const checks = contents.flatMap(node => {
       const guard = guardFor(feature, node, facts)
       const phrase = guard && branchCondition(node, guard.when)
-      return guard ? ['If ' + (phrase ?? node.text) + ', ' + stopConsequence(feature, guard.stop).replace(/^./, char => char.toLowerCase())] : []
+      return guard ? ['If ' + (phrase ?? node.text + ' is ' + guard.when) + ', ' + stopConsequence(feature, guard.stop).replace(/^./, char => char.toLowerCase())] : []
     })
     const guardedStops = new Set(contents.flatMap(node => guardFor(feature, node, facts)?.stop.id ?? []))
     const otherStops = contents.filter(node => node.kind === 'stop' && !guardedStops.has(node.id)
@@ -168,7 +168,9 @@ export function teachingFlow(feature: Feature, main: boolean, expanded: Set<stri
         if (node.kind !== 'stop' && !(node.call?.module === 'Response' && node.call.name === 'json')) targets.push({ to: finishId, label: candidate.label })
       }
       if (!owner || owner === within) for (const edge of (facts.outgoing.get(candidate.to) ?? []).toReversed()) {
-        todo.push({ to: edge.to, label: candidate.label ?? (hidden.has(candidate.to) ? undefined : edge.label) })
+        const step = within && byId.get(within)
+        const internal = step && step.kind === 'helper' && (collapsed.get(edge.to) === within || owners.get(edge.to) === within)
+        todo.push({ to: edge.to, label: candidate.label ?? (hidden.has(candidate.to) || internal ? undefined : edge.label) })
       }
     }
     return targets
@@ -185,6 +187,7 @@ export function teachingFlow(feature: Feature, main: boolean, expanded: Set<stri
     }
     for (const [to, labels] of targets) {
       if (labels.has('true') && labels.has('false')) { labels.delete('true'); labels.delete('false'); labels.add(undefined) }
+      if (labels.has(undefined) && labels.has('catch')) labels.delete('catch')
       if (labels.size > 1 && labels.has(undefined)) labels.delete(undefined)
       for (const label of labels) edges.push({ from: step.id, to, ...(label && { label }) })
     }

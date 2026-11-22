@@ -2,12 +2,14 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 import { basename, resolve } from 'node:path'
 import type { AddressInfo } from 'node:net'
+import { configuredGitHub, repositoryInput, type GitHub } from '../github/index.js'
+import { GitHubError, parseRepository, type Repository } from '../github/network.js'
 import type { LocalState, ScanStatus } from '../shared/local.js'
 import { parseSettings } from '../shared/preferences.js'
 import { preferenceStore, preferencesPath } from '../store/preferences.js'
 import { csp, renderHtml, type Assets } from './html.js'
 import { HttpError, readBody } from './request.js'
-import { scanFolder, snippetAt, type Snapshot } from './scan.js'
+import { exportView, scanFolder, scanRepository, snippetAt, type Snapshot } from './scan.js'
 
 interface Options {
   cwd: string
@@ -16,12 +18,15 @@ interface Options {
   port: number
   assets: Assets
   preferencesFile?: string
+  github?: GitHub
 }
 
 export async function openServer(options: Options) {
   const token = randomBytes(32).toString('hex')
   const bearer = Buffer.from('Bearer ' + token)
   const preferences = preferenceStore(options.preferencesFile ?? preferencesPath())
+  const github = options.github ?? configuredGitHub()
+  const initialRepo = options.path && repositoryInput(options.path) || undefined
   const page = renderHtml(options.assets, { mode: 'local' })
   const policy = csp(options.assets, 'local')
   let origin = ''
@@ -32,21 +37,29 @@ export async function openServer(options: Options) {
   let previewPending = true
   const previewController = new AbortController()
 
-  function start(folder: string) {
+  const scans = new Set<Promise<void>>()
+  const operations = new AbortController()
+
+  function start(source: string | Repository, signIn = false): ScanStatus {
+    operations.signal.throwIfAborted()
     active?.abort()
     snapshot = undefined
     const current = new AbortController()
     active = current
     status = { phase: 'scanning', message: 'Finding project files...' }
-    void scanFolder(folder, message => {
+    const progress = (message: string) => {
       if (active === current) status = { phase: 'scanning', message }
-    }, current.signal).then(result => {
+    }
+    const scan = (typeof source === 'string' ? scanFolder(source, progress, current.signal)
+      : scanRepository(github, source, signIn, progress, current.signal)).then(result => {
       if (active !== current) return
       snapshot = result
       status = { phase: 'ready', project: result.project }
     }, (error: Error) => {
-      if (active === current) status = { phase: 'error', message: error.message }
-    })
+      if (active === current) status = { phase: 'error', message: error instanceof GitHubError || typeof source === 'string' ? error.message : 'The GitHub scan could not finish. Try opening the repository again.' }
+    }).finally(() => scans.delete(scan))
+    scans.add(scan)
+    return status
   }
 
   const server = createServer({ maxHeaderSize: 8192, requestTimeout: 15_000, headersTimeout: 10_000 }, async (req, res) => {
@@ -81,7 +94,7 @@ export async function openServer(options: Options) {
 
       if (method === 'GET' && path === '/api/state') {
         const settings = await preferences.read()
-        const state: LocalState = { settings, scan: status, hasPath: !!options.path, folder: basename(options.cwd) || options.cwd }
+        const state: LocalState = { settings, scan: status, hasPath: !!options.path, folder: basename(options.cwd) || options.cwd, githubConfigured: github.configured }
         if (!settings.onboarded && (status.phase !== 'ready' || !status.project.facts.features.length)) {
           if (preview) state.preview = preview.project
           state.previewPending = previewPending
@@ -94,13 +107,37 @@ export async function openServer(options: Options) {
         json(200, settings)
       } else if (method === 'POST' && path === '/api/scan') {
         const input = await readBody(req) as { choice?: unknown; path?: unknown } | null
+        if ((input?.choice === 'github' || input?.choice === 'repository') && typeof input.path === 'string') {
+          json(202, start(parseRepository(input.path), input.choice === 'repository'))
+          return
+        }
         const folder = input?.choice === 'cwd' ? options.cwd : input?.choice === 'sample' ? options.sample
           : input?.choice === 'path' && typeof input.path === 'string' && input.path.trim() &&
             input.path.length <= 4096 && !/^[\\/]{2}/.test(input.path.trim()) && !input.path.includes('\0') ? resolve(options.cwd, input.path.trim()) : undefined
         if (!folder) throw new HttpError(400, 'Choose a sample, the current folder, or a local folder path.')
-        if (status.phase === 'scanning') throw new HttpError(409, 'A scan is already running. Wait for it to finish, then try again.')
-        start(folder)
-        json(202, status)
+        json(202, start(folder))
+      } else if (method === 'POST' && path === '/api/scan/cancel') {
+        await readBody(req)
+        if (status.phase === 'scanning') {
+          active?.abort()
+          active = undefined
+          status = { phase: 'idle' }
+        }
+        json(200, status)
+      } else if (method === 'POST' && path === '/api/github/login') {
+        const input = await readBody(req) as { action?: unknown } | null
+        const actions = { begin: () => github.begin(), poll: () => github.poll(), cancel: () => github.cancel(), logout: () => github.logout() }
+        const action = input?.action
+        if (typeof action !== 'string' || !Object.hasOwn(actions, action)) throw new HttpError(400, 'Choose a GitHub sign-in action.')
+        json(200, await actions[action as keyof typeof actions]())
+      } else if (method === 'POST' && path === '/api/github/repositories') {
+        await readBody(req)
+        json(200, await github.repositories(operations.signal))
+      } else if (method === 'GET' && path === '/api/export') {
+        if (!snapshot) throw new HttpError(404, 'Open a project before exporting.')
+        const html = renderHtml(options.assets, { mode: 'export', project: exportView(snapshot) })
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Disposition': 'attachment; filename="explainer.html"' })
+        res.end(html)
       } else if (method === 'GET' && path === '/api/source') {
         const query = new URLSearchParams(queryIndex === -1 ? '' : raw.slice(queryIndex + 1))
         const id = query.get('id') ?? ''
@@ -113,7 +150,7 @@ export async function openServer(options: Options) {
       }
     } catch (error) {
       if (res.destroyed || res.headersSent) return
-      if (error instanceof HttpError) json(error.status, { message: error.message })
+      if (error instanceof HttpError || error instanceof GitHubError) json(error.status, { message: error.message })
       else json(500, { message: 'The local server could not complete the request. Check your preferences folder and try again.' })
     }
   })
@@ -127,7 +164,7 @@ export async function openServer(options: Options) {
       resolve()
     })
   })
-  if (options.path) start(options.path)
+  if (options.path) start(initialRepo ?? options.path)
   void preferences.read().then(settings => {
     if (!settings.onboarded && !previewController.signal.aborted) {
       return scanFolder(options.sample, undefined, previewController.signal).then(result => { preview = result })
@@ -135,13 +172,15 @@ export async function openServer(options: Options) {
   }).catch(() => {}).finally(() => { previewPending = false })
   return {
     origin, token, url: origin + '/#token=' + token,
-    close() {
+    async close() {
       previewController.abort()
+      operations.abort()
       active?.abort()
-      return new Promise<void>(resolve => {
+      const closed = new Promise<void>(resolve => {
         server.close(() => resolve())
         server.closeAllConnections()
       })
+      await Promise.all([closed, github.close(), ...scans])
     },
   }
 }

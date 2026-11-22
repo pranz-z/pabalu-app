@@ -1,3 +1,4 @@
+import { conditionText } from './teaching.js'
 import { Node, SyntaxKind, type Project } from 'ts-morph'
 import type { Model } from '../../shared/index.js'
 import type { Entry } from '../entries/index.js'
@@ -184,7 +185,7 @@ export class Walker {
   }
 
   branch(node: Node, frame: Frame, yes: boolean | undefined, truthy: (path: Frame) => Frame[], falsy: (path: Frame) => Frame[], checkMode?: import('../../shared/index.js').FlowNode['checkMode']) {
-    this.flow.step(node, 'check', node.getText(), frame, { checkMode })
+    this.flow.step(node, 'check', conditionText(node), frame, { checkMode })
     return this.merge(node, [
       ...(yes !== false ? truthy(clone(frame, { edge: 'true' })) : []),
       ...(yes !== true ? falsy(clone(frame, { edge: 'false' })) : []),
