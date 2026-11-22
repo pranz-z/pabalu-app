@@ -1,0 +1,64 @@
+import { Node } from 'ts-morph'
+import type { ProjectFacts } from '../shared/index.js'
+import { Walker, context } from './analysis/walker.js'
+import { discoverEntries } from './entries/index.js'
+import { compiler, location } from './project/compiler.js'
+import { discover } from './project/files.js'
+import { accessedKey, importSite } from './project/syntax.js'
+import { readSchema } from './schema/index.js'
+import { createSweep } from './sweep/index.js'
+
+export async function scanProject(root: string): Promise<ProjectFacts> {
+  const diagnostics: ProjectFacts['diagnostics'] = []
+  const { files } = await discover(root, diagnostics)
+  const { models, generated, declaredRelations, possibleRelations, symbolHashes: schemaHashes } = readSchema(files, diagnostics)
+  const project = compiler(files, diagnostics)
+  const { entries, pages, symbolHashes } = discoverEntries(project)
+  const analysis = context(project, models, generated)
+  const sweep = createSweep(project, generated)
+  const features = entries.map(entry => {
+    const walker = new Walker(analysis)
+    try {
+      walker.walk(entry)
+    } catch {
+      walker.report(entry.site,'Unable to complete precise analysis. Additional effects may be reachable.')
+    }
+    try {
+      sweep.scan(entry,{covered:new Set(walker.covered),unreachable:walker.unreachable}, (node,reason) => walker.report(node,reason))
+    } catch {
+      walker.report(entry.site,'Unable to complete the reference sweep. Additional effects may be reachable.')
+    }
+    const { reads, writes, nodes, edges, unknowns } = walker.flow
+    const { id, name, file, line, triggers } = entry
+    const entryNode = nodes.find(node => node.kind === 'entry')
+    if (entryNode) {
+      const connected = new Set(edges.map(edge => edge.to))
+      for (const node of nodes) if (node.kind === 'unknown' && !connected.has(node.id)) edges.push({from:entryNode.id,to:node.id,label:'may reach'})
+    }
+    return { id, name, file, line, triggers, reads:[...reads], writes:[...writes.values()], nodes, edges, unknowns }
+  })
+  detectUnsupported(project.getSourceFiles(), diagnostics)
+  return { features, models, declaredRelations, possibleRelations, pages, symbolHashes:{...schemaHashes,...symbolHashes}, diagnostics }
+}
+
+function detectUnsupported(sources: import('ts-morph').SourceFile[], diagnostics: ProjectFacts['diagnostics']) {
+  const reported = new Set<string>()
+  for (const source of sources) {
+    source.forEachDescendant(node => {
+      if (!Node.isCallExpression(node) && !Node.isNewExpression(node)) return
+      const target = node.getExpression()
+      const root = Node.isPropertyAccessExpression(target) || Node.isElementAccessExpression(target) ? target.getExpression() : undefined
+      const imported = importSite(target) ?? (root && importSite(root))
+      if (!imported) return
+      const module = imported.module
+      const name = root ? accessedKey(target) ?? imported.name : imported.name
+      const unknownOrm = /^(?:drizzle-orm(?:\/|$)|typeorm$|sequelize$|@mikro-orm\/|mongoose$|knex$)/.test(module) &&
+        /^(?:drizzle|DataSource|Sequelize|MikroORM|connect|createConnection|createPool|default|knex)$/.test(name)
+      const framework = /^(?:express|fastify|koa|@nestjs\/core|@sveltejs\/kit|nuxt|hono)$/.test(module) &&
+        /^(?:default|fastify|Hono|NestFactory|create|defineNuxtConfig)$/.test(name)
+      if (!(unknownOrm || framework) || reported.has(module)) return
+      reported.add(module)
+      diagnostics.push({ ...location(node), message:'Unsupported ' + (unknownOrm ? 'ORM' : 'framework') + ' used through ' + module })
+    })
+  }
+}

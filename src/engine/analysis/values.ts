@@ -1,0 +1,101 @@
+import { Node } from 'ts-morph'
+import { references } from '../project/syntax.js'
+import type { FunctionNode } from '../project/syntax.js'
+
+export type Value =
+  | { kind: 'unknown' }
+  | { kind: 'external'; module?: string; name?: string; risk?: boolean; auth?: { key: string; config: Value } }
+  | { kind: 'builtin'; name: string }
+  | { kind: 'primitive'; value: string | number | boolean | null | undefined }
+  | { kind: 'typed'; node: Node; type?: import('ts-morph').Type }
+  | { kind: 'fn'; node: FunctionNode; receiver?: Value; bound?: Value[]; closure?: Map<Node, Value> }
+  | { kind: 'class'; node: import('ts-morph').ClassDeclaration | import('ts-morph').ClassExpression }
+  | { kind: 'object'; props: Map<string, Value>; setters?: Map<string, Value>; open?: boolean }
+  | { kind: 'array'; entries: Value[]; open?: boolean }
+  | { kind: 'namespace'; node: import('ts-morph').SourceFile }
+  | { kind: 'client' }
+  | { kind: 'delegate'; model?: string }
+  | { kind: 'operation'; model?: string; name: string; client?: boolean }
+  | { kind: 'cache'; name: string }
+  | { kind: 'method'; receiver: Value; name: string }
+  | { kind: 'promise'; value: Value; rejected?: boolean }
+
+export const unknown: Value = { kind: 'unknown' }
+export const external: Value = { kind: 'external' }
+export const client: Value = { kind: 'client' }
+export const primitive = (value: Extract<Value, { kind: 'primitive' }>['value']): Value => ({ kind: 'primitive', value })
+export const empty = primitive(undefined)
+
+export interface Frame {
+  kind: 'next' | 'return' | 'throw' | 'break' | 'continue' | 'diverge'
+  label?: string
+  value: Value
+  env: Map<Node, Value>
+  globals: Map<string, Value>
+  objects: Map<Value, Map<string, Value>>
+  writes: Set<string>
+  from: string
+  edge?: string
+  capture: boolean
+  receiver?: Value
+  stack: Node[]
+}
+
+export function clone(frame: Frame, patch: Partial<Frame> = {}): Frame {
+  return { ...frame, env: new Map(frame.env), globals: new Map(frame.globals), objects: new Map(frame.objects), writes: new Set(frame.writes), ...patch }
+}
+
+export function settle(frame: Frame, value: Value = empty): Frame {
+  return { ...frame, value }
+}
+
+export function truth(value: Value): boolean | undefined {
+  if (value.kind === 'primitive') return Boolean(value.value)
+  if (value.kind === 'object' || value.kind === 'array' || value.kind === 'client' || value.kind === 'fn' || value.kind === 'class') return true
+}
+
+export function capabilities(value: Value, frame: Frame, seen = new Set<Value>()): boolean {
+  if (seen.has(value)) return false
+  if (seen.size >= 200) return true
+  seen.add(value)
+  if (value.kind === 'client' || value.kind === 'delegate' || value.kind === 'operation') return true
+  if (value.kind === 'external') return !!value.risk
+  if (value.kind === 'method') return capabilities(value.receiver, frame, seen)
+  if (value.kind === 'fn' && (value.closure?.size || value.receiver || value.bound?.length)) {
+    if (value.bound?.some(item => capabilities(item,frame,seen))) return true
+    return value.node.forEachDescendant(node => {
+      if (Node.isThisExpression(node) && value.receiver && capabilities(value.receiver,frame,seen)) return true
+      if (!Node.isIdentifier(node)) return
+      for (const declaration of references(node)) {
+        const captured = frame.env.get(declaration) ?? value.closure?.get(declaration)
+        if (captured && capabilities(captured,frame,seen)) return true
+      }
+    }) === true
+  }
+  if (value.kind === 'object') return [...properties(value, frame).values()].some(item => capabilities(item, frame, seen))
+  if (value.kind === 'array') return value.entries.some(item => capabilities(item, frame, seen))
+  return false
+}
+
+export function properties(value: Extract<Value,{ kind: 'object' }>, frame: Frame) {
+  return frame.objects.get(value) ?? value.props
+}
+
+export function typedShape(node: Node, original = node.getType()): Map<string, Value> | undefined {
+  if (original.isAny() || original.isUnknown()) return
+  const type = original.getNonNullableType()
+  if (!type.isObject() || type.isArray() || type.getStringIndexType() || type.getNumberIndexType() || type.getCallSignatures().length) return
+  return new Map(type.getProperties().map(property => {
+    const member = property.getTypeAtLocation(node)
+    return [property.getName(), member.isAny() || member.isUnknown() ? unknown : { kind:'typed', node, type:member }]
+  }))
+}
+
+export function shape(value: Value, frame: Frame) {
+  if (value.kind === 'object') return value.open ? undefined : properties(value, frame)
+  if (value.kind === 'typed') return typedShape(value.node, value.type)
+}
+
+export function opaque(value: Value) {
+  return value.kind === 'unknown' || value.kind === 'external' || value.kind === 'typed'
+}
