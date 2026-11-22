@@ -1,11 +1,16 @@
 {
   "name": "codebase-explainer",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Diagrams and plain explanations of a Next.js + Prisma project, from the code itself.",
   "type": "module",
-  "bin": { "codebase-explainer": "dist/cli/index.js" },
-  "files": ["dist", "sample"],
+  "bin": {
+    "codebase-explainer": "dist/cli/index.js"
+  },
+  "files": [
+    "dist",
+    "sample"
+  ],
   "engines": {
     "node": ">=22.12"
   },
