@@ -8,6 +8,7 @@ import { discover } from './project/files.js'
 import { accessedKey, importSite } from './project/syntax.js'
 import { readSchema } from './schema/index.js'
 import { createSweep } from './sweep/index.js'
+import { foreignData, noSchemaReason } from './sweep/foreign.js'
 
 export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<string, string>) => void, fixedRoot = false): Promise<ProjectFacts> {
   const diagnostics: ProjectFacts['diagnostics'] = []
@@ -23,8 +24,10 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
     if (!sourceHashes.has(file)) sourceHashes.set(file, createHash('sha256').update(files.get(file) ?? '').digest('hex'))
     return sourceHashes.get(file)
   }
+  const foreignUse = foreignData()
   const features = entries.map(entry => {
     const walker = new Walker(analysis)
+    const foreign = foreignUse()
     try {
       walker.walk(entry)
     } catch {
@@ -32,10 +35,15 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
     }
     try {
       sweep.scan(entry,{covered:walker.covered,unreachable:walker.unreachable,externalCalls:walker.externalCalls,queryResults:walker.queryResults,escapedAssignments:walker.escapedAssignments}, (node,reason) => walker.report(node,reason),
-        node => walker.dependencySources.add(node.getSourceFile()))
+        node => {
+          walker.dependencySources.add(node.getSourceFile())
+          foreign.inspect(node)
+        })
     } catch {
       walker.report(entry.site,'Unable to complete the reference sweep. Additional effects may be reachable.')
     }
+    for (const { node, reason } of foreign.found()) walker.report(node, reason)
+    if (!models.length) walker.report(entry.site, noSchemaReason)
     const { reads, writes, nodes, edges, unknowns, exits, frameTable } = walker.flow
     const { id, name, file, line, triggers, route, method } = entry
     const dependencies = new Set([file, ...entry.roots.map(root => location(root).file),

@@ -59,6 +59,8 @@ For an existing AI-built project, open it locally, connect your agent, and try t
 
 - Next.js App Router with Prisma in TypeScript or JavaScript. Entry points include route handlers and server actions. The analyzer follows supported local calls and reports unresolved paths that could reach a database effect.
 - Local folders and public GitHub repositories can be opened as a guest. Private repository access uses an optional GitHub App. GitHub scans open read-only.
+- **Prisma is the only data layer it reads.** In a project with Supabase, Drizzle, raw SQL or any other data layer, features are marked unknown: it won't say what they read or write.
+- Queries made while rendering a page, in middleware, or in scripts are not traced. Only server actions and route handlers are.
 - Other frameworks and ORMs, ML projects, hosted workspaces, chat, plugins, screen design, and real-time collaboration are outside the scope. The tool cannot edit source or write to GitHub. It does not run migrations.
 - Very large scans can still hit resource limits. If the app reports a size or time limit, open a smaller folder that includes the source and schema you want to inspect.
 

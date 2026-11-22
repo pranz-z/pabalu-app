@@ -316,8 +316,9 @@ export function featureSummary(feature: Feature) {
     return 'It ' + (write.conditional ? 'sometimes ' : 'always ') + action + ' ' + write.model + '.'
   })
   return [
-    feature.reads.length ? 'It reads ' + list(feature.reads) + '.' : 'The scan found no database reads.',
-    ...(writes.length ? [...new Set(writes)] : ['The scan found no database writes.']),
+    feature.reads.length ? 'It reads ' + list(feature.reads) + '.'
+      : feature.unknowns.length ? 'The scan could not confirm which data it reads.' : 'The scan found no database reads.',
+    ...(writes.length ? [...new Set(writes)] : [feature.unknowns.length ? 'The scan could not confirm which data it writes.' : 'The scan found no database writes.']),
     unknownSummary(feature.unknowns.length),
   ]
 }
@@ -399,7 +400,9 @@ export function diagramSummary(facts: ProjectFacts, diagram: 'map' | 'database')
   return [
     diagram === 'database' ? 'The schema contains ' + countOf(facts.models.length, 'model') + ', ' + countOf(facts.declaredRelations.length, 'declared relation') + ' and ' + countOf(facts.possibleRelations.length, 'possible link') + '.'
       : 'The app has ' + countOf(facts.pages.length, 'page') + ' and ' + countOf(facts.features.length, 'feature') + '.',
-    'The features read from ' + countOf(reads, 'table') + ' and write to ' + countOf(writes, 'table') + '.',
+    facts.models.length ? 'The features read from ' + countOf(reads, 'table') + ' and write to ' + countOf(writes, 'table') + '.'
+      : "No Prisma schema was found, so Pabalu can't tell which tables the features use.",
+    'Only server actions and route handlers are traced. Queries made while rendering a page or in other scripts are not.',
     countOf(stops, 'feature') + (stops === 1 ? ' has' : ' have') + ' an explicit stop or error path.',
     unknownSummary(facts.features.reduce((count, feature) => count + feature.unknowns.length, 0)),
   ]

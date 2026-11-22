@@ -206,7 +206,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
             <button disabled={saving} onClick={onExport}>Download HTML</button></section>}</> :
         view === 'unknowns' ? <section className="full-panel" aria-label="Scan findings">
           <h2>Unknown effects</h2>
-          {!allUnknowns.length && <p>No unknown effects were reported. Open a feature to see its known effects.</p>}
+          {!allUnknowns.length && <p>No unknown effects were reported in the server actions and route handlers that were traced. Other code, such as page rendering, is not traced.</p>}
           <ul className="findings">{allUnknowns.map(({ unknown, feature }, index) => <li key={index}>
             <p className="warning">Unknown · {featureName(feature)}</p>
             <p>{unknown.reason}</p>
@@ -223,7 +223,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
           <div className="diagram-layout">
             <div className={'diagram-column' + (graph?.scrollHeight ? ' diagram-scroll' : '')}>
               {!facts.features.length && <p className="banner">No features found. Open a Next.js App Router folder with route handlers or server actions.</p>}
-              {!facts.models.length && <p className="banner">No schema models found. Check that the project has a readable Prisma schema.</p>}
+              {!facts.models.length && <p className="banner warning">No Prisma schema found. Pabalu reads Prisma only, so it can't see what this app does with its data.</p>}
               {detailsHidden && view === 'feature' && !!feature?.unknowns.length && <p className="banner warning">
                 <TriangleAlert aria-hidden /> {countOf(feature.unknowns.length, 'unknown effect')}. <button className="text-button" onClick={() => navigate('unknowns')}>View unknowns</button>
               </p>}
