@@ -167,7 +167,13 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
       return pending.length > 0
     }
 
+    // States a finished search proved can't reach a capability, per unreachable set. Within one entry
+    // every input to a search is fixed, so a later search can skip them and still get the same answer.
+    const settled = new WeakMap<ReadonlySet<Node>, { values: Set<Node>; bodies: Set<Node> }>()
+
     function reachesThroughCallback(start: Node, unreachable: ReadonlySet<Node>) {
+      let known = settled.get(unreachable)
+      if (!known) settled.set(unreachable, known = { values: new Set(), bodies: new Set() })
       const values = new Set<Node>()
       const bodies = new Set<Node>()
       const queue: { node: Node; executing: boolean }[] = [{node:start,executing:false}]
@@ -177,7 +183,7 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
         const node = unwrap(item.node)
         if (!executing && unreachable.has(node) && !functionNode(node)) continue
         const visited = executing ? bodies : values
-        if (visited.has(node)) continue
+        if (visited.has(node) || (executing ? known.bodies : known.values).has(node)) continue
         visited.add(node)
         const enqueue = (value: Node, execute = executing) => queue.push({node:value,executing:execute})
         const fn = functionNode(node)
@@ -247,7 +253,11 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
           enqueue(child)
         })
       }
-      return queue.length > 0
+      // A search cut short by the limit proves nothing.
+      if (queue.length) return true
+      for (const node of values) known.values.add(node)
+      for (const node of bodies) known.bodies.add(node)
+      return false
     }
 
     return { capability, reachesThroughCallback }
