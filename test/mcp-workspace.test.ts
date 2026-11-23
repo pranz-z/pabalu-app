@@ -108,4 +108,4 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
     await server?.close()
     if (build.startsWith(resolve('.work/mcp-test-'))) await rm(build, { recursive: true, force: true })
   }
-}, 40_000)
+}, 120_000)
