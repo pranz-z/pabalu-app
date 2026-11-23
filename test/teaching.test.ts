@@ -1,12 +1,14 @@
 import { expect, test } from 'vitest'
 import { scanProject } from '../src/engine/index.js'
-import { featureStory, stepHeadline } from '../src/explain/index.js'
+import { diagramSummary, featureStory, stepHeadline } from '../src/explain/index.js'
 import { mainSteps, teachingFlow } from '../src/explain/steps.js'
 import { flowGraph } from '../web/graphs.js'
 import { fixture } from './fixture.js'
 
 test('the sample teaches concrete steps and retains each write, stop and unknown', async () => {
   const facts = await scanProject('sample')
+  expect(diagramSummary(facts, 'map').join(' ')).toContain('page renders')
+  expect(diagramSummary(facts, 'database').join(' ')).toContain('page renders')
   for (const feature of facts.features) {
     const steps = mainSteps(feature)
     const graph = flowGraph(feature, true, false, new Set())
@@ -25,6 +27,7 @@ test('the sample teaches concrete steps and retains each write, stop and unknown
       "findBooking": "Someone submits Find booking. It finds one Booking by id (with their Receipt rows). It can return to its caller.",
       "joinWaitlist": "Someone submits Join the waitlist. If email does not include an @ sign, it passes "Waitlist email is missing." to the error handler, which creates a StudioNote row. It sometimes creates WaitlistEntry and StudioNote.",
       "listInstructors": "The app calls List instructors. It looks up Instructor rows (with their Workshop rows). It can return to its caller.",
+      "render": "The app renders /workshops. It calls List instructors. It looks up Instructor rows (with their Workshop rows).",
       "reserveSeat": "Someone submits Reserve a seat. If email does not include an @ sign, it raises the error "Enter an email address". It finds one Workshop by id and raises the error "There are no seats left" if workshop.seats is 0 or less. In one transaction, it updates Workshop and creates Booking and Receipt and can then go to /bookings.",
       "runStudioReport": "Someone submits Run report. It calls selectStudioReport from studio-reports. The scan reports 2 unknown effects and may be incomplete.",
       "updateContact": "Someone submits Update contact. It updates the Booking row where id matches and changes email.",

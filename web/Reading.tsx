@@ -14,9 +14,9 @@ export function StepExplanation({ data, node, preferences }: {
     {(preferences.explanations !== 'off' || node?.kind === 'unknown') && <dl>
       {preferences.explanations === 'full' && <><dt>What</dt><dd>{data.what}</dd></>}
       {(preferences.explanations === 'short' || node?.kind === 'unknown' && preferences.explanations === 'off') && <><dt>What</dt><dd>{data.what}</dd></>}
-      <dt>Rules</dt><dd>{data.rules || 'No additional rule was recorded for this step.'}</dd>
-      {preferences.explanations === 'full' && <>
-        <dt>Why</dt><dd>{data.why.length ? data.why.map((comment, i) => <blockquote key={i}>{comment}</blockquote>) : 'No reason recorded.'}</dd>
+      {data.rules && <><dt>Rules</dt><dd>{data.rules}</dd></>}
+      {preferences.explanations === 'full' && data.why.length > 0 && <>
+        <dt>Why</dt><dd>{data.why.map((comment, i) => <blockquote key={i}>{comment}</blockquote>)}</dd>
       </>}
       {preferences.explanations !== 'off' && <><dt>Concept</dt><dd>{data.concept}{preferences.glossary && <span className="glossary-hint">{glossary[data.concept]}</span>}</dd></>}
     </dl>}

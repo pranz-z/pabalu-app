@@ -7,7 +7,7 @@ export function NotAnApp({ project, busy, onChoose, onOpenProject }: {
   const apps = project.folder?.apps ?? []
   return <main className="setup">
     <h1>{project.name} {apps.length ? "isn't an app itself" : "isn't an app Pabalu can read"}</h1>
-    <p>Pabalu reads Next.js App Router projects that use Prisma or Supabase. It looks for an <code>app</code> folder, <code>prisma/schema.prisma</code> or <code>supabase/migrations</code> at the top of the folder you open.</p>
+    <p>Open the root of a Next.js App Router project or a Laravel project with <code>composer.json</code>.</p>
     {apps.length > 0 && <>
       <p>{apps.length === 1 ? 'It found one app inside this folder:' : 'It found apps inside this folder:'}</p>
       <ul className="found-apps">{apps.map(path => <li key={path}>

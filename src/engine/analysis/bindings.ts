@@ -2,6 +2,7 @@ import { virtualRoot } from '../project/compiler.js'
 import { Node, type BindingName, type BindingElement, type ArrayBindingPattern, type ObjectBindingPattern } from 'ts-morph'
 import { annotatedTransaction, prismaModule } from '../project/prisma.js'
 import { accessedKey, bindingSource, functionNode, importSite, references, staticKey, type FunctionNode } from '../project/syntax.js'
+import { postgresFactory } from '../project/stack.js'
 import { annotatedClient, exportedFactory, importedFactory } from '../project/supabase.js'
 import type { Walker } from './walker.js'
 import { joinValues } from './join.js'
@@ -12,7 +13,7 @@ export const errorBuiltins = new Set(['Error','AggregateError','EvalError','Rang
 const builtins = new Set(['Array','ArrayBuffer','BigInt','Boolean','Date',...errorBuiltins,'Function','Intl','JSON',
   'Map','Math','Number','Object','Promise','Reflect','RegExp','Set','String','Symbol',
   'URL','URLSearchParams','WeakMap','WeakSet','FormData','Blob','File','Request',
-  'Response','Headers','TextEncoder','TextDecoder','Buffer','console','crypto','fetch','globalThis','process',
+  'Response','Headers','TextEncoder','TextDecoder','Uint8Array','Buffer','console','crypto','fetch','globalThis','process',
   'structuredClone','setTimeout','setInterval','clearTimeout','clearInterval','queueMicrotask','performance',
   'parseInt','parseFloat','isNaN','isFinite','String','encodeURIComponent','decodeURIComponent','AbortController',
   'atob','btoa','undefined','NaN','Infinity'])
@@ -22,6 +23,8 @@ export function identifier(walk: Walker, site: Node, frame: Frame): Frame[] {
   if (specifier && prismaModule(site, specifier.module, walk.context.generated)) {
     return [settle(frame, { kind: 'external', module: '@prisma/client', name: specifier.name })]
   }
+  const rawFactory = walk.context.postgres && importedFactory(site, postgresFactory)
+  if (rawFactory) return [settle(frame, { kind:'external', ...rawFactory })]
   const decls = references(site).filter(node => node.getSourceFile().getFilePath().startsWith(virtualRoot + '/'))
   if (decls.length) {
     const selected = decls.find(decl => frame.env.has(decl)) ?? decls.find(decl => functionNode(decl)?.getBody()) ?? decls[0]
@@ -79,6 +82,10 @@ export function resolveDeclaration(walk: Walker, node: Node, frame: Frame): Fram
       if (local && (local as Node) !== node) return walk.resolve(local, frame)
       const factory = exportedFactory(node)
       if (factory) return [settle(frame, { kind: 'external', ...factory })]
+      const module = node.getExportDeclaration().getModuleSpecifierValue()
+      if (walk.context.postgres && postgresFactory(module, node.getName())) {
+        return [settle(frame, { kind: 'external', module, name: node.getName() })]
+      }
     }
     return [settle(frame, unknown)]
   }

@@ -23,7 +23,7 @@ async function data(store: ProjectStore, facts: ProjectFacts): Promise<Workspace
 }
 
 export async function workspaceRoute(req: IncomingMessage, path: string, snapshot: Snapshot,
-  store: ProjectStore, update: (next?: Snapshot) => void, signal: AbortSignal) {
+  store: ProjectStore, update: (next?: Snapshot) => void | Promise<void>, signal: AbortSignal) {
   const facts = snapshot.project.facts
   if (req.method === 'GET' && path === '/api/workspace') return data(store, facts)
   if (req.method !== 'POST') throw new HttpError(404, 'Route not found.')
@@ -44,7 +44,7 @@ export async function workspaceRoute(req: IncomingMessage, path: string, snapsho
       const next = await scanFolder(snapshot.root, undefined, signal, true)
       update()
       await store.rememberScan(next.project.facts.symbolHashes)
-      update(next)
+      await update(next)
       return { project: next.project, workspace: await data(store, next.project.facts) }
     }
     case '/api/workspace/change-action': {

@@ -13,6 +13,11 @@ export interface Effects {
   problems: Unknown[]
 }
 
+export interface QueryEffects extends Effects {
+  directReads: string[]
+  directWrites: { table: string; op: 'create' | 'update' | 'delete' | 'upsert' }[]
+}
+
 // Trigger event bits, from Postgres.
 const events = { insert: 4, delete: 8, update: 16, truncate: 32 }
 const asWrite = { insert: 'create', update: 'update', delete: 'delete', truncate: 'delete' } as const
@@ -54,7 +59,9 @@ export function effectsReader(parser: Parser, db: Database, label: (key: string)
     return body
   }
 
-  function trace() {
+  function trace(cataloguedOnly = false) {
+    const directReads = new Set<string>()
+    const directWrites = new Map<string, QueryEffects['directWrites'][number]>()
     const reads = new Set<string>()
     const writes = new Map<string, Effects['writes'][number]>()
     const problems = new Map<string, Unknown>()
@@ -70,13 +77,22 @@ export function effectsReader(parser: Parser, db: Database, label: (key: string)
       problems.set(at.file + at.line + reason, { file: at.file, line: at.line, reason })
     }
 
-    function read(key: string, via: Via, at: Location, bypass: boolean) {
+    function known(key: string, at: Location) {
+      if (!cataloguedOnly || db.tables.get(key)?.created || db.views.has(key)) return true
+      problem(at, `${label(key)} is not defined in the PostgreSQL migrations`)
+      return false
+    }
+
+    function read(key: string, via: Via, at: Location, bypass: boolean, direct = false) {
       if (systemSchemas.has(key.slice(0, key.indexOf('.')))) return
-      reads.add(label(key))
+      if (!known(key, at)) return
+      if (direct) directReads.add(label(key))
+      else reads.add(label(key))
       relation(key, 'select', via, at, bypass)
     }
 
     function write(key: string, op: keyof typeof asWrite, via: Via, at: Location, bypass: boolean) {
+      if (!known(key, at)) return
       const table = label(key)
       writes.set(table + asWrite[op] + via, { table, op: asWrite[op], via })
       relation(key, op, via, at, bypass)
@@ -128,6 +144,10 @@ export function effectsReader(parser: Parser, db: Database, label: (key: string)
         if (!harmless(parts)) problem(at, `Calls the SQL function ${parts.join('.')}, which isn't in your SQL files. It may read or write data`)
         return
       }
+      if (cataloguedOnly && routines.length > 1) {
+        problem(at, `Pabalu couldn't resolve the SQL overload for ${label(key)}`)
+        return
+      }
       if (!first(['call', key, via, bypass, locals].join(':'))) return
       for (const routine of routines) {
         const body = bodyOf(routine)
@@ -142,10 +162,14 @@ export function effectsReader(parser: Parser, db: Database, label: (key: string)
       }
     }
 
-    function evaluate(root: Tree, via: Via, at: Location, locals: string[], bypass: boolean) {
+    function evaluate(root: Tree, via: Via, at: Location, locals: string[], bypass: boolean, direct = false) {
       if (!root) return
       const local = new Set(locals)
       const each = (kind: string, node: Tree): boolean | void => {
+        if (cataloguedOnly && (node?.withClause || node?.intoClause)) {
+          problem(at, "Pabalu doesn't resolve PostgreSQL WITH or SELECT INTO statements")
+          return false
+        }
         // A WITH name hides a table only inside its own statement.
         const ctes: string[] = (node?.withClause?.ctes ?? []).map((item: Tree) => item.CommonTableExpr?.ctename).filter((name: string) => !local.has(name))
         if (!ctes.length) return inScope(kind, node)
@@ -156,15 +180,26 @@ export function effectsReader(parser: Parser, db: Database, label: (key: string)
       }
       const inScope = (kind: string, node: Tree): boolean | void => {
         if (node?.intoClause) problem(at, "Creates a table with SELECT INTO, which Pabalu doesn't follow")
-        const target = (op: keyof typeof asWrite) => write(relationKey(node.relation), op, via, at, bypass)
+        const target = (op: keyof typeof asWrite, upsert = false) => {
+          const key = relationKey(node.relation)
+          if (!direct) return write(key, op, via, at, bypass)
+          if (!known(key, at)) return
+          const table = label(key)
+          const action = upsert ? 'upsert' : asWrite[op]
+          directWrites.set(table + ':' + action, { table, op: action })
+          relation(key, op, via, at, bypass)
+          if (upsert) relation(key, 'update', via, at, bypass)
+        }
         const children = (...skip: string[]) => {
           for (const [key, value] of Object.entries(node)) if (key !== 'relation' && !skip.includes(key)) visit({ [key]: value }, each)
           return false
         }
         switch (kind) {
           case 'InsertStmt':
-            target('insert')
-            if (node.onConflictClause?.action === 'ONCONFLICT_UPDATE') target('update')
+            if (node.onConflictClause?.action === 'ONCONFLICT_UPDATE') {
+              target('insert', true)
+              if (!direct) target('update')
+            } else target('insert')
             return children()
           case 'UpdateStmt':
             target('update')
@@ -206,8 +241,8 @@ export function effectsReader(parser: Parser, db: Database, label: (key: string)
             call(names(node.funcname), via, at, locals, bypass)
             return
           case 'RangeVar': {
-            if (!node.schemaname && (local.has(node.relname) || /^pg_/.test(node.relname))) return false
-            read(relationKey(node), via, at, bypass)
+            if (!node.schemaname && (local.has(node.relname) || (!cataloguedOnly && /^pg_/.test(node.relname)))) return false
+            read(relationKey(node), via, at, bypass, direct)
             return false
           }
         }
@@ -223,10 +258,29 @@ export function effectsReader(parser: Parser, db: Database, label: (key: string)
         problems: [...problems.values()],
       }
     }
-    return { relation, call, result }
+    function query(sql: string, at: Location): QueryEffects {
+      try {
+        const { statements } = parser.parse(sql)
+        const statement = statements[0]
+        if (statements.length === 1 && ['SelectStmt', 'InsertStmt', 'UpdateStmt', 'DeleteStmt', 'CallStmt'].includes(statement.kind)) {
+          evaluate({ [statement.kind]: statement.node }, 'function', at, [], false, true)
+        } else if (!(statements.length === 1 && statement.kind === 'TransactionStmt' &&
+          ['TRANS_STMT_BEGIN', 'TRANS_STMT_START', 'TRANS_STMT_COMMIT', 'TRANS_STMT_ROLLBACK'].includes(statement.node.kind))) {
+          problem(at, "Pabalu doesn't resolve this PostgreSQL statement or batch")
+        }
+      } catch {
+        problem(at, 'Pabalu could not parse the PostgreSQL statement')
+      }
+      return { ...result(), directReads: [...directReads], directWrites: [...directWrites.values()] }
+    }
+
+    return { relation, call, result, query }
   }
 
   return {
+    query(sql: string, at: Location) {
+      return trace(true).query(sql, at)
+    },
     table(key: string, ops: readonly Operation[], at: Location): Effects {
       const run = trace()
       for (const op of ops) run.relation(key, op, 'function', at, false)

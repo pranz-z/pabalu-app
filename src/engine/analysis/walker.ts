@@ -1,13 +1,15 @@
 import { conditionText } from './teaching.js'
 import { Node, SyntaxKind, type Project } from 'ts-morph'
-import type { Model } from '../../shared/index.js'
+import type { Model, NextEntryKind } from '../../shared/index.js'
 import type { Entry } from '../entries/index.js'
-import { functionNode, accessedKey, isWriteOperator, references, unwrap } from '../project/syntax.js'
+import { functionNode, accessedKey, directive, isWriteOperator, references, unwrap } from '../project/syntax.js'
 import { joinValues, mergeFrames } from './join.js'
 import { Flow } from './flow.js'
 import { evaluate } from './expressions.js'
 import { execute, sequence } from './statements.js'
 import { invoke, member } from './invocations.js'
+import { renderResult } from './render.js'
+import { observePostgres } from './postgres.js'
 import { reportUnsent, sendValue, type Query } from './supabase.js'
 import type { Catalog } from '../supabase/catalog.js'
 import { bindPattern, resolveDeclaration } from './bindings.js'
@@ -18,6 +20,7 @@ export interface Context {
   generated: Set<string>
   globals: Map<string, Node[]>
   supabase: Catalog
+  postgres?: Catalog
   usesSupabase: boolean
 }
 
@@ -29,7 +32,7 @@ function globalAlias(node: Node, seen = new Set<Node>()): boolean {
   return references(node).some(decl => Node.isVariableDeclaration(decl) && !!decl.getInitializer() && globalAlias(decl.getInitializerOrThrow(),seen))
 }
 
-export function context(project: Project, models: Model[], generated: Set<string>, supabase: Catalog, usesSupabase: boolean): Context {
+export function context(project: Project, models: Model[], generated: Set<string>, supabase: Catalog, usesSupabase: boolean, postgres?: Catalog): Context {
   const globals = new Map<string, Node[]>()
   for (const source of project.getSourceFiles()) {
     source.forEachDescendant(node => {
@@ -41,13 +44,17 @@ export function context(project: Project, models: Model[], generated: Set<string
       if (key) globals.set(key, [...(globals.get(key) ?? []), node.getRight()])
     })
   }
-  return { models: new Map(models.map(item => [item.name, item])), generated, globals, supabase, usesSupabase }
+  return { models: new Map(models.map(item => [item.name, item])), generated, globals, supabase, usesSupabase, postgres }
 }
 
 export class Walker {
   readonly flow = new Flow()
   readonly escapedAssignments = new Set<Node>()
   readonly queryCalls = new Set<Node>()
+  readonly renderRoots = new Set<Node>()
+  readonly rawSqlCovered = new Set<Node>()
+  readonly deferredPostgres = new Map<Node, boolean>()
+  usedPostgres = false
   readonly builtQueries: Query[] = []
   readonly otherInvocations = new Set<Node>()
   readonly externalCalls = new Set<Node>()
@@ -85,7 +92,11 @@ export class Walker {
   private budget = 30_000
   private depth = 0
 
-  constructor(readonly context: Context) {
+  get pageRender() {
+    return this.nextEntry === 'page-render' || this.nextEntry === 'layout-render'
+  }
+
+  constructor(readonly context: Context, readonly nextEntry?: NextEntryKind) {
     this.models = context.models
     for (const model of this.models.values()) if (model.kind !== 'type') {
       this.byAccessor.set(model.name[0].toLowerCase() + model.name.slice(1), model)
@@ -110,7 +121,17 @@ export class Walker {
             this.report(entry.site,'Unresolved entry callable ' + entry.name,start)
             return [start]
           }
-          return this.invoke(target,[],entry.site,start,true).map(result => {
+          if (this.nextEntry && target.kind === 'fn' && directive(target.node.getSourceFile(), 'use client')) return [start]
+          const args: Value[] = []
+          if (this.nextEntry) {
+            const layout = entry.file.split('/').at(-1)?.startsWith('layout.')
+            const props = new Map([['params', unknown]])
+            if (!layout) props.set('searchParams', unknown)
+            if (this.nextEntry === 'layout-render') props.set('children', unknown)
+            args.push({ kind: 'object', props, open: this.nextEntry === 'layout-render' })
+            if (this.nextEntry === 'metadata') args.push(unknown)
+          }
+          return this.invoke(target,args,entry.site,start,true).flatMap(result => this.pageRender ? renderResult(this, result, entry.site) : [result]).map(result => {
             if (result.kind === 'next' && hasPendingEdge(result)) this.flow.step(root.getLastToken() ?? root,'stop','complete',result)
             return result
           })
@@ -121,6 +142,9 @@ export class Walker {
       if (path.kind === 'next' && capabilities(path.value,path)) this.report(entry.site,'Entry result may expose a Prisma client or capability',path)
     }
     reportUnsent(this)
+    for (const [site, observed] of this.deferredPostgres) {
+      if (!observed) this.report(site, "Pabalu couldn't verify that this Neon HTTP query was sent")
+    }
     this.flow.finish(paths,this.tails)
   }
 
@@ -136,11 +160,14 @@ export class Walker {
 
   private unwrapPromises(frame: Frame): Frame[] {
     const items = alternatives(frame.value)
-    return items.map(value => {
+    return items.flatMap(value => {
       const path = items.length === 1 ? frame : clone(frame)
-      if (value.kind !== 'promise') return settle(path,value)
-      return { ...path, kind:value.terminator ? 'terminate' : value.rejected ? 'throw' : 'next',
+      if (value.kind === 'postgres-query') return observePostgres(this, value, path)
+      if (value.kind !== 'promise') return [settle(path,value)]
+      const outcome: Frame = { ...path, kind:value.terminator ? 'terminate' : value.rejected ? 'throw' : 'next',
         label:value.terminator, value:value.value, writes:new Set([...frame.writes,...value.writes]) }
+      return outcome.kind === 'next' && outcome.value.kind === 'postgres-query'
+        ? observePostgres(this, outcome.value, outcome) : [outcome]
     })
   }
 
@@ -185,8 +212,8 @@ export class Walker {
   }
 
   report(node: Node, reason: string, frame?: Frame) {
-    // Without Prisma models the only clients here are Supabase's.
-    const text = this.context.usesSupabase && !this.models.size ? reason.replace(/\bPrisma\b/g, 'database') : reason
+    // Use database-neutral wording for projects with non-Prisma clients.
+    const text = (this.context.usesSupabase || this.context.postgres) && !this.models.size ? reason.replace(/\bPrisma\b/g, 'database') : reason
     this.flow.step(node, 'unknown', text, frame)
   }
 

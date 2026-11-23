@@ -68,7 +68,7 @@ export async function startMcp(root: string, signal?: AbortSignal) {
     const facts = await scan(true)
     const decisions = await store.decisions(facts)
     return {
-      features: facts.features.map(({ id, name, file, line, route, method }) => ({ id, name, file, line, route, method })),
+      features: facts.features.map(({ id, name, file, line, route, method, kind }) => ({ id, name, file, line, route, method, ...(kind && { kind }) })),
       tables: facts.models, unknowns: facts.features.flatMap(feature => feature.unknowns.map(item => ({ ...item, feature: feature.id }))),
       outside: facts.features.flatMap(feature => (feature.outside ?? []).map(item => ({ ...item, feature: feature.id }))),
       diagnostics: facts.diagnostics, unexplained: unexplained(facts, decisions),

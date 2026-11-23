@@ -363,6 +363,16 @@ test('local HTTP sign-in, installation pagination, private scan, export and logo
     expect(html).toContain('Read-only export')
     await request('github/login', { action: 'logout' })
     expect(await credentials.read()).toBeNull()
+    const requests = urls.length
+    await request('library/open', { id: state?.projects[0].id })
+    for (let tries = 0; tries < 100; tries++) {
+      state = JSON.parse(await request('state'))
+      if (state?.scan.phase !== 'scanning') break
+      await delay(30)
+    }
+    expect(state?.scan).toMatchObject({ phase:'ready', project:{ name:'example/library', readOnly:true, fromSavedScan:true } })
+    expect(urls).toHaveLength(requests)
+    expect(await request('export')).toContain('synthetic')
     expect(urls.filter(url => url.startsWith('/user/'))).toEqual([
       '/user/installations?per_page=100&page=1',
       '/user/installations/42/repositories?per_page=100&page=1',

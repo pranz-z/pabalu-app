@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import type { Diagnostic, Location, Model, Relation } from '../../shared/index.js'
 import { text } from './ast.js'
-import { migrationFile, schemaFile } from './files.js'
-import { effectsReader, platformTable, type Effects, type Operation } from './effects.js'
+import { migrationFile, postgresMigration, schemaFile } from './files.js'
+import { effectsReader, platformTable, type Effects, type Operation, type QueryEffects } from './effects.js'
 import { replay, type Database } from './replay.js'
 import { loadParser } from './sql.js'
 
@@ -15,6 +15,7 @@ export interface Catalog {
   label(table: string): string
   effects(table: string, ops: readonly Operation[]): Effects
   rpc(schema: string, name: string): Effects
+  query(sql: string, site: Location): QueryEffects
   /** Tables a PostgREST select embeds. Undefined when one can't be resolved. */
   embedded(table: string | undefined, select: string): string[] | undefined
 }
@@ -22,24 +23,30 @@ export interface Catalog {
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value) ?? '').digest('hex')
 const keyOf = (table: string) => table.includes('.') ? table : 'public.' + table
 
-export async function readSupabase(files: ReadonlyMap<string, string>, diagnostics: Diagnostic[], taken: ReadonlySet<string> = new Set()): Promise<Catalog> {
+export async function readSupabase(files: ReadonlyMap<string, string>, diagnostics: Diagnostic[], taken: ReadonlySet<string> = new Set(), mode: 'supabase' | 'postgres' = 'supabase'): Promise<Catalog> {
   const byName = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
-  const migrations = [...files.keys()].filter(file => migrationFile.test(file)).sort(byName)
-  const schemas = [...files.keys()].filter(file => schemaFile.test(file)).sort(byName)
+  const migrations = [...files.keys()].filter(file => (mode === 'postgres' ? postgresMigration : migrationFile).test(file)).sort(byName)
+  const schemas = mode === 'supabase' ? [...files.keys()].filter(file => schemaFile.test(file)).sort(byName) : []
   const schemaFiles = [...migrations, ...schemas]
 
   function label(table: string) {
     const key = keyOf(table)
     const name = key.slice(key.indexOf('.') + 1)
-    return key.startsWith('public.') && !taken.has(name) ? name : key
+    const display = key.startsWith('public.') && !taken.has(name) ? name : key
+    if (mode === 'supabase') return display
+    let unique = display
+    while (taken.has(unique)) unique = 'postgres.' + unique
+    return unique
   }
 
   function unreadable(at: Location, reason: string): Catalog {
     const none = (): Effects => ({ reads: [], writes: [], problems: [{ file: at.file, line: at.line, reason }] })
-    return { models: [], relations: [], schemaFiles, symbolHashes: {}, label, effects: none, rpc: none, embedded: (_, select) => select.includes('(') ? undefined : [] }
+    return { models: [], relations: [], schemaFiles, symbolHashes: {}, label, effects: none, rpc: none,
+      query: (_, site) => ({ reads: [], writes: [], directReads: [], directWrites: [], problems: [{ ...site, reason }] }), embedded: (_, select) => select.includes('(') ? undefined : [] }
   }
 
   if (!schemaFiles.length) {
+    if (mode === 'postgres') return unreadable({ file: '', line: 1 }, 'No numbered PostgreSQL migrations were found in db/ or db/migrations/. Table effects cannot be checked')
     return unreadable({ file: '', line: 1 }, "No SQL was found in supabase/migrations or supabase/schemas, so triggers, cascades and access rules can't be checked")
   }
   let parser
@@ -48,7 +55,7 @@ export async function readSupabase(files: ReadonlyMap<string, string>, diagnosti
   } catch {
     const at = { file: schemaFiles[0], line: 1 }
     diagnostics.push({ ...at, message: 'Unable to start the SQL parser' })
-    return unreadable(at, "The SQL parser couldn't start, so Supabase effects can't be checked")
+    return unreadable(at, "The SQL parser couldn't start, so database effects can't be checked")
   }
 
   const order = [...migrations.map(file => ({ file, declarative: false })), ...schemas.map(file => ({ file, declarative: true }))]
@@ -67,6 +74,7 @@ export async function readSupabase(files: ReadonlyMap<string, string>, diagnosti
     models, relations, schemaFiles, symbolHashes, label,
     effects: (table, ops) => cached(`table:${table}:${ops}`, () => reader.table(keyOf(table), ops, site)),
     rpc: (schema, name) => cached(`rpc:${schema}.${name}`, () => reader.routine(schema + '.' + name, site)),
+    query: (sql, at) => reader.query(sql, at),
     embedded: (table, select) => embedded(db, table === undefined ? undefined : keyOf(table), select),
   }
 }

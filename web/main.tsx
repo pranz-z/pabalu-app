@@ -3,9 +3,9 @@ import { createRoot } from 'react-dom/client'
 import '@xyflow/react/dist/style.css'
 import './style.css'
 import type { LocalState, ScanStatus } from '../src/shared/local.js'
-import { defaults, type Preferences, type Settings } from '../src/shared/preferences.js'
+import { defaults, type Settings } from '../src/shared/preferences.js'
 import { api, bootstrap, downloadExport, stayConnected } from './api.js'
-import { Onboarding, ProjectPicker, type ProjectChoice } from './Onboarding.js'
+import { ProjectLibrary, ProjectPicker, type ProjectChoice } from './Onboarding.js'
 import { defaultAppearance } from '../src/shared/appearance.js'
 import { AppearanceProvider } from './appearance.js'
 import { Customizer } from './Customizer.js'
@@ -20,7 +20,7 @@ function LocalApp() {
   const [busy, setBusy] = useState(false)
   const [picking, setPicking] = useState(false)
   const [refresh, setRefresh] = useState(0)
-  const shouldPoll = (state: LocalState) => state.scan.phase === 'scanning' || Boolean(state.previewPending && !state.settings.onboarded)
+  const shouldPoll = (state: LocalState) => state.scan.phase === 'scanning'
   const poll = !state || shouldPoll(state)
 
   useEffect(() => {
@@ -54,7 +54,11 @@ function LocalApp() {
   }
 
   async function choose(choice: ProjectChoice) {
-    const scan = await api<ScanStatus>('scan', choice)
+    await startScan('scan', choice)
+  }
+
+  async function startScan(path: string, input: unknown) {
+    const scan = await api<ScanStatus>(path, input)
     setState(previous => previous && { ...previous, scan })
     setPicking(false)
   }
@@ -73,24 +77,33 @@ function LocalApp() {
   // File > Open in the desktop menu, or launching Pabalu again with a folder.
   useEffect(() => desktop?.onOpenProject(choice => void perform(() => choose(choice))), [])
 
+  function showProjects() {
+    setPicking(true)
+    void api<LocalState>('state').then(next => setState(previous => previous && {
+      ...previous, projects: next.projects, libraryUnavailable: next.libraryUnavailable,
+    }), error => setError((error as Error).message))
+  }
+
   let content
   if (!state) content = <main className="setup"><h1>Pabalu</h1>
     {!error ? <p role="status">Connecting to the local server…</p> : <button onClick={() => setRefresh(refresh + 1)}>Try again</button>}
   </main>
-  else if (!state.settings.onboarded) content = <Onboarding state={state}
-    preview={state.scan.phase === 'ready' && state.scan.project.facts.features.length ? state.scan.project : state.preview} busy={busy}
-    onFinish={(value: Preferences, choice?: ProjectChoice) => void perform(async () => {
-      if (choice) await choose(choice)
-      await save({ ...state.settings, onboarded: true, preferences: value })
-    })} />
-  else if (picking || state.scan.phase === 'idle' || state.scan.phase === 'error') content = <main className="setup">
-    <h1>Open a project</h1>
+  else if (picking || state.scan.phase === 'idle' || state.scan.phase === 'error') content = <main className="setup projects-page">
+    <div className="projects-heading"><h1>Projects</h1>
+      {(state.scan.phase === 'ready' || state.scan.phase === 'scanning') && <button onClick={() => setPicking(false)}>Back to project</button>}
+    </div>
     {state.scan.phase === 'error' && <p className="warning" role="alert">{state.scan.message}</p>}
+    {state.libraryUnavailable && <p className="warning" role="status">Saved projects are unavailable. Check the per-user preferences folder.</p>}
     <ProjectPicker folder={state.folder} githubConfigured={state.githubConfigured} busy={busy} onChoose={choice => void perform(() => choose(choice))} />
-    {(state.scan.phase === 'ready' || state.scan.phase === 'scanning') && <button onClick={() => setPicking(false)}>Back to project</button>}
+    <ProjectLibrary projects={state.projects ?? []} active={state.scan.phase === 'ready' ? state.scan.project.library?.id : undefined} busy={busy}
+      onOpen={id => void perform(() => startScan('library/open', { id }))}
+      onRemove={id => perform(async () => {
+        await api('library/remove', { id })
+        setState(await api<LocalState>('state'))
+      }, 'Project removed from the library.')} />
   </main>
   else if (state.scan.phase === 'scanning') content = <main className="setup">
-    <h1>Scanning project</h1><p role="status">{state.scan.message}</p>
+    <h1>{state.scan.message === 'Opening project...' ? 'Opening project' : 'Scanning project'}</h1><p role="status">{state.scan.message}</p>
     <div className="button-row">
       <button onClick={() => setPicking(true)}>Open a different project</button>
       <button disabled={busy} onClick={() => void perform(async () => {
@@ -101,10 +114,12 @@ function LocalApp() {
     {error && <button onClick={() => setRefresh(refresh + 1)}>Retry connection</button>}
   </main>
   else if (state.scan.project.folder?.supported === false) content = <NotAnApp project={state.scan.project} busy={busy}
-    onChoose={choice => void perform(() => choose(choice))} onOpenProject={() => setPicking(true)} />
-  else content = <Workspace key={state.scan.project.workspaceId ?? state.scan.project.name} project={state.scan.project} settings={state.settings} saving={busy}
-    save={settings => void perform(() => save(settings), 'Settings saved.')} onOpenProject={() => setPicking(true)}
-    onExport={() => void perform(downloadExport)} onRescan={project => setState(previous => previous && { ...previous, scan: { phase: 'ready', project } })} />
+    onChoose={choice => void perform(() => choose(choice))} onOpenProject={showProjects} />
+  else content = <Workspace key={state.scan.project.workspaceId ?? state.scan.project.library?.id ?? state.scan.project.name} project={state.scan.project} settings={state.settings} saving={busy}
+    save={settings => void perform(() => save(settings), 'Settings saved.')} onOpenProject={showProjects}
+    onExport={() => void perform(downloadExport)}
+    onRefresh={!state.scan.project.workspaceId && state.scan.project.library ? id => void perform(() => startScan('library/open', { id, refresh: true })) : undefined}
+    onRescan={project => setState(previous => previous && { ...previous, scan: { phase: 'ready', project } })} />
 
   const projectName = state?.scan.phase === 'ready' ? state.scan.project.name : ''
   useEffect(() => { document.title = projectName ? projectName + ' - Pabalu' : 'Pabalu' }, [projectName])

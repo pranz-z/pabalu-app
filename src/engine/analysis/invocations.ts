@@ -1,10 +1,12 @@
 import { Node, type Node as AstNode } from 'ts-morph'
-import { functionNode, importSite, references, staticKey, unwrap } from '../project/syntax.js'
+import { directive, functionNode, importSite, references, staticKey, unwrap } from '../project/syntax.js'
 import { callFrame, describe, externalDetail, withDisplayFrame } from './teaching.js'
 import type { Walker } from './walker.js'
 import { joinValues } from './join.js'
 import { errorBuiltins, functionScope, functionValue, parameterValue } from './bindings.js'
 import { isModelQuery, prismaCall } from './queries.js'
+import { postgresFactory } from '../project/stack.js'
+import { postgresCall, observePostgres } from './postgres.js'
 import { factoryExport } from '../project/supabase.js'
 import { newClient, sendArguments, sendValue, supabaseCall, supabaseMember } from './supabase.js'
 import { alternatives, capabilities, clone, data, dataOnly, empty, external, opaque, primitive, promise, properties, settle, shape, truth, unknown, type Frame, type Value } from './values.js'
@@ -96,7 +98,7 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
       if (receiver.auth?.key === '*' && authKeys.has(key)) {
         return [settle(frame, { ...receiver, name:key, auth: { key, config: receiver.auth.config } })]
       }
-      if (receiver.module && receiver.name === '*') return [settle(frame, { ...receiver, name:key })]
+      if (receiver.module && (receiver.name === '*' || (receiver.module === 'pg' && receiver.name === 'default'))) return [settle(frame, { ...receiver, name:key })]
       break
   }
   return [settle(frame, { kind:'method', receiver, name:key })]
@@ -106,6 +108,14 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
   if (!isModelQuery(walk,target)) walk.otherInvocations.add(site)
   if (target.kind === 'supabase') return supabaseCall(walk, target.ref, args, site, frame, observe)
   if (target.kind === 'external' && factoryExport(target.module, target.name)) return newClient(walk, args, site, frame)
+  if (walk.context.postgres && target.kind === 'external') {
+    const factory = postgresFactory(target.module, target.name, construct)
+    if (factory) {
+      walk.covered.add(site)
+      if (args.some(arg => capabilities(arg, frame))) walk.report(site, 'PostgreSQL client options may use another data capability', frame)
+      return [settle(frame, { kind:'postgres', mode:factory === 'Pool' ? 'pool' : factory === 'Client' ? 'client' : 'http' })]
+    }
+  }
   if (target.kind === 'method' && target.receiver.kind === 'builtin' && target.receiver.name === 'Promise' &&
       ['all', 'allSettled', 'race', 'any', 'resolve'].includes(target.name) && walk.builtQueries.length) {
     const sent = sendArguments(walk, target.name, args, frame)
@@ -125,6 +135,33 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
   if (target.kind === 'class' && construct) return instantiate(walk, target, args, site, frame)
   if (target.kind === 'method') {
     const { receiver: base, name } = target
+    if (base.kind === 'map') {
+      const [key, stored] = args
+      const index = key?.kind === 'primitive' && typeof key.value === 'string' ? 'key:' + key.value : undefined
+      const fields = frame.objects.get(base) ?? new Map<string, Value>()
+      if (name === 'get' && args.length === 1 && !fields.has('unknown')) {
+        const fallback = fields.get('*')
+        const candidates = index === undefined ? [empty, ...fields.values()] : [fields.get(index) ?? empty, ...(fallback ? [fallback] : [])]
+        walk.covered.add(site)
+        return [settle(frame, joinValues(candidates, () => walk.report(site, 'Map keys may hide additional effects', frame), frame))]
+      }
+      if (name === 'set' && args.length === 2 && alternatives(stored).every(item => item.kind === 'postgres')) {
+        const slot = index ?? '*'
+        const previous = fields.get(slot)
+        const value = index === undefined && previous ? joinValues([previous, stored],
+          () => walk.report(site, 'Map keys may hide additional effects', frame), frame) : stored
+        frame.objects.set(base, new Map(fields).set(slot, value))
+        walk.covered.add(site)
+        return [settle(frame, base)]
+      }
+      frame.objects.set(base, new Map(fields).set('unknown', unknown))
+    }
+    if (base.kind === 'postgres') return postgresCall(walk, base, name, args, site, frame)
+    if (base.kind === 'postgres-query' && ['then', 'catch', 'finally'].includes(name)) {
+      return observePostgres(walk, base, frame).flatMap(path =>
+        invoke(walk, { kind:'method', name, receiver:promise(path, path.kind === 'throw' ? path.value : external, path.kind === 'throw') },
+          args, site, { ...path, kind:'next' }, observe))
+    }
     if ((base.kind === 'fn' || base.kind === 'operation' || base.kind === 'external') && ['call','apply','bind'].includes(name)) {
       if (name === 'bind' && base.kind === 'fn') return [settle(frame, { ...base, receiver:args[0], bound:[...(base.bound ?? []), ...args.slice(1)] })]
       if (name === 'call') return walk.invoke(base, args.slice(1), site, frame, observe, args[0])
@@ -159,6 +196,12 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
       return [settle(frame, base)]
     }
   }
+  if (target.kind === 'external' && target.module === 'react' && target.name === 'cache' &&
+    args.length === 1 && alternatives(args[0]).every(value => value.kind === 'fn')) {
+    // Cache hits may skip the loader. Follow its effects at the call site for a possible cache miss.
+    walk.covered.add(site)
+    return [settle(frame, args[0])]
+  }
   if (target.kind === 'external' && target.module === 'next/navigation' && terminators.has(target.name ?? '')) {
     const targetArgument = args[0]
     const destination = targetArgument?.kind === 'primitive' && typeof targetArgument.value === 'string' ? targetArgument.value : undefined
@@ -169,6 +212,10 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
   }
   if (target.kind === 'external' && target.auth) return auth(walk, target.auth, args, site, frame)
   if (construct && target.kind === 'external' && target.module === '@prisma/client' && target.name === 'PrismaClient') return [settle(frame, { kind:'client' })]
+  if (walk.context.postgres && construct && target.kind === 'builtin' && target.name === 'Map' && !args.length) {
+    walk.covered.add(site)
+    return [settle(frame, { kind:'map' })]
+  }
   if (construct && target.kind === 'builtin' && target.name === 'Promise') {
     const executor = args[0]
     if (!executor || !alternatives(executor).every(item => item.kind === 'fn')) {
@@ -211,6 +258,11 @@ function local(walk: Walker, target: Extract<Value,{ kind:'fn' }>, args: Value[]
     return [settle(frame, unknown)]
   }
   walk.covered.add(site)
+  if (walk.nextEntry && directive(node.getSourceFile(), 'use client')) {
+    walk.report(site, 'A server render calls a function across a client component boundary', frame)
+    return [settle(frame, unknown)]
+  }
+  if (walk.nextEntry) walk.renderRoots.add(node)
   const instance: Value | undefined = construct ? { kind:'object', props:new Map() } : undefined
   const parent = node.getParent()
   const name = ('getName' in node ? node.getName() : undefined) ??

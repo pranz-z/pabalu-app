@@ -64,7 +64,7 @@ export const help = `Usage
   pabalu --help
   pabalu --version
 
-Open a local Next.js project that uses Prisma or Supabase. With no path, choose a folder or
+Open a local Next.js App Router or supported Laravel project. With no path, choose a folder or
 try the sample in the browser. A port of 0 selects an available local port.
 Pabalu opens in its own window when Chrome or Edge is installed. Closing
 that window quits Pabalu. Use --browser for a normal browser tab.

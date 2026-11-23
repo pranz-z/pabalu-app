@@ -60,11 +60,11 @@ export function functionNode(node: Node) {
 }
 export type FunctionNode = NonNullable<ReturnType<typeof functionNode>>
 
-export function directive(node: Node) {
+export function directive(node: Node, value = 'use server') {
   if (!Node.isBlock(node) && !Node.isSourceFile(node)) return false
   for (const statement of node.getStatements()) {
     if (!Node.isExpressionStatement(statement) || !Node.isStringLiteral(statement.getExpression())) return false
-    if (statement.getExpression().getText().slice(1,-1) === 'use server') return true
+    if (statement.getExpression().getText().slice(1,-1) === value) return true
   }
   return false
 }

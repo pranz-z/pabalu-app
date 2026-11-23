@@ -1,6 +1,7 @@
 import { Node, SyntaxKind, type Project, type SourceFile } from 'ts-morph'
 import { modulePaths } from '../project/compiler.js'
 import { prismaModule } from '../project/prisma.js'
+import { postgresFactory } from '../project/stack.js'
 import { readableExport } from '../project/supabase.js'
 import { accessedKey, references } from '../project/syntax.js'
 
@@ -31,7 +32,7 @@ const asset = /\.(?:json|css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|woff
 // Case-sensitive, so a sentence like "Select a date from the list" isn't taken for SQL.
 const sql = /^\s*(?:(?:select|SELECT)\s+[\w*"'([][\s\S]*?\s(?:from|FROM)\s|(?:insert|INSERT)\s+(?:into|INTO)\s|(?:update|UPDATE)\s+["\w.]+\s+(?:set|SET)\s|(?:delete|DELETE)\s+(?:from|FROM)\s|(?:merge|MERGE)\s+(?:into|INTO)\s)/
 
-export const noSchemaReason = "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas and Supabase SQL only"
+export const noSchemaReason = "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
 
 interface Verdict { key: string; reason: string; outside?: boolean }
 const opaque = (name: string): Verdict => ({ key: name, reason: `Uses ${name}, which Pabalu can't see inside. It may read or write data` })
@@ -138,7 +139,7 @@ export function foreignData(generated: ReadonlySet<string>) {
   }
 
   function packageVerdict(site: Node, specifier: string, name?: string): Verdict[] {
-    if (dataFree.test(specifier) || readableExport(specifier, name) || prismaModule(site, specifier, generated) || asset.test(specifier)) return []
+    if (dataFree.test(specifier) || readableExport(specifier, name) || postgresFactory(specifier, name) || prismaModule(site, specifier, generated) || asset.test(specifier)) return []
     if (fileModule.test(specifier)) return [{ key: 'files', outside: true, reason: "Uses the file system, which Pabalu doesn't follow" }]
     return [opaque(specifier)]
   }
@@ -196,8 +197,10 @@ export function foreignData(generated: ReadonlySet<string>) {
       const imported = !declarations.length
         || declarations.some(item => Node.isImportSpecifier(item) || Node.isImportClause(item) || Node.isNamespaceImport(item))
       if (imported) {
-        const access = binding.name === '*' && Node.isPropertyAccessExpression(parent) && parent.getExpression() === node
-        return origins(access && binding.target ? { ...binding, name: parent.getName() } : binding, node, new Set())
+        const namespace = binding.name === '*' || (binding.specifier === 'pg' && binding.name === 'default')
+        const key = namespace && (Node.isPropertyAccessExpression(parent) || Node.isElementAccessExpression(parent)) &&
+          parent.getExpression() === node ? accessedKey(parent) : undefined
+        return origins(key ? { ...binding, name: key } : binding, node, new Set())
       }
     }
     if (!global || (member && text !== 'fetch')) return []
@@ -241,12 +244,12 @@ export function foreignData(generated: ReadonlySet<string>) {
   return () => {
     const found = new Map<string, { node: Node; reason: string; outside: boolean }>()
     return {
-      inspect(node: Node) {
+      inspect(node: Node, sqlHandled = false) {
         if (!Node.isIdentifier(node) && !Node.isCallExpression(node) && !Node.isNewExpression(node)
           && !Node.isTaggedTemplateExpression(node)) return
         let verdicts = judged.get(node)
         if (!verdicts) judged.set(node, verdicts = judge(node))
-        for (const { key, reason, outside = false } of verdicts) if (!found.has(key)) found.set(key, { node, reason, outside })
+        for (const { key, reason, outside = false } of verdicts) if ((!sqlHandled || key !== 'sql') && !found.has(key)) found.set(key, { node, reason, outside })
       },
       found: () => found.values(),
     }

@@ -35,10 +35,10 @@ export function exportedFactory(node: Node) {
 }
 
 /** An imported factory, directly or through local re-exports, whose symbol resolves to nothing without node_modules. */
-export function importedFactory(node: Node) {
+export function importedFactory(node: Node, isFactory: (module: string, name: string) => unknown = factoryExport) {
   let imported = importSite(node)
   for (let hops = 0; imported && hops < 10; hops++) {
-    if (factoryExport(imported.module, imported.name)) return { module: imported.module, name: imported.name }
+    if (isFactory(imported.module, imported.name)) return { module: imported.module, name: imported.name }
     const { source, name } = imported
     const next = source?.getExportDeclarations().flatMap(declaration => declaration.getNamedExports())
       .find(item => (item.getAliasNode()?.getText() ?? item.getName()) === name)

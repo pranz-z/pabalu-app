@@ -5,11 +5,24 @@ import { accessedKey, bindingSource, functionNode, importSite, isWriteOperator, 
 import { authReference, authSections, buildOrigins, isAuthFactory } from './origins.js'
 
 export interface Coverage {
+  renderRoots?: ReadonlySet<Node>
   covered: ReadonlySet<Node>
   unreachable: ReadonlySet<Node>
   externalCalls: ReadonlySet<Node>
   queryResults: ReadonlySet<Node>
   escapedAssignments: ReadonlySet<Node>
+}
+
+function deferredRenderReference(node: Node) {
+  const parent = node.getParent()
+  if ((Node.isJsxOpeningElement(parent) || Node.isJsxSelfClosingElement(parent) || Node.isJsxClosingElement(parent)) &&
+      parent.getTagNameNode() === node) return true
+  if (!Node.isJsxExpression(parent)) return false
+  const attr = parent.getParent()
+  if (!Node.isJsxAttribute(attr) || !/^(?:action|formAction|on[A-Z].*)$/.test(attr.getNameNode().getText())) return false
+  if (Node.isIdentifier(node) || functionNode(node)) return true
+  return Node.isCallExpression(node) && Node.isPropertyAccessExpression(node.getExpression()) &&
+    accessedKey(node.getExpression()) === 'bind' && node.getArguments().every(arg => Node.isLiteralExpression(arg) || Node.isNullLiteral(arg))
 }
 
 export function createSweep(project: Project, generated: ReadonlySet<string>) {
@@ -20,12 +33,14 @@ export function createSweep(project: Project, generated: ReadonlySet<string>) {
     const providers = new Map<Node, string>()
     const visited = new Set<Node>()
     const eagerVisited = new Set<Node>()
-    const pending: { node: Node; eager: boolean }[] = entry.roots.map(node => ({node,eager:false}))
+    const pending: { node: Node; eager: boolean }[] = [...entry.roots, ...(coverage.renderRoots ?? [])].map(node => ({node,eager:false}))
 
     while (pending.length) {
       const {node,eager} = pending.pop()!
       const marked = eager ? eagerVisited : visited
       if (marked.has(node) || coverage.unreachable.has(node)) continue
+      if (entry.kind &&
+          (deferredRenderReference(node) || (functionNode(node) && !coverage.renderRoots?.has(node)))) continue
       inspect?.(node)
       if (visited.size + eagerVisited.size >= 30_000) {
         report(entry.site, 'Safety sweep reached its reference limit and may reach additional Prisma effects')

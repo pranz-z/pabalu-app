@@ -292,6 +292,7 @@ function loopHeader(path: Frame) {
     if (value.kind === 'object') {
       pending.push(...properties(value,frame).values(), ...(value.setters?.values() ?? []))
     } else if (value.kind === 'alternatives') pending.push(...value.items)
+    else if (value.kind === 'map') pending.push(...(frame.objects.get(value)?.values() ?? []))
     else if (value.kind === 'array') pending.push(...value.entries,...(frame.objects.get(value)?.values() ?? []))
     else if (value.kind === 'promise') pending.push(value.value)
     else if (value.kind === 'external' && value.auth) pending.push(value.auth.config)

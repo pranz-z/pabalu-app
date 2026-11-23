@@ -1,8 +1,8 @@
-import { Fragment, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CircleHelp, Database, GitBranch, Map as MapIcon, Menu, Palette, PanelRight, Settings as SettingsIcon, TriangleAlert } from 'lucide-react'
-import { countOf, diagramSummary, featureName, featureStory, featureSummary, list, stepHeadline } from '../src/explain/index.js'
+import { countOf, diagramSummary, featureName, featureStory, list, scanCoverage, stepHeadline } from '../src/explain/index.js'
 import { explainTeachingStep, preferredFeature } from '../src/explain/steps.js'
-import type { Location } from '../src/shared/index.js'
+import type { Feature, Location, Unknown } from '../src/shared/index.js'
 import type { ProjectView } from '../src/shared/local.js'
 import { preset, type Settings } from '../src/shared/preferences.js'
 import type { SectionKey } from '../src/shared/appearance.js'
@@ -14,13 +14,14 @@ import { designFlowGraph, withPlans } from './designGraph.js'
 import { useWorkspace } from './useWorkspace.js'
 import { Canvas } from './Canvas.js'
 import { appGraph, databaseGraph, databaseHub, flowGraph, mapGroups, mapPageSize, overviewPageSize, type Selection } from './graphs.js'
+import { api } from './api.js'
 import { PreferenceFields } from './Onboarding.js'
 import { Guess, ModelDetails, Source, StepExplanation } from './Reading.js'
 
 type View = 'feature' | 'map' | 'database' | 'unknowns' | 'settings'
 
-export function Workspace({ project, settings, save, onOpenProject, onExport, saving, onRescan }: {
-  project: ProjectView; settings: Settings; save: (settings: Settings) => void; onOpenProject?: () => void; onExport?: () => void; saving: boolean; onRescan?: (project: ProjectView) => void
+export function Workspace({ project, settings, save, onOpenProject, onExport, onRefresh, saving, onRescan }: {
+  project: ProjectView; settings: Settings; save: (settings: Settings) => void; onOpenProject?: () => void; onExport?: () => void; onRefresh?: (id: string) => void; saving: boolean; onRescan?: (project: ProjectView) => void
 }) {
   const actions = useWorkspace(project, onRescan)
   const facts = project.facts
@@ -29,19 +30,24 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
   const [peek, setPeek] = useState(false)
   const detailsHidden = layout.details === 'hidden' && !peek
   const detailsPlace = detailsHidden ? 'hidden' : layout.details === 'hidden' ? 'right' : layout.details
-  const [view, setView] = useState<View>(facts.features.length ? 'feature' : facts.models.length ? 'database' : 'map')
-  const [featureId, setFeatureId] = useState(preferredFeature(facts.features)?.id ?? '')
-  const [mode, setMode] = useState(settings.preferences.opensOn)
+  const resume = project.library?.resume
+  const defaultView = facts.features.length ? 'feature' : facts.models.length ? 'database' : 'map'
+  const [view, setView] = useState<View>(resume?.view === 'feature' && !facts.features.length ? defaultView : resume?.view ?? defaultView)
+  const [featureId, setFeatureId] = useState(facts.features.find(item => item.id === resume?.featureId)?.id ?? preferredFeature(facts.features)?.id ?? '')
+  const [mode, setMode] = useState(resume?.mode ?? settings.preferences.opensOn)
+  const resumeQueue = useRef(Promise.resolve())
+  const [resumeError, setResumeError] = useState(false)
   const [query, setQuery] = useState('')
   const [drawer, setDrawer] = useState(false)
   const [selection, setSelection] = useState<Selection>()
   const [connection, setConnection] = useState<Connection>()
   const [supportingId, setSupportingId] = useState('')
   const [expanded, setExpanded] = useState(new Set<string>())
-  const [group, setGroup] = useState('')
+  const groups = useMemo(() => mapGroups(facts), [facts])
+  const [group, setGroup] = useState(resume?.group && groups.has(resume.group) ? resume.group : '')
   const [mapPage, setMapPage] = useState(0)
   const hub = useMemo(() => databaseHub(facts), [facts])
-  const [modelFocus, setModelFocus] = useState(hub)
+  const [modelFocus, setModelFocus] = useState(resume?.model && facts.models.some(item => item.name === resume.model) ? resume.model : hub)
   const [expandedModels, setExpandedModels] = useState(new Set<string>())
   const [diagnostic, setDiagnostic] = useState<Location>()
   const [answers, setAnswers] = useState<Record<string, string[]>>({})
@@ -50,7 +56,6 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
   const dense = mode === 'design'
   const editable = dense && !!project.workspaceId
   const graphKey = view === 'feature' ? 'feature:' + (feature?.id ?? '') : view === 'database' ? 'database' : 'map:' + group
-  const groups = useMemo(() => mapGroups(facts), [facts])
   const baseGraph = useMemo(() => {
     if (view === 'feature' && feature) return editable ? designFlowGraph(feature) : flowGraph(feature, settings.preferences.detail === 'main', dense, expanded)
     if (view === 'map') return appGraph(facts, groups, group, mapPage, dense)
@@ -63,12 +68,13 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
   const selectedPage = selection?.kind === 'page' ? facts.pages.find(page => page.file === selection.id) : undefined
   const steps = graph?.steps ?? []
   const active = selection?.kind === 'step' ? steps.find(step => selection.ids.some(id => step.ids.includes(id)))
-    : selection?.kind === 'step-summary' ? steps.find(step => step.id === selection.id) : steps.find(step => step.guard) ?? steps[0]
+    : selection?.kind === 'step-summary' ? steps.find(step => step.id === selection.id) : dense ? steps.find(step => step.guard) ?? steps[0] : undefined
   const chosenSteps = feature && active ? (active.details ?? active.ids).flatMap(id => feature.nodes.find(node => node.id === id) ?? []) : []
   const explicitId = supportingId || (selection?.kind === 'step' && selection.ids.length === 1 && active?.kind !== 'helper' ? selection.ids[0] : '')
   const step = chosenSteps.find(node => node.id === explicitId) ?? (active?.kind === 'helper' ? undefined : chosenSteps[0])
   const allOutside = facts.features.flatMap(feature => (feature.outside ?? []).map(site => ({ site, feature })))
-  const allUnknowns = facts.features.flatMap(feature => feature.unknowns.map(unknown => ({ unknown, feature })))
+  const findings = facts.features.filter(feature => feature.unknowns.length)
+  const unknownCount = findings.reduce((total, feature) => total + feature.unknowns.length, 0)
   const guess = view === 'feature' && feature && mode === 'learn' && settings.preferences.guessFirst
   const answer = feature ? answers[feature.id] : undefined
   const guessing = guess && !answer
@@ -78,6 +84,23 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
   const pageCount = Math.max(1, Math.ceil((groups.get(group)?.features.size ?? groups.size) / (group ? mapPageSize : overviewPageSize)))
   const currentTitle = view === 'feature' && feature ? featureName(feature)
     : { feature: 'Features', map: 'App map', database: 'Database', unknowns: 'Unknowns', settings: 'Settings' }[view]
+
+  const libraryId = project.library?.id
+  useEffect(() => {
+    if (!libraryId || view === 'settings') return
+    let active = true
+    const entry = { view, mode, featureId, group, model: modelFocus }
+    resumeQueue.current = resumeQueue.current.then(() => api('library/resume', { id: libraryId, resume: entry }))
+      .then(() => { if (active) setResumeError(false) }, () => { if (active) setResumeError(true) })
+    return () => { active = false }
+  }, [libraryId, view, mode, featureId, group, modelFocus])
+
+  function chooseMode(next: Settings['preferences']['opensOn']) {
+    setMode(next)
+    if (onOpenProject && !settings.onboarded) {
+      save({ ...settings, onboarded: true, preferences: preset(next === 'design' ? 'senior' : 'beginner') })
+    }
+  }
 
   function navigate(next: View) {
     setView(next)
@@ -93,6 +116,13 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
     setFeatureId(id)
     setExpanded(new Set())
   }
+  function openFinding(feature: Feature, finding: Unknown) {
+    openFeature(feature.id)
+    const node = feature.nodes.find(node => node.kind === 'unknown' && node.file === finding.file &&
+      node.line === finding.line && node.text === finding.reason)
+    if (node) setSelection({ kind: 'step', ids: [node.id] })
+  }
+
   function focusGroup(id: string) {
     setGroup(id)
     setMapPage(0)
@@ -131,16 +161,29 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
 
   const decisions = !dense && project.workspaceId
     ? <Decisions actions={actions} facts={facts} selected={selectedSymbol} open={openSymbol} /> : null
+  const story = feature && settings.preferences.explanations !== 'off' ? <section className="reading-block" aria-label="What happens">
+    <h2>What happens</h2>
+    <p className="feature-story">{featureStory(feature)}</p>
+    <dl className="effect-summary">
+      <dt>Reads</dt><dd>{list(feature.reads) || 'None found'}</dd>
+      {(!feature.writes.length || feature.writes.some(write => !write.attempt && !write.via)) && <>
+        <dt>Writes</dt><dd>{list(feature.writes.filter(write => !write.attempt && !write.via).map(write => write.model)) || 'None found'}</dd>
+      </>}
+      {feature.writes.some(write => write.attempt) && <><dt>Tries to write</dt><dd>{list(feature.writes.filter(write => write.attempt).map(write => write.model))}</dd></>}
+      {!!feature.mayRead?.length && <><dt>May read</dt><dd>{list(feature.mayRead)}</dd></>}
+      {feature.writes.some(write => write.via) && <><dt>May write</dt><dd>{list(feature.writes.filter(write => write.via).map(write => write.model))}</dd></>}
+      <dt>Unknowns</dt><dd>{feature.unknowns.length
+        ? <button className="text-button" onClick={() => navigate('unknowns')}>{countOf(feature.unknowns.length, 'unknown effect')}</button>
+        : 'None reported'}</dd>
+    </dl>
+    {feature.triggers.length > 0 && <details><summary>Trigger locations</summary>
+      <ul>{feature.triggers.map((trigger, index) => <li className="location" key={index}>{trigger.file}:{trigger.line}</li>)}</ul>
+    </details>}
+  </section> : null
+  const showStory = !!story && !layout.hidden.includes('story') && !detailsHidden && !guessing
   const featureSections: Record<SectionKey, ReactNode> = {
     decisions,
-    story: feature && settings.preferences.explanations !== 'off' ? <section className="reading-block"><h2>What happens</h2>
-      <p className="feature-story">{featureStory(feature)}</p>
-      <details><summary>Data effects and trigger locations</summary>
-        <ul>{featureSummary(feature).map(line => <li key={line}>{line}</li>)}</ul>
-        {feature.triggers.length > 0 && <ul>{feature.triggers.map((trigger, index) =>
-          <li className="location" key={index}>{trigger.file}:{trigger.line}</li>)}</ul>}
-      </details>
-    </section> : null,
+    story: <div className={mode === 'learn' ? 'learn-desktop-story' : undefined}>{story}</div>,
     steps: <section className="reading-block">
       <h2>Steps</h2>
       <ol className="step-list">{steps.map(item => <li key={item.id}>
@@ -172,18 +215,20 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
       <button className="nav-toggle" aria-expanded={drawer} aria-controls="navigation" onClick={() => setDrawer(!drawer)}><Menu aria-hidden /> Navigation</button>
       <div className="project-name"><strong>Pabalu</strong><span className="muted">{project.name}{project.readOnly ? ' · Read-only' : ''}</span></div>
       <div className="button-row mode-switch" aria-label="Workspace mode">
-        <button aria-pressed={mode === 'learn'} onClick={() => setMode('learn')}>Learn</button>
-        <button aria-pressed={mode === 'design'} onClick={() => setMode('design')}>Design</button>
+        <button aria-pressed={mode === 'learn'} onClick={() => chooseMode('learn')}>Learn</button>
+        <button aria-pressed={mode === 'design'} onClick={() => chooseMode('design')}>Design</button>
       </div>
+      {project.fromSavedScan && project.scannedAt && <time className="muted" dateTime={project.scannedAt} title={new Date(project.scannedAt).toLocaleString()}>Saved scan</time>}
       {project.workspaceId && <button disabled={actions.busy} onClick={() => void actions.act('rescan', {})}>Rescan</button>}
+      {onRefresh && libraryId && <button disabled={saving} onClick={() => onRefresh(libraryId)}>Rescan</button>}
       {layout.details === 'hidden' && <button aria-pressed={peek} onClick={() => setPeek(!peek)}><PanelRight aria-hidden /> Details</button>}
       {appearance.update && <button aria-expanded={appearance.open} onClick={() => appearance.setOpen(!appearance.open)}><Palette aria-hidden /> Customize</button>}
-      {onOpenProject && <button className="open-project" onClick={onOpenProject}>Open project</button>}
+      {onOpenProject && <button className="open-project" onClick={onOpenProject}>Projects</button>}
     </header>
     <nav className={'navigation ' + (drawer ? 'is-open' : '')} id="navigation" aria-label="Project navigation">
       <button aria-current={view === 'map' ? 'page' : undefined} onClick={() => navigate('map')}><MapIcon aria-hidden />App map</button>
       <button aria-current={view === 'database' ? 'page' : undefined} onClick={() => navigate('database')}><Database aria-hidden />Database</button>
-      <button aria-current={view === 'unknowns' ? 'page' : undefined} onClick={() => navigate('unknowns')}><TriangleAlert aria-hidden />Unknowns <span className="count">{allUnknowns.length}</span></button>
+      <button aria-current={view === 'unknowns' ? 'page' : undefined} onClick={() => navigate('unknowns')}><TriangleAlert aria-hidden />Unknowns <span className="count">{unknownCount}</span></button>
       {onOpenProject && <button aria-current={view === 'settings' ? 'page' : undefined} onClick={() => navigate('settings')}><SettingsIcon aria-hidden />Settings</button>}
       <h2><GitBranch aria-hidden />Features</h2>
       <label className="sr-only" htmlFor="feature-search">Search features</label>
@@ -191,29 +236,42 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
       {!shown.length && <p className="muted">{search ? 'No matching features.' : 'No features found.'}</p>}
       <ul className="feature-list">{shown.map(item => <li key={item.id}>
         <button title={item.file} aria-current={view === 'feature' && item.id === featureId ? 'page' : undefined} onClick={() => openFeature(item.id)}>
-          <span>{featureName(item)}</span><small dir="rtl"><bdi>{item.file}</bdi></small>
+          <span className="feature-name">{featureName(item)}</span>
+          <span className="feature-meta"><span>{item.kind === 'page-render' ? 'Render' : item.kind === 'layout-render' ? 'Layout' : item.kind === 'metadata' ? 'Metadata' : item.method ? 'Handler' : 'Action'}</span>
+            <small dir="rtl"><bdi>{item.file}</bdi></small></span>
         </button>
       </li>)}</ul>
       {!search && filtered.length > 20 && <button onClick={() => setShowSteps(!showSteps)}>{showSteps ? 'Show fewer features' : 'Show all ' + filtered.length + ' features'}</button>}
     </nav>
     <main className="content" id="workspace-content" tabIndex={-1}>
+      {resumeError && <p className="banner warning" role="status">This project view could not be saved.</p>}
       {actions.error && <p className="app-message warning" role="alert">{actions.error}</p>}
       {onRescan && !project.readOnly && !project.workspaceId && <p className="banner">Workspace storage is unavailable. Check the per-user storage directory.</p>}
       <div className="view-heading"><h1>{currentTitle}</h1>
         {view === 'feature' && feature && <p className="location path" title={feature.file + ':' + feature.line}><bdi>{feature.file}:{feature.line}</bdi></p>}
       </div>
+      {onOpenProject && !settings.onboarded && <section className="first-mode">
+        <p><strong>Choose how to start.</strong> Learn follows the code. Design lets you draft changes.</p>
+        <div className="button-row">
+          <button className="primary" disabled={saving} onClick={() => chooseMode('learn')}>Start in Learn</button>
+          <button disabled={saving} onClick={() => chooseMode('design')}>Start in Design</button>
+          <button className="text-button" disabled={saving} onClick={() => save({ ...settings, onboarded: true })}>Dismiss</button>
+        </div>
+      </section>}
       {view === 'settings' ? <><SettingsPanel settings={settings} save={save} saving={saving} />
           {onExport && <section className="full-panel"><h2>Export</h2><p>The HTML file contains code from this project and works offline.</p>
             <button disabled={saving} onClick={onExport}>Download HTML</button></section>}</> :
         view === 'unknowns' ? <section className="full-panel" aria-label="Scan findings">
           <h2>Unknown effects</h2>
-          {!allUnknowns.length && <p>No unknown effects were reported in the server actions and route handlers that were traced. Other code, such as page rendering, is not traced.</p>}
-          <ul className="findings">{allUnknowns.map(({ unknown, feature }, index) => <li key={index}>
-            <p className="warning">Unknown · {featureName(feature)}</p>
-            <p>{unknown.reason}</p>
-            <button className="text-button location" onClick={() => setDiagnostic(unknown)}>{unknown.file}:{unknown.line}</button>
-            <button className="text-button" onClick={() => openFeature(feature.id)}>Open {featureName(feature)}</button>
-          </li>)}</ul>
+          {!unknownCount && <p>No unknown effects were reported in this scan. {scanCoverage}</p>}
+          {findings.map(feature => <section className="feature-findings" key={feature.id}>
+            <h3>{featureName(feature)} <span className="count">{feature.unknowns.length}</span></h3>
+            <ul className="findings">{feature.unknowns.map((unknown, index) => <li key={index}>
+              <p>{unknown.reason}</p>
+              <button className="text-button location" onClick={() => setDiagnostic(unknown)}>{unknown.file}:{unknown.line}</button>
+              <button className="text-button" onClick={() => openFinding(feature, unknown)}>Open step in {featureName(feature)}</button>
+            </li>)}</ul>
+          </section>)}
           {allOutside.length > 0 && <><h2>Outside the database</h2>
             <p>Pabalu does not follow these, so data could be read or changed there without showing in the diagrams.</p>
             <ul className="findings">{allOutside.map(({ site, feature }, index) => <li key={index}>
@@ -223,14 +281,14 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
           <h2>Scan diagnostics</h2>
           {facts.diagnostics.length ? <ul className="findings">{facts.diagnostics.map((item, index) => <li key={index}>
             <p>{item.message}</p><button className="text-button location" onClick={() => setDiagnostic(item)}>{item.file}:{item.line}</button>
-            <p className="muted">{item.message.startsWith('Unsupported') ? 'Open a Next.js App Router project that uses Prisma or Supabase.' : 'Check this location, then open the folder again to rescan.'}</p>
+            <p className="muted">{item.message.startsWith('Unsupported') ? 'Open a supported Next.js App Router or Laravel project.' : 'Check this location, then open the folder again to rescan.'}</p>
           </li>)}</ul> : <p>No scan diagnostics were reported.</p>}
           {diagnostic && <Source project={project} site={diagnostic} />}
         </section> :
           <div className="diagram-layout">
             <div className={'diagram-column' + (graph?.scrollHeight ? ' diagram-scroll' : '')}>
-              {!facts.features.length && <p className="banner">No features found. Open a Next.js App Router folder with route handlers or server actions.</p>}
-              {!facts.models.length && <p className="banner warning">No database schema found. Pabalu reads Prisma schemas and Supabase SQL, so it can't see what this app does with its data.</p>}
+              {!facts.features.length && <p className="banner">No features found. {scanCoverage}</p>}
+              {!facts.models.length && <p className="banner warning">No database schema found. Pabalu reads Prisma schemas, SQL migrations for Supabase and PostgreSQL, and supported Laravel migrations.</p>}
               {detailsHidden && view === 'feature' && !!feature?.unknowns.length && <p className="banner warning">
                 <TriangleAlert aria-hidden /> {countOf(feature.unknowns.length, 'unknown effect')}. <button className="text-button" onClick={() => navigate('unknowns')}>View unknowns</button>
               </p>}
@@ -262,6 +320,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
                 {facts.possibleRelations.length > 0 && <span className="legend"><i />Possible link</span>}
               </div>}
               {view === 'feature' && expanded.size > 0 && <div className="diagram-toolbar"><button onClick={() => { setExpanded(new Set()); setSelection(undefined); setSupportingId('') }}>Collapse expanded steps</button></div>}
+              {mode === 'learn' && view === 'feature' && showStory && <div className="learn-mobile-story">{story}</div>}
               {guessing && feature && <Guess key={feature.id} feature={feature} models={facts.models} onAnswer={answer => setAnswers({ ...answers, [feature.id]: answer })} />}
               {!guessing && graph && <Canvas key={graphKey + ':' + mode} graph={graph} selected={selectedId}
                 onConnect={editable && !actions.busy && (view === 'database' || view === 'feature') ? connect : undefined}
@@ -285,7 +344,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, sa
               </details>}
               {dense && project.readOnly && <section className="reading-block"><h2>Design</h2><p>Open a local folder to edit diagrams.</p></section>}
               {view === 'feature' && feature && <>
-                {feature.unknowns.length > 0 && <p className="warning"><TriangleAlert aria-hidden /> {feature.unknowns.length} unknown {feature.unknowns.length === 1 ? 'effect' : 'effects'}. <button className="text-button" onClick={() => navigate('unknowns')}>View unknowns</button></p>}
+                {!showStory && feature.unknowns.length > 0 && <p className="warning"><TriangleAlert aria-hidden /> {feature.unknowns.length} unknown {feature.unknowns.length === 1 ? 'effect' : 'effects'}. <button className="text-button" onClick={() => navigate('unknowns')}>View unknowns</button></p>}
                 {!guessing && <>
                   {guess && answer && <Guess key={feature.id} feature={feature} models={facts.models} answer={answer} onAnswer={() => {}} />}
                   {layout.order.filter(key => !layout.hidden.includes(key)).map(key => <Fragment key={key}>{featureSections[key]}</Fragment>)}

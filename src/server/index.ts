@@ -4,17 +4,18 @@ import { basename, join, resolve } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { configuredGitHub, repositoryInput, type GitHub } from '../github/index.js'
 import { GitHubError, parseRepository, type Repository } from '../github/network.js'
-import type { LocalState, ScanStatus } from '../shared/local.js'
+import type { LocalState, ProjectSource, SavedProject, ScanStatus } from '../shared/local.js'
 import { parseAppearance } from '../shared/appearance.js'
 import { parseSettings } from '../shared/preferences.js'
 import { presence } from './presence.js'
 import { appearanceStore } from '../store/appearance.js'
+import { projectLibrary, resumeSchema } from '../store/library.js'
 import { projectStore, StoreError, type ProjectStore } from '../store/project.js'
 import { workspaceRoute } from './workspace.js'
 import { preferenceStore, preferencesPath } from '../store/preferences.js'
 import { csp, renderHtml, type Assets } from './html.js'
 import { HttpError, readBody } from './request.js'
-import { exportView, ScanError, scanFolder, scanRepository, snippetAt, type Snapshot } from './scan.js'
+import { exportView, resolveRoot, ScanError, scanFolder, scanRepository, snapshotSnippet, type Snapshot } from './scan.js'
 
 interface Options {
   cwd: string
@@ -35,6 +36,7 @@ export async function openServer(options: Options) {
   const preferencesFile = options.preferencesFile ?? preferencesPath()
   const preferences = preferenceStore(preferencesFile)
   const appearance = appearanceStore(preferencesFile)
+  const library = projectLibrary(preferencesFile)
   const github = options.github ?? configuredGitHub()
   const initialRepo = options.path && repositoryInput(options.path) || undefined
   const page = renderHtml(options.assets, { mode: 'local' })
@@ -45,37 +47,72 @@ export async function openServer(options: Options) {
   let snapshot: Snapshot | undefined
   let store: ProjectStore | undefined
   let workspaceQueue = Promise.resolve()
-  let preview: Snapshot | undefined
-  let previewPending = true
-  const previewController = new AbortController()
+  let libraryWriteFailed = false
 
   const scans = new Set<Promise<void>>()
   const operations = new AbortController()
 
-  function start(source: string | Repository, signIn = false): ScanStatus {
+  async function persistScan(result: Snapshot) {
+    const { library: saved, scannedAt } = result.project
+    if (!saved || !scannedAt || result.project.folder?.supported === false) return
+    try {
+      const { name, facts, sources, folder, snippets } = exportView(result)
+      await library.saveScan(saved.id, { scannedAt, project: { name, facts, sources, folder }, snippets: snippets ?? {} })
+    } catch { libraryWriteFailed = true }
+  }
+
+  function start(source: string | Repository, signIn = false, reuse = true): ScanStatus {
     operations.signal.throwIfAborted()
     active?.abort()
     snapshot = undefined
     store = undefined
     const current = new AbortController()
     active = current
-    status = { phase: 'scanning', message: 'Finding project files...' }
+    status = { phase: 'scanning', message: reuse ? 'Opening project...' : 'Finding project files...' }
     const progress = (message: string) => {
       if (active === current) status = { phase: 'scanning', message }
     }
-    const scan = (typeof source === 'string' ? scanFolder(source, progress, current.signal)
-      : scanRepository(github, source, signIn, progress, current.signal)).then(async result => {
+    async function open(): Promise<{ result: Snapshot; entry: ProjectSource }> {
+      const root = typeof source === 'string' ? await resolveRoot(source) : undefined
+      const entry: ProjectSource = typeof source !== 'string' ? { kind: 'github', ...source, signIn }
+        : resolve(source) === resolve(options.sample) ? { kind: 'sample' } : { kind: 'folder', path: root! }
+
+      if (reuse) {
+        const saved = await library.find(entry).catch(() => undefined)
+        const cached = saved && await library.loadScan(saved.id).catch(() => undefined)
+        if (cached) return { entry, result: {
+          root: root ?? options.cwd, linesById: new Map(), savedSnippets: cached.snippets,
+          project: { ...cached.project, scannedAt: cached.scannedAt, fromSavedScan: true, ...(entry.kind === 'github' && { readOnly: true }) },
+        } }
+      }
+
+      progress('Finding project files...')
+      const result = typeof source === 'string' ? await scanFolder(root!, progress, current.signal, true)
+        : await scanRepository(github, source, signIn, progress, current.signal)
+      result.project.scannedAt = new Date().toISOString()
+      return { result, entry }
+    }
+    const scan = open().then(async ({ result, entry }) => {
       if (active !== current) return
       let nextStore: ProjectStore | undefined
       if (!result.project.readOnly) {
         try {
           nextStore = await projectStore(result.root, options.userDir)
-          await nextStore.rememberScan(result.project.facts.symbolHashes)
+          if (!result.project.fromSavedScan) await nextStore.rememberScan(result.project.facts.symbolHashes)
         } catch { nextStore = undefined }
       }
       if (active !== current) return
       store = nextStore
       if (store) result.project.workspaceId = randomUUID()
+      if (result.project.folder?.supported !== false) {
+        try {
+          const { id, resume } = await library.remember(result.project.name, entry)
+          result.project.library = { id, resume }
+          libraryWriteFailed = false
+          if (active === current && !result.project.fromSavedScan) await persistScan(result)
+        } catch { libraryWriteFailed = true }
+      }
+      if (active !== current) return
       snapshot = result
       status = { phase: 'ready', project: result.project }
     }, (error: Error) => {
@@ -128,11 +165,9 @@ export async function openServer(options: Options) {
 
       if (method === 'GET' && path === '/api/state') {
         const settings = await preferences.read()
-        const state: LocalState = { settings, scan: status, hasPath: !!options.path, folder: basename(options.cwd) || options.cwd, githubConfigured: github.configured }
-        if (!settings.onboarded && (status.phase !== 'ready' || !status.project.facts.features.length)) {
-          if (preview) state.preview = preview.project
-          state.previewPending = previewPending
-        }
+        let projects: SavedProject[] = [], libraryUnavailable = libraryWriteFailed
+        try { projects = await library.list() } catch { libraryUnavailable = true }
+        const state: LocalState = { settings, scan: status, hasPath: !!options.path, folder: basename(options.cwd) || options.cwd, githubConfigured: github.configured, projects, libraryUnavailable }
         json(200, state)
       } else if (method === 'GET' && path === '/api/alive') {
         pages.hold(res)
@@ -148,6 +183,29 @@ export async function openServer(options: Options) {
         if (!settings) throw new HttpError(400, 'Invalid preference values.')
         await preferences.write(settings)
         json(200, settings)
+      } else if (method === 'POST' && path === '/api/library/open') {
+        const input = await readBody(req) as { id?: unknown; refresh?: unknown } | null
+        const saved = typeof input?.id === 'string' && await library.get(input.id)
+        if (!saved) throw new HttpError(404, 'This project is no longer in your library.')
+        if (input?.refresh !== undefined && typeof input.refresh !== 'boolean') throw new HttpError(400, 'Choose whether to rescan the project.')
+        const { source } = saved
+        const reuse = input?.refresh !== true
+        json(202, source.kind === 'github' ? start({ owner: source.owner, repo: source.repo, ref: source.ref }, source.signIn, reuse)
+          : start(source.kind === 'sample' ? options.sample : source.path, false, reuse))
+      } else if (method === 'POST' && path === '/api/library/resume') {
+        const input = await readBody(req) as { id?: unknown; resume?: unknown } | null
+        const resume = resumeSchema.safeParse(input?.resume)
+        if (typeof input?.id !== 'string' || !resume.success) throw new HttpError(400, 'The project view could not be saved.')
+        if (!await library.saveResume(input.id, resume.data)) throw new HttpError(404, 'This project is no longer in your library.')
+        const current = snapshot?.project.library
+        if (current?.id === input.id) current.resume = resume.data
+        json(200, { saved: true })
+      } else if (method === 'POST' && path === '/api/library/remove') {
+        const input = await readBody(req) as { id?: unknown } | null
+        if (typeof input?.id !== 'string' || !/^[a-f0-9]{64}$/.test(input.id)) throw new HttpError(400, 'Choose a saved project.')
+        await library.remove(input.id)
+        if (snapshot?.project.library?.id === input.id) delete snapshot.project.library
+        json(200, { removed: true })
       } else if (method === 'POST' && path === '/api/scan') {
         const input = await readBody(req) as { choice?: unknown; path?: unknown } | null
         if ((input?.choice === 'github' || input?.choice === 'repository') && typeof input.path === 'string') {
@@ -189,8 +247,11 @@ export async function openServer(options: Options) {
           if (snapshot?.project.workspaceId !== current.project.workspaceId) throw new HttpError(409, 'The open project changed. Reopen the workspace.')
           if (next) {
             next.project.workspaceId = current.project.workspaceId
+            next.project.library = current.project.library
+            next.project.scannedAt = new Date().toISOString()
             snapshot = next
             status = { phase: 'ready', project: next.project }
+            return persistScan(next)
           }
         }
         const task = () => {
@@ -212,7 +273,7 @@ export async function openServer(options: Options) {
         const query = new URLSearchParams(queryIndex === -1 ? '' : raw.slice(queryIndex + 1))
         const id = query.get('id') ?? ''
         const line = query.get('line') ?? ''
-        const snippet = /^\d{1,9}$/.test(line) && snippetAt(snapshot?.linesById.get(id), Number(line))
+        const snippet = /^\d{1,9}$/.test(line) && snapshotSnippet(snapshot, id, Number(line))
         if (!snippet) throw new HttpError(404, 'This source snippet is unavailable.')
         json(200, snippet)
       } else {
@@ -236,23 +297,17 @@ export async function openServer(options: Options) {
     })
   })
   if (options.path) start(initialRepo ?? options.path)
-  void preferences.read().then(settings => {
-    if (!settings.onboarded && !previewController.signal.aborted) {
-      return scanFolder(options.sample, undefined, previewController.signal).then(result => { preview = result })
-    }
-  }).catch(() => {}).finally(() => { previewPending = false })
   return {
     origin, token, url: origin + '/#token=' + token,
     async close() {
       pages.close()
-      previewController.abort()
       operations.abort()
       active?.abort()
       const closed = new Promise<void>(resolve => {
         server.close(() => resolve())
         server.closeAllConnections()
       })
-      await Promise.all([closed, github.close(), workspaceQueue, ...scans])
+      await Promise.all([closed, github.close(), workspaceQueue, library.flush(), ...scans])
     },
   }
 }

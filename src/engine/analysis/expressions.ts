@@ -2,6 +2,7 @@ import { Node, SyntaxKind, ts, type Node as AstNode } from 'ts-morph'
 import { accessedKey, functionNode, isWriteOperator, staticKey, unwrap } from '../project/syntax.js'
 import { joinValues } from './join.js'
 import { assign, functionValue, identifier } from './bindings.js'
+import { buildJsx, jsxText } from './render.js'
 import { hasBuiltinErrorBase } from './invocations.js'
 import type { Walker } from './walker.js'
 import { alternatives, data, empty, external, nullish, opaque, primitive, promise, properties, settle, shape, truth, unknown, type Frame, type Value } from './values.js'
@@ -31,7 +32,14 @@ function expression(walk: Walker, input: AstNode, frame: Frame, observe: boolean
   if (Node.isThisExpression(node)) return [settle(frame, frame.receiver ?? unknown)]
   if (Node.isTrueLiteral(node) || Node.isFalseLiteral(node)) return [settle(frame, primitive(Node.isTrueLiteral(node)))]
   if (Node.isNullLiteral(node)) return [settle(frame, primitive(null))]
-  if (Node.isStringLiteral(node) || Node.isNoSubstitutionTemplateLiteral(node) || Node.isNumericLiteral(node)) return [settle(frame, primitive(node.getLiteralValue()))]
+  if (Node.isStringLiteral(node) || Node.isNoSubstitutionTemplateLiteral(node)) {
+    const parent = node.getParent()
+    const text = node.getLiteralValue()
+    const origin = /^\s*(?:select|insert|update|delete|with|merge|call)\b/i.test(text) &&
+      (Node.isCallExpression(parent) || Node.isNewExpression(parent)) && parent.getArguments()[0] === node ? parent : undefined
+    return [settle(frame, primitive(text, origin))]
+  }
+  if (Node.isNumericLiteral(node)) return [settle(frame, primitive(node.getLiteralValue()))]
   if (Node.isRegularExpressionLiteral(node)) return [settle(frame, {kind:'data',family:'regexp'})]
   if (Node.isBigIntLiteral(node)) return [settle(frame, data)]
   const fn = functionNode(node)
@@ -106,6 +114,7 @@ function expression(walk: Walker, input: AstNode, frame: Frame, observe: boolean
   if (Node.isObjectLiteralExpression(node)) return object(walk, node, frame)
   if (Node.isArrayLiteralExpression(node)) return walk.list(node.getElements(), frame).map(item => item.frame.kind === 'next'
     ? settle(item.frame,{kind:'array',entries:item.values,open:item.open}) : item.frame)
+  if (walk.pageRender && Node.isJsxText(node)) return [settle(frame, primitive(jsxText(node.getText())))]
   if (Node.isOmittedExpression(node)) return [settle(frame, empty)]
   if (Node.isTemplateExpression(node)) {
     return walk.list(node.getTemplateSpans().map(span => span.getExpression()), frame).map(item =>
@@ -131,6 +140,7 @@ function expression(walk: Walker, input: AstNode, frame: Frame, observe: boolean
   if (Node.isTypeOfExpression(node) || Node.isVoidExpression(node)) return walk.eval(node.getExpression(),frame).map(path =>
     path.kind === 'next' ? settle(path, Node.isVoidExpression(node) ? empty : path.value.kind === 'primitive' ? primitive(typeof path.value.value) : unknown) : path)
   if (Node.isJsxElement(node) || Node.isJsxSelfClosingElement(node) || Node.isJsxFragment(node)) {
+    if (walk.pageRender) return buildJsx(walk, node, frame)
     let paths = [frame]
     node.forEachDescendant((child,traversal) => {
       if (!Node.isJsxExpression(child)) return

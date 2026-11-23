@@ -6,7 +6,7 @@ export function sameValue(left: Value, right: Value): boolean {
   switch (left.kind) {
     case 'alternatives': return right.kind === left.kind && left.items.length === right.items.length &&
       left.items.every(item => right.items.some(candidate => sameValue(item,candidate)))
-    case 'primitive': return right.kind === left.kind && Object.is(left.value, right.value)
+    case 'primitive': return right.kind === left.kind && Object.is(left.value, right.value) && left.sqlOrigin === right.sqlOrigin
     case 'data': return right.kind === left.kind && left.family === right.family
     case 'typed': return right.kind === left.kind && left.node === right.node && left.type === right.type
     case 'external': return right.kind === left.kind && left.module === right.module && left.name === right.name &&
@@ -14,6 +14,7 @@ export function sameValue(left: Value, right: Value): boolean {
     case 'builtin':
     case 'cache': return right.kind === left.kind && left.name === right.name
     case 'client': return right.kind === left.kind
+    case 'postgres': return right.kind === left.kind && left.mode === right.mode
     case 'supabase': return right.kind === left.kind && sameRef(left.ref, right.ref)
     case 'delegate': return right.kind === left.kind && left.model === right.model
     case 'operation': return right.kind === left.kind && left.model === right.model && left.name === right.name && left.client === right.client

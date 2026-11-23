@@ -35,7 +35,7 @@ export class Flow {
     return id
   }
 
-  step(site: Node, kind: FlowNode['kind'], text: string, frame?: Frame, detail?: Partial<Pick<FlowNode, 'model' | 'op' | 'attempt' | 'via' | 'query' | 'relatedTo' | 'call' | 'transactionSize' | 'transactionKey' | 'checkMode' | 'stopValue' | 'stopTarget'>>) {
+  step(site: Node, kind: FlowNode['kind'], text: string, frame?: Frame, detail?: Partial<Pick<FlowNode, 'model' | 'op' | 'attempt' | 'postgres' | 'via' | 'query' | 'relatedTo' | 'call' | 'transactionSize' | 'transactionKey' | 'checkMode' | 'stopValue' | 'stopTarget'>>) {
     const context = frame?.stack.map(call => {
       const known = this.contextIds.get(call)
       if (known !== undefined) return known
@@ -98,7 +98,7 @@ export class Flow {
     return this.step(site, 'read', model + '.' + op, frame, { model, op, ...detail })
   }
 
-  write(site: Node, model: string, op: string, frame: Frame, query?: QueryDetail, how: Pick<Write, 'attempt' | 'via'> = {}) {
+  write(site: Node, model: string, op: string, frame: Frame, query?: QueryDetail, how: Pick<Write, 'attempt' | 'postgres' | 'via'> = {}) {
     const key = model + '.' + op + (how.via ? ':' + how.via : '')
     this.writes.set(key, { model, op, conditional: true, ...how })
     frame.writes.add(key)

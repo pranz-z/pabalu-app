@@ -1,11 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { featureName } from '../src/explain/index.js'
-import type { LocalState, ProjectView } from '../src/shared/local.js'
-import { preset, type Preferences, type PresetName } from '../src/shared/preferences.js'
-import { explainTeachingStep, mainSteps, preferredFeature } from '../src/explain/steps.js'
+import type { SavedProject } from '../src/shared/local.js'
+import type { Preferences } from '../src/shared/preferences.js'
 import { GitHubAccess } from './GitHubAccess.js'
 import { desktop } from './desktop.js'
-import { StepExplanation } from './Reading.js'
 
 export type ProjectChoice = { choice: 'cwd' | 'sample' } | { choice: 'path' | 'github' | 'repository' | 'nested'; path: string }
 
@@ -28,88 +25,75 @@ export function PreferenceFields({ value, onChange }: { value: Preferences; onCh
 export function ProjectPicker({ folder, onChoose, busy, githubConfigured }: { folder: string; onChoose: (choice: ProjectChoice) => void; busy: boolean; githubConfigured: boolean }) {
   const [path, setPath] = useState('')
   const [url, setUrl] = useState('')
+  const [showFolder, setShowFolder] = useState(false)
+  const [dialogError, setDialogError] = useState('')
+  const folderInput = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (showFolder) folderInput.current?.focus() }, [showFolder])
   return <div className="picker">
     <div className="button-row">
-      {desktop ? <button className="primary" disabled={busy} onClick={async () => {
-        const chosen = await desktop?.chooseFolder()
-        if (chosen) onChoose({ choice: 'path', path: chosen })
-      }}>Choose folder…</button>
-        : <button className="primary" disabled={busy} onClick={() => onChoose({ choice: 'cwd' })}>Use this folder</button>}
-      <button disabled={busy} onClick={() => onChoose({ choice: 'sample' })}>Open the sample app</button>
+      <button className="primary" aria-expanded={desktop ? undefined : showFolder} disabled={busy} onClick={async () => {
+        if (!desktop) { setShowFolder(!showFolder); return }
+        try {
+          setDialogError('')
+          const chosen = await desktop.chooseFolder()
+          if (chosen) onChoose({ choice: 'path', path: chosen })
+        } catch { setDialogError('The folder picker could not open. Enter a folder path below.'); setShowFolder(true) }
+      }}>Open a folder</button>
+      <button disabled={busy} onClick={() => onChoose({ choice: 'sample' })}>Try the sample</button>
     </div>
-    {!desktop && <p className="muted">Current folder: {folder}</p>}
-    <form onSubmit={event => { event.preventDefault(); if (path.trim()) onChoose({ choice: 'path', path }) }}>
-      <label htmlFor="project-path">Local folder path</label>
-      <div className="input-row"><input id="project-path" value={path} disabled={busy} onChange={event => setPath(event.target.value)} maxLength={4096} required />
-      <button disabled={busy}>Open folder</button></div>
-    </form>
-    <form onSubmit={event => { event.preventDefault(); if (url.trim()) onChoose({ choice: 'github', path: url }) }}>
-      <label htmlFor="repository-url">GitHub URL</label>
-      <div className="input-row"><input id="repository-url" inputMode="url" maxLength={4096} disabled={busy} value={url} onChange={event => setUrl(event.target.value)} required />
-      <button disabled={busy}>Open GitHub URL</button></div>
-    </form>
-    <GitHubAccess configured={githubConfigured} disabled={busy}
-      onRepo={name => onChoose({ choice: 'repository', path: 'github.com/' + name })} />
+    {dialogError && <p className="warning" role="alert">{dialogError}</p>}
+    {showFolder && <div>
+      <form onSubmit={event => { event.preventDefault(); if (path.trim()) onChoose({ choice: 'path', path }) }}>
+        <label htmlFor="project-path">Local folder path</label>
+        <div className="input-row"><input id="project-path" ref={folderInput} value={path} disabled={busy} onChange={event => setPath(event.target.value)} maxLength={4096} required />
+          <button disabled={busy}>Open folder</button></div>
+      </form>
+      <button className="text-button" disabled={busy} onClick={() => onChoose({ choice: 'cwd' })}>Use current folder ({folder})</button>
+    </div>}
+    <details>
+      <summary>Open a GitHub repository</summary>
+      <form onSubmit={event => { event.preventDefault(); if (url.trim()) onChoose({ choice: 'github', path: url }) }}>
+        <label htmlFor="repository-url">GitHub URL</label>
+        <div className="input-row"><input id="repository-url" inputMode="url" maxLength={4096} disabled={busy} value={url} onChange={event => setUrl(event.target.value)} required />
+          <button disabled={busy}>Open GitHub URL</button></div>
+      </form>
+      <GitHubAccess configured={githubConfigured} disabled={busy}
+        onRepo={name => onChoose({ choice: 'repository', path: 'github.com/' + name })} />
+    </details>
   </div>
 }
 
-export function Onboarding({ state, preview, onFinish, busy }: {
-  state: LocalState; preview?: ProjectView; onFinish: (value: Preferences, choice?: ProjectChoice) => void; busy: boolean
+function projectLocation(project: SavedProject) {
+  const { source } = project
+  if (source.kind === 'folder') return source.path
+  if (source.kind === 'sample') return 'Bundled sample'
+  return 'github.com/' + source.owner + '/' + source.repo + (source.ref ? ' · ' + source.ref : '')
+}
+
+export function ProjectLibrary({ projects, active, busy, onOpen, onRemove }: {
+  projects: SavedProject[]; active?: string; busy: boolean; onOpen: (id: string) => void; onRemove: (id: string) => Promise<void>
 }) {
-  const [page, setPage] = useState(1)
-  const [value, setValue] = useState(() => preset('beginner'))
-  const [customize, setCustomize] = useState(false)
-  const heading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => { heading.current?.focus() }, [page])
-  const choosePreset = (name: PresetName) => { setValue(preset(name)); setCustomize(false) }
-  function next(preferences: Preferences) {
-    setValue(preferences)
-    if (state.hasPath) onFinish(preferences)
-    else setPage(3)
-  }
-  const feature = preview && preferredFeature(preview.facts.features)
-  const steps = feature ? mainSteps(feature) : []
-  const step = steps.find(step => step.guard) ?? steps.find(step => step.kind === 'write' || step.kind === 'helper') ?? steps[1] ?? steps[0]
-  const node = feature?.nodes.find(node => node.id === step?.id)
-  const title = page === 1 ? 'Start' : page === 2 ? 'How should it look?' : 'Project'
-  return <main className="setup">
-    <p className="muted">Pabalu</p>
-    <h1 ref={heading} tabIndex={-1}>{title}</h1>
-    {state.scan.phase === 'error' && <p className="warning" role="alert">{state.scan.message}</p>}
-    {page === 1 && <>
-      <p>Explore how a project works, from the pages that start a feature to the tables it changes.</p>
-      <div className="button-row">
-        <button className="primary" onClick={() => setPage(2)}>Continue as guest</button>
+  const [remove, setRemove] = useState('')
+  if (!projects.length) return null
+  return <section className="projects-library" aria-labelledby="saved-projects">
+    <h2 id="saved-projects">Saved projects</h2>
+    <ul>{projects.map(project => <li key={project.id}>
+      <div className="project-record">
+        <button type="button" className="project-record-open" disabled={busy} onClick={() => onOpen(project.id)}>
+          <strong>{project.name}</strong>
+          <span className="location" title={projectLocation(project)}>{projectLocation(project)}</span>
+          <small>{active === project.id ? 'Current project' : project.resume ? (project.resume.mode === 'learn' ? 'Resume Learn' : 'Resume Design') : 'Reopen project'}</small>
+        </button>
+        {remove !== project.id && <button type="button" disabled={busy} aria-label={'Remove ' + project.name + ' from library'}
+          onClick={() => setRemove(project.id)}>Remove</button>}
       </div>
-      <GitHubAccess configured={state.githubConfigured} onSignedIn={() => setPage(2)} />
-    </>}
-    {page === 2 && <>
-      <div className="button-row" aria-label="View presets">
-        <button aria-pressed={!customize && value.preset === 'beginner'} onClick={() => choosePreset('beginner')}>Beginner</button>
-        <button aria-pressed={!customize && value.preset === 'senior'} onClick={() => choosePreset('senior')}>Senior</button>
-        <button aria-pressed={customize} onClick={() => setCustomize(true)}>Customize</button>
-      </div>
-      <dl className="preset-descriptions">
-        <div><dt>Beginner</dt><dd>Learn mode with main steps, full explanations, and glossary hints.</dd></div>
-        <div><dt>Senior</dt><dd>Design mode with every step and short explanations.</dd></div>
-        <div><dt>Customize</dt><dd>Choose which details and hints to show.</dd></div>
-      </dl>
-      {customize && <PreferenceFields value={value} onChange={setValue} />}
-      <section className={'preview ' + (value.opensOn === 'design' ? 'dense' : '')} aria-label="Live preview">
-        <h2>Live preview</h2>
-        <p className="muted">{value.opensOn === 'learn' ? 'Learn' : 'Design'} · {value.detail === 'main' ? 'Main steps' : 'Every step'}</p>
-        {feature && step ? <><p>{featureName(feature)}</p><StepExplanation data={explainTeachingStep(feature, step, node)} node={node} preferences={value} /></>
-          : <p role="status">{state.previewPending || state.scan.phase === 'scanning' ? 'Loading a real step for the preview…' : 'No preview is available. Continue to open a project.'}</p>}
-      </section>
-      <div className="button-row">
-        <button className="primary" disabled={busy} onClick={() => next(value)}>Continue</button>
-        <button disabled={busy} onClick={() => next(preset('beginner'))}>Skip</button>
-        <button disabled={busy} onClick={() => setPage(1)}>Back</button>
-      </div>
-    </>}
-    {page === 3 && <>
-      <ProjectPicker folder={state.folder} githubConfigured={state.githubConfigured} busy={busy} onChoose={choice => onFinish(value, choice)} />
-      <button disabled={busy} onClick={() => setPage(2)}>Back</button>
-    </>}
-  </main>
+      {remove === project.id && <div className="project-remove">
+        <p>Remove {project.name} from this list? Its files and design changes stay in place.</p>
+        <div className="button-row">
+          <button type="button" disabled={busy} onClick={() => void onRemove(project.id).then(() => setRemove(''))}>Remove from library</button>
+          <button type="button" disabled={busy} onClick={() => setRemove('')}>Cancel</button>
+        </div>
+      </div>}
+    </li>)}</ul>
+  </section>
 }

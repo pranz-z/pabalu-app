@@ -32,15 +32,31 @@ type Editing = {
 
 export function DesignPanel({ actions, selectedPlan, ...props }: Editing & { actions: WorkspaceActions; selectedPlan?: string }) {
   const { data, busy, act } = actions
+  const [confirmDelete, setConfirmDelete] = useState('')
+  const [copyStatus, setCopyStatus] = useState('')
+  const hasReady = data?.changes.some(change => change.ready && ['ready', 'pending', 'needs_human_check'].includes(change.state))
   function transition(change: Change, action: string) {
     void act('change-action', { id: change.id, version: change.version, action })
   }
   return <section className="reading-block">
     <h2>Changes</h2>
-    <p>Tell your agent: "apply my design changes"</p>
     {data ? <>
-      <EditForm key={JSON.stringify([props.view, props.feature?.id, props.table, props.connection?.key])} {...props} actions={actions} />
-      {!data.changes.length && <p>No changes yet.</p>}
+      <details className="change-creator" key={props.connection?.key} open={props.connection ? true : undefined}>
+        <summary>Create a change</summary>
+        <EditForm key={JSON.stringify([props.view, props.feature?.id, props.table, props.connection?.key])} {...props} actions={actions} />
+      </details>
+      {hasReady && <div className="agent-handoff">
+        <p>Send this prompt to your connected agent to apply the ready changes.</p>
+        <div className="button-row"><code>apply my design changes</code>
+          <button type="button" onClick={() => void (async () => {
+            try {
+              await navigator.clipboard.writeText('apply my design changes')
+              setCopyStatus('Agent prompt copied.')
+            } catch { setCopyStatus('Copy the prompt from the text above.') }
+          })()}>Copy agent prompt</button></div>
+        <p role="status">{copyStatus}</p>
+      </div>}
+      {!data.changes.length && <p className="muted">No changes yet.</p>}
       <ul className="workspace-records">{data.changes.map(change => <li key={change.id} className={selectedPlan === change.id ? 'chosen-record' : undefined}>
         <strong>{kinds[change.operation.kind]}</strong> <span className="record-label">{labels[change.state]}</span>
         {change.approved && <span className="record-label">Approved</span>}
@@ -49,12 +65,23 @@ export function DesignPanel({ actions, selectedPlan, ...props }: Editing & { act
         {change.detail && <p className="warning">{change.detail}</p>}
         <div className="button-row">
           {(change.state === 'draft' || change.state === 'proposed') &&
-            <button disabled={busy} onClick={() => transition(change, 'ready')}>Ready</button>}
+            <button disabled={busy} onClick={() => transition(change, 'ready')}>Mark ready</button>}
           {change.ready && !change.approved && ['ready', 'pending', 'needs_human_check'].includes(change.state) &&
             <button disabled={busy} onClick={() => transition(change, 'approve')}>Approve</button>}
           {change.state === 'needs_human_check' && <button disabled={busy} onClick={() => transition(change, 'done')}>Confirm done</button>}
-          <button disabled={busy} onClick={() => transition(change, 'delete')}>Delete</button>
+          {confirmDelete !== change.id && <button disabled={busy} onClick={() => setConfirmDelete(change.id)}>Delete</button>}
         </div>
+        {confirmDelete === change.id && <div className="project-remove">
+          <p>Delete this change from the plan?</p>
+          <div className="button-row">
+            <button disabled={busy} onClick={() => {
+              void act('change-action', { id: change.id, version: change.version, action: 'delete' }).then(deleted => {
+                if (deleted) setConfirmDelete('')
+              })
+            }}>Delete change</button>
+            <button disabled={busy} onClick={() => setConfirmDelete('')}>Cancel</button>
+          </div>
+        </div>}
       </li>)}</ul>
     </> : <p role="status">Loading changes...</p>}
   </section>

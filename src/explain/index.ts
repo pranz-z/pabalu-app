@@ -8,6 +8,9 @@ export function humanName(name: string) {
 }
 
 export function featureName(feature: Feature) {
+  if (feature.kind === 'page-render') return 'Render ' + feature.route
+  if (feature.kind === 'layout-render') return 'Render layout at ' + feature.route
+  if (feature.kind === 'metadata') return 'Generate metadata at ' + feature.route
   return feature.method && feature.route ? feature.method + ' ' + feature.route
     : humanName(feature.name).replace(/ action$/i, '')
 }
@@ -19,6 +22,9 @@ export const list = (items: string[]) => new Intl.ListFormat('en', { style: 'lon
 export const countOf = (count: number, unit: string) => count + ' ' + unit + (count === 1 ? '' : 's')
 
 export function entryHeadline(feature: Feature) {
+  if (feature.kind === 'page-render') return 'The app renders ' + feature.route
+  if (feature.kind === 'layout-render') return 'The app renders the layout at ' + feature.route
+  if (feature.kind === 'metadata') return 'The app generates metadata at ' + feature.route
   if (feature.route && feature.method) return 'A request arrives: ' + featureName(feature)
   const submit = feature.triggers.find(trigger => trigger.kind === 'action' || trigger.kind === 'formAction')
   if (submit) return 'Someone submits ' + (submit.label ?? featureName(feature))
@@ -123,10 +129,10 @@ const baseVerbs: Record<string, string> = { create: 'create', update: 'update', 
 const causes = { cascade: ' (cascade)', trigger: ' (trigger)', function: ' (database code)' }
 
 /** Wording for writes that may not happen: attempts, and what the database adds by itself. */
-function hedged(write: { op?: string; attempt?: boolean; via?: Write['via'] }) {
+function hedged(write: { op?: string; attempt?: boolean; postgres?: true; via?: Write['via'] }) {
   const verb = baseVerbs[write.op ?? ''] ?? 'change'
   if (write.via) return (write.via === 'function' ? 'may ' : 'may also ') + verb
-  return write.attempt ? 'tries to ' + verb : undefined
+  return write.attempt || write.postgres ? 'tries to ' + verb : undefined
 }
 
 function hedgedObject(node: FlowNode) {
@@ -172,7 +178,7 @@ function queryTitle(feature: Feature, node: FlowNode) {
     return 'Look up ' + (node.op?.startsWith('findUnique') ? 'the ' + model : model + ' rows') + related + matching(node)
   }
   if (node.via) return upper(hedged(node)!) + ' ' + hedgedObject(node) + causes[node.via]
-  if (node.attempt) return upper(hedged(node)!.replace(/^tries/, 'try')) + ' ' + hedgedObject(node)
+  if (node.attempt || node.postgres) return upper(hedged(node)!.replace(/^tries/, 'try')) + ' ' + hedgedObject(node)
   const fields = node.query?.fields ?? []
   if (node.op === 'update') {
     const edits = fields.flatMap(({ name, value, increment }) => {
@@ -247,7 +253,7 @@ export function stepHeadline(feature: Feature, node: FlowNode, facts = flowFacts
 
 function stepConcept(feature: Feature, node: FlowNode): Concept {
   switch (node.kind) {
-    case 'entry': return feature.route ? 'HTTP route' : 'Server action'
+    case 'entry': return feature.kind ? 'Control flow' : feature.route ? 'HTTP route' : 'Server action'
     case 'check': return 'Condition'
     case 'stop': return feature.edges.some(edge => edge.from === node.id && edge.label === 'catch') ? 'Error handler'
       : /^(?:permanentRedirect|redirect)\(/.test(node.text) ? 'Redirect' : 'Control flow'
@@ -264,7 +270,7 @@ export function explainStep(feature: Feature, node: FlowNode) {
   const facts = flowFacts(feature)
   let what = '', rules = ''
   if (node.kind === 'entry') {
-    what = feature.route ? 'The app runs this handler when it receives ' + featureName(feature) + '.' :
+    what = feature.kind ? sentence(entryHeadline(feature)) : feature.route ? 'The app runs this handler when it receives ' + featureName(feature) + '.' :
       feature.triggers.length ? 'This server function starts from ' + list(feature.triggers.map(trigger => ({
         action: 'a form submission', formAction: 'a form button', event: 'a page event', call: 'another function', fetch: 'an HTTP request',
       })[trigger.kind])) + '.' : 'This server function is an entry point. No caller was found in the scanned files.'
@@ -289,13 +295,14 @@ export function explainStep(feature: Feature, node: FlowNode) {
   } else if (node.kind === 'write' && node.via) {
     what = 'The database ' + hedged(node) + ' ' + hedgedObject(node) + causes[node.via]
     rules = 'This comes from your SQL files. It depends on the data, and on the live database matching those files.'
-  } else if (node.kind === 'write' && node.attempt) {
+  } else if (node.kind === 'write' && (node.attempt || node.postgres)) {
     what = 'It ' + hedged(node) + ' ' + hedgedObject(node)
     const data = (node.query?.fields ?? []).filter(field => !field.optional)
     if (data.length) what += (node.op === 'update' ? ', changing ' : ' with ') + changes(data)
     const write = feature.writes.find(write => write.model === node.model && write.op === node.op && !write.via)
     rules = (write?.conditional ? 'It is attempted on some successful paths. ' : 'It is attempted on every successful path. ') +
-      (node.op === 'auth' ? 'Supabase returns errors instead of throwing, so it can fail quietly if the code ignores them.'
+      (node.postgres ? 'The statement may match no rows, or a transaction can roll it back.'
+        : node.op === 'auth' ? 'Supabase returns errors instead of throwing, so it can fail quietly if the code ignores them.'
         : 'Supabase returns errors instead of throwing, and access rules can match no rows, so it may change nothing.')
   } else if (node.kind === 'write') {
     const data = node.query?.fields ?? []
@@ -391,7 +398,7 @@ export function featureStory(feature: Feature) {
     const guard = guardFor(feature, node, facts)
     return guard ? [{ node, guard, index }] : []
   })
-  const start = feature.route ? 'This feature runs when the app receives ' + featureName(feature)
+  const start = feature.kind ? entryHeadline(feature) : feature.route ? 'This feature runs when the app receives ' + featureName(feature)
     : feature.triggers.length ? entryHeadline(feature) : 'The app can call ' + featureName(feature) + ', a server action'
   const helper = feature.nodes.flatMap(node => {
     if (node.kind !== 'read' && node.kind !== 'write' && (node.kind !== 'stop' || node.text === 'return')) return []
@@ -435,7 +442,7 @@ export function featureStory(feature: Feature) {
     && !guards.some(({ guard }) => guard.stop.id === node.id) && !facts.incoming.get(node.id)?.some(edge => edge.label === 'catch'))
   const json = feature.nodes.some(node => node.call?.module === 'Response' && node.call.name === 'json')
   const unknown = feature.unknowns.length ? unknownSummary(feature.unknowns.length) : ''
-  const ending = redirect ? 'can ' + lower(stopHeadline(redirect)) : json ? 'sends a JSON response' : feature.exits?.length ? 'can return to its caller' : ''
+  const ending = redirect ? 'can ' + lower(stopHeadline(redirect)) : json ? 'sends a JSON response' : !feature.kind && feature.exits?.length ? 'can return to its caller' : ''
   const outside = outsideSummary(feature)
   const action = singleWrite ?? list(actions)
   const last = action ? (transaction ? 'In one transaction, it ' : 'It ') + action + (ending && (redirect || json) ? ' and ' + ending.replace(/^can /, 'can then ') : '')
@@ -461,6 +468,10 @@ function externalStory(feature: Feature) {
   return /^(?:Call|Sign|Send)\b/.test(title) ? 'It ' + lower(title.replace(/^(Call|Sign|Send)\b/, '$1s')) : ''
 }
 
+export const scanCoverage = 'Pabalu traces server actions, route handlers, and supported backend work in page renders, shared layouts, and dynamic metadata.'
+
+const stackNames = { nextjs: 'Next.js', prisma: 'Prisma', supabase: 'Supabase', pg: 'node-postgres', neon: 'Neon', laravel: 'Laravel' }
+
 export function diagramSummary(facts: ProjectFacts, diagram: 'map' | 'database') {
   const reads = new Set(facts.features.flatMap(feature => feature.reads)).size
   const writes = new Set(facts.features.flatMap(feature => feature.writes.filter(write => write.op !== 'auth').map(write => write.model))).size
@@ -468,11 +479,17 @@ export function diagramSummary(facts: ProjectFacts, diagram: 'map' | 'database')
   return [
     diagram === 'database' ? 'The schema contains ' + countOf(facts.models.length, 'model') + ', ' + countOf(facts.declaredRelations.length, 'declared relation') + ' and ' + countOf(facts.possibleRelations.length, 'possible link') + '.'
       : 'The app has ' + countOf(facts.pages.length, 'page') + ' and ' + countOf(facts.features.length, 'feature') + '.',
+    ...(diagram === 'map' && facts.stack?.length
+      ? ['Detected stack evidence for ' + list(facts.stack.map(item => stackNames[item.id])) + '.'] : []),
     facts.models.length ? 'The features read from ' + countOf(reads, 'table') + ' and write to ' + countOf(writes, 'table') + '.'
       : "No database schema was found, so Pabalu can't tell which tables the features use.",
-    ...(facts.schemaFiles?.some(file => file.endsWith('.sql'))
+    ...(facts.schemaFiles?.some(file => /^supabase\//i.test(file))
       ? ['Supabase tables follow your SQL files. Changes made only in the Supabase dashboard are not visible.'] : []),
-    'Only server actions and route handlers are traced. Queries made while rendering a page or in other scripts are not.',
+    ...(facts.schemaFiles?.some(file => /^db\//i.test(file))
+      ? ['PostgreSQL edges follow traceable client calls and numbered migrations. A write edge shows a statement that can run, and the transaction can still roll it back.'] : []),
+    ...(facts.stack?.some(item => item.id === 'laravel')
+      ? ['Laravel coverage includes supported controller routes and calls into migration-backed tables. Routes show the paths declared in source.'] : []),
+    ...(!facts.stack?.some(item => item.id === 'laravel') || facts.stack.some(item => item.id === 'nextjs') ? [scanCoverage] : []),
     countOf(stops, 'feature') + (stops === 1 ? ' has' : ' have') + ' an explicit stop or error path.',
     unknownSummary(facts.features.reduce((count, feature) => count + feature.unknowns.length, 0)),
     ...(facts.features.some(feature => feature.outside?.length)

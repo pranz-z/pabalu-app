@@ -1,5 +1,6 @@
 import { Node } from 'ts-morph'
 import { references } from '../project/syntax.js'
+import { postgresFactory } from '../project/stack.js'
 import { factoryExport } from '../project/supabase.js'
 import type { FunctionNode } from '../project/syntax.js'
 
@@ -9,18 +10,22 @@ export type Value =
   | { kind: 'alternatives'; items: Value[] }
   | { kind: 'external'; module?: string; name?: string; risk?: boolean; auth?: { key: string; config: Value } }
   | { kind: 'builtin'; name: string }
-  | { kind: 'primitive'; value: string | number | boolean | null | undefined }
+  | { kind: 'primitive'; value: string | number | boolean | null | undefined; sqlOrigin?: Node }
   | { kind: 'data'; family?: 'string' | 'number' | 'boolean' | 'date' | 'regexp' }
   | { kind: 'typed'; node: Node; type?: import('ts-morph').Type }
   | { kind: 'fn'; node: FunctionNode; receiver?: Value; bound?: Value[]; closure?: Map<Node, Value> }
   | { kind: 'class'; node: import('ts-morph').ClassDeclaration | import('ts-morph').ClassExpression }
   | { kind: 'object'; props: Map<string, Value>; setters?: Map<string, Value>; open?: boolean }
   | { kind: 'array'; entries: Value[]; open?: boolean }
+  | { kind: 'jsx'; site: Node; target?: Value; react?: string; props: Map<string, Value>; children: Value[]; open: boolean }
   | { kind: 'namespace'; node: import('ts-morph').SourceFile }
   | { kind: 'client' }
   | { kind: 'delegate'; model?: string }
   | { kind: 'operation'; model?: string; name: string; client?: boolean }
+  | { kind: 'map' }
   | { kind: 'cache'; name: string }
+  | { kind: 'postgres'; mode: 'pool' | 'client' | 'http' }
+  | { kind: 'postgres-query'; site: Node; effects: import('../supabase/effects.js').QueryEffects }
   | { kind: 'supabase'; ref: import('./supabase.js').Ref }
   | { kind: 'method'; receiver: Value; name: string }
   | { kind: 'promise'; value: Value; rejected?: boolean; terminator?: string; writes: ReadonlySet<string> }
@@ -30,7 +35,7 @@ export const unknown: Value = { kind: 'unknown' }
 export const data: Value = { kind:'data' }
 export const external: Value = { kind: 'external' }
 export const client: Value = { kind: 'client' }
-export const primitive = (value: Extract<Value, { kind: 'primitive' }>['value']): Value => ({ kind: 'primitive', value })
+export const primitive = (value: Extract<Value, { kind: 'primitive' }>['value'], sqlOrigin?: Node): Value => ({ kind: 'primitive', value, ...(sqlOrigin && { sqlOrigin }) })
 export const empty = primitive(undefined)
 
 export interface Frame {
@@ -61,7 +66,7 @@ export function settle(frame: Frame, value: Value = empty): Frame {
 export function truth(value: Value): boolean | undefined {
   if (value.kind === 'alternatives') return common(value.items.map(truth))
   if (value.kind === 'primitive') return Boolean(value.value)
-  if (value.kind === 'object' || value.kind === 'array' || value.kind === 'client' || value.kind === 'supabase' || value.kind === 'fn' || value.kind === 'class') return true
+  if (value.kind === 'object' || value.kind === 'array' || value.kind === 'jsx' || value.kind === 'map' || value.kind === 'client' || value.kind === 'supabase' || value.kind === 'postgres' || value.kind === 'postgres-query' || value.kind === 'fn' || value.kind === 'class') return true
 }
 
 export function promise(frame: Frame, value: Value, rejected = false, terminator?: string): Value {
@@ -94,8 +99,8 @@ export function capabilities(value: Value, frame: Frame, seen = new Set<Value>()
   seen.add(value)
   if (value.kind === 'alternatives') return value.items.some(item => capabilities(item,frame,seen))
   if (value.kind === 'promise') return capabilities(value.value,frame,seen)
-  if (value.kind === 'client' || value.kind === 'delegate' || value.kind === 'operation' || value.kind === 'supabase') return true
-  if (value.kind === 'external') return !!value.risk || factoryExport(value.module, value.name)
+  if (value.kind === 'client' || value.kind === 'delegate' || value.kind === 'operation' || value.kind === 'supabase' || value.kind === 'postgres' || value.kind === 'postgres-query') return true
+  if (value.kind === 'external') return !!value.risk || factoryExport(value.module, value.name) || !!postgresFactory(value.module, value.name)
   if (value.kind === 'method') return capabilities(value.receiver, frame, seen)
   if (value.kind === 'fn' && (value.closure?.size || value.receiver || value.bound?.length)) {
     if (value.bound?.some(item => capabilities(item,frame,seen))) return true
@@ -108,6 +113,8 @@ export function capabilities(value: Value, frame: Frame, seen = new Set<Value>()
       }
     }) === true
   }
+  if (value.kind === 'jsx') return [...value.props.values(), ...value.children].some(item => capabilities(item, frame, seen))
+  if (value.kind === 'map') return [...(frame.objects.get(value)?.values() ?? [])].some(item => capabilities(item,frame,seen))
   if (value.kind === 'object') return [...properties(value, frame).values()].some(item => capabilities(item, frame, seen))
   if (value.kind === 'array') return [...value.entries,...(frame.objects.get(value)?.values() ?? [])]
     .some(item => capabilities(item,frame,seen))

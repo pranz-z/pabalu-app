@@ -20,6 +20,8 @@ export interface Write {
   model: string
   op: string
   conditional: boolean
+  /** A PostgreSQL statement can run on a path that later rolls back. */
+  postgres?: true
   /** The call can fail or match nothing without throwing, as with Supabase. */
   attempt?: boolean
   /** Done by the database rather than asked for. Always "may". */
@@ -66,6 +68,7 @@ export interface FlowNode extends Location {
   model?: string
   op?: string
   attempt?: boolean
+  postgres?: true
   via?: Write['via']
 }
 
@@ -75,8 +78,11 @@ export interface FlowEdge {
   label?: string
 }
 
+export type NextEntryKind = 'page-render' | 'layout-render' | 'metadata'
+
 export interface Feature extends Location {
   id: string
+  kind?: NextEntryKind
   name: string
   route?: string
   method?: string
@@ -129,7 +135,13 @@ export interface Page extends Location {
   featureIds: string[]
 }
 
+export interface StackDetection {
+  id: 'nextjs' | 'prisma' | 'supabase' | 'pg' | 'neon' | 'laravel'
+  evidence: (Location & { kind: 'dependency' | 'import' | 'schema' | 'config'; detail: string })[]
+}
+
 export interface ProjectFacts {
+  stack?: StackDetection[]
   features: Feature[]
   models: Model[]
   declaredRelations: Relation[]

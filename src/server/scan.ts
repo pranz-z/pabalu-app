@@ -11,6 +11,7 @@ export interface Snapshot {
   project: ProjectView
   root: string
   linesById: Map<string, string[]>
+  savedSnippets?: Record<string, Snippet>
 }
 
 export class ScanError extends Error {}
@@ -19,12 +20,17 @@ type WorkerMessage =
   | { phase: 'progress' | 'error'; message: string }
   | { phase: 'ready'; folder: FolderInfo; facts: ProjectFacts; sourceFiles: Map<string, string[]> }
 
-export async function scanFolder(path: string, onProgress?: (message: string) => void, signal?: AbortSignal, fixedRoot = false) {
+export async function resolveRoot(path: string, fixedRoot = false) {
   if (/^[\\/]{2}/.test(path)) throw new ScanError('Choose a local folder path.')
   const root = await realpath(resolve(path)).catch(() => undefined)
   if (fixedRoot && root !== path) throw new ScanError('The project root changed. Reopen the project.')
   const info = root && await stat(root).catch(() => undefined)
   if (!root || !info || !info.isDirectory()) throw new ScanError('That folder could not be found or opened. Check the path and try again.')
+  return root
+}
+
+export async function scanFolder(path: string, onProgress?: (message: string) => void, signal?: AbortSignal, fixedRoot = false) {
+  const root = await resolveRoot(path, fixedRoot)
   signal?.throwIfAborted()
   return new Promise<Snapshot>((resolve, reject) => {
     const worker = new Worker(new URL('./scan-worker.js', import.meta.url), {
@@ -78,8 +84,12 @@ export function snippetAt(lines: string[] | undefined, line: number): Snippet | 
   return { start, lines: lines.slice(start - 1, start + 10).map(text => text.length > 1200 ? text.slice(0, 1200) + '…' : text) }
 }
 
-export function exportView({ project, linesById }: Snapshot): ProjectView {
-  const snippets: Record<string, Snippet> = {}
+export function snapshotSnippet(snapshot: Snapshot | undefined, id: string, line: number) {
+  return snippetAt(snapshot?.linesById.get(id), line) ?? snapshot?.savedSnippets?.[id + ':' + line]
+}
+
+export function exportView({ project, linesById, savedSnippets }: Snapshot): ProjectView {
+  const snippets: Record<string, Snippet> = { ...savedSnippets }
   const ids = new Map(project.sources.map(source => [source.file, source.id]))
   const { features, models, pages, diagnostics, declaredRelations, possibleRelations } = project.facts
   const locations = [
@@ -99,6 +109,6 @@ export function exportView({ project, linesById }: Snapshot): ProjectView {
     if (bytes > 12_000_000) break
     snippets[key] = snippet
   }
-  const { workspaceId: _workspaceId, ...portable } = project
+  const { workspaceId: _workspaceId, library: _library, fromSavedScan: _fromSavedScan, ...portable } = project
   return { ...portable, readOnly: true, snippets }
 }

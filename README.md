@@ -4,7 +4,7 @@
 
 **Know what your AI built. Let it know what to change.**
 
-Pabalu scans a Next.js App Router project that uses Prisma or Supabase and draws an app map, a database diagram, and a flowchart for each feature. Use Learn to follow what the code does, or use Design to sketch changes that you or your agent can implement. Explanations come from static analysis and templates, and the tool never calls an AI model.
+Pabalu scans backend code in Next.js App Router and supported Laravel projects. It draws an app map, a database diagram, and a flowchart for each feature. Use Learn to follow what the code does, or use Design to sketch changes that you or your agent can implement. Explanations come from static analysis and templates, and the tool never calls an AI model.
 
 ## Run from source
 
@@ -18,7 +18,7 @@ npm run build
 node dist/cli/index.js
 ```
 
-Choose **Continue as guest**, pick the **Beginner** preset, and open the bundled sample or enter a project path. You can also pass a path or a public GitHub URL directly.
+On **Projects**, open a local folder or try the bundled sample. Choose **Learn** or **Design** after the first scan. For remote projects, expand **Open a GitHub repository**. You can also pass a path or a public GitHub URL directly.
 
 ```sh
 node dist/cli/index.js sample
@@ -36,6 +36,12 @@ npm run desktop
 ```
 
 This writes an installer to `desktop/release/`. It installs for the current user without admin rights and needs neither Node nor a browser. It adds **Choose folder**, recent projects, and **File > Connect AI Agent**, which sets up MCP using the app's own runtime. It is not code-signed, so Windows SmartScreen will warn the first time. macOS and Linux packages are not built yet.
+
+## Saved projects
+
+Use **Projects** to switch between local folders, the sample, and GitHub repositories you have opened. Pabalu remembers the last view, selected feature, and mode for each project. Reopening loads the most recent saved scan. Use **Rescan** to pick up source changes. GitHub repositories remain read-only and need a connection for a new scan.
+
+The library stores project locations and view settings beside your per-user preferences. Removing a library entry leaves the source and any `.pabalu/` design records in place.
 
 ## Make it yours
 
@@ -66,12 +72,15 @@ For an existing AI-built project, open it locally, connect your agent, and try t
 
 ## Supported projects and limits
 
-- Next.js App Router with Prisma or Supabase in TypeScript or JavaScript. Entry points include route handlers and server actions. The analyzer follows supported local calls and reports unresolved paths that could reach a database effect.
+- Next.js App Router with Prisma, Supabase, node-postgres (`pg`), or the Neon serverless driver in TypeScript or JavaScript. Entry points include route handlers, server actions, page renders, shared layouts, and `generateMetadata` exports. Shared entries link to pages beneath their layout in the App Router file tree. The analyzer follows supported local calls, including server-rendered data loading, and skips known presentation wrappers while following server children. It reports unresolved paths that could reach a backend effect.
+- Laravel support starts with literal controller routes in `routes/web.php` and `routes/api.php`, direct Query Builder calls with a literal table, and simple Eloquent models with an explicit table. The analyzer uses supported `Schema::create` migrations, and shows route paths as declared in the route files. Dynamic routing, group prefixes, custom model behavior, service calls, and unsupported migrations produce unresolved findings. It reads PHP as text without running PHP, Composer, or Artisan.
 - Local folders and public GitHub repositories can be opened as a guest. Private repository access uses an optional GitHub App. GitHub scans open read-only.
-- **It reads two data layers: Prisma and Supabase.** With Drizzle, SQL run from app code or any other data layer, features are marked unknown: it won't say what they read or write.
+- Stack detection uses package dependencies, imports, configuration and schema paths. The analyzer resolves data access through each supported client it can trace.
+- **PostgreSQL uses numbered migrations in `db/` or `db/migrations/`.** The analyzer follows single static SQL statements passed to supported clients' `.query()` methods, plus database functions and triggers defined in those migrations. Neon HTTP effects require consumption of the query. Other migration layouts, dynamic SQL, WITH statements, and unsupported client calls can produce unknowns. Resolution uses the project's schema files and assumes the default `public` schema for unqualified names.
+- Queries through unsupported data layers such as Drizzle are marked unknown.
 - **Supabase is read from `supabase/migrations` and `supabase/schemas`.** Pabalu never connects to your project, so changes made only in the dashboard are invisible. It doesn't check whether grants or policies are correct.
 - **Some Supabase features are always unknown:** Storage, Realtime, Edge Functions, dynamic table names, and SQL it can't follow, such as `EXECUTE` inside a function.
-- Queries made while rendering a page, in middleware, or in scripts are not traced. Only server actions and route handlers are.
+- Page renders trace the default server page and local server components it renders. Layouts, metadata, client components, middleware, and scripts are outside this render trace.
 - Other frameworks and ORMs, ML projects, hosted workspaces, chat, plugins, screen design, and real-time collaboration are outside the scope. The tool cannot edit source or write to GitHub. It does not run migrations.
 - Very large scans can still hit resource limits. If the app reports a size or time limit, open a smaller folder that includes the source and schema you want to inspect.
 

@@ -20,13 +20,37 @@ export interface Snippet {
   lines: string[]
 }
 
+export type ProjectSource =
+  | { kind: 'folder'; path: string }
+  | { kind: 'sample' }
+  | { kind: 'github'; owner: string; repo: string; ref?: string; signIn: boolean }
+
+export interface ProjectResume {
+  view: 'feature' | 'map' | 'database' | 'unknowns'
+  mode: 'learn' | 'design'
+  featureId?: string
+  group?: string
+  model?: string
+}
+
+export interface SavedProject {
+  id: string
+  name: string
+  source: ProjectSource
+  openedAt: string
+  resume?: ProjectResume
+}
+
 export interface ProjectView {
   name: string
   facts: ProjectFacts
   sources: SourceFile[]
   readOnly?: boolean
+  scannedAt?: string
+  fromSavedScan?: boolean
   folder?: FolderInfo
   workspaceId?: string
+  library?: Pick<SavedProject, 'id' | 'resume'>
   snippets?: Record<string, Snippet>
 }
 
@@ -42,8 +66,8 @@ export interface LocalState {
   hasPath: boolean
   folder: string
   githubConfigured: boolean
-  preview?: ProjectView
-  previewPending?: boolean
+  projects: SavedProject[]
+  libraryUnavailable?: boolean
 }
 
 export type Bootstrap = { mode: 'local' } | { mode: 'export'; project: ProjectView; appearance?: Appearance }

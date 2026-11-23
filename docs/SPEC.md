@@ -22,7 +22,7 @@ Editing a diagram never edits Code. It adds to Plan. Only a rescan can say a cha
 
 ## Supported
 
-- Next.js App Router with Prisma, Supabase or both, TypeScript or JavaScript.
+- Backend architecture in Next.js App Router with Prisma, Supabase, node-postgres or Neon, plus a limited Laravel reader for HTTP controller routes, direct database calls and migrations. Client code matters when it identifies the trigger for a backend call.
 - Local folders, public GitHub repos, and private GitHub repos after login.
 - Not supported: other frameworks and ORMs (detect by usage, not package names, and say so plainly), ML projects, hosting, our own accounts or backend, writing to GitHub, plugins, chat, editing source code, screen design, real-time collaboration.
 
@@ -32,7 +32,8 @@ Editing a diagram never edits Code. It adds to Plan. Only a rescan can say a cha
 A feature is any of:
 - every export of a file with a `'use server'` directive, including wrapped (`export const a = withAuth(async () => ...)`), default, aliased, re-exported and non-async promise-returning exports;
 - every inline `'use server'` function;
-- every HTTP method export of `app/**/route.*` and `src/app/**/route.*`.
+- every HTTP method export of `app/**/route.*` and `src/app/**/route.*`;
+- server page renders with data effects or unknowns, identified as `path#default@render` and linked to their page. The default page and known local server components run through the same static walker. Client-marked modules and deferred UI handlers are outside the render trace. Shared layouts and dynamic metadata run as separate entries. Layout entries and their metadata link to descendant pages by file ancestry. A static `metadata` object does not create a feature.
 
 An entry that can't be resolved is still listed, as unknown. A feature ID is `path#symbol`. Two features with the same name in different files stay separate. Each feature lists every place that triggers it (form `action`, `formAction`, event handler, direct call, literal `fetch('/api/...')`), with file and line.
 
@@ -103,11 +104,9 @@ Never a hairball: focus, search and progressive disclosure for large projects.
 
 ## First launch
 
-1. **Start:** Continue as guest (first, everything local works) or Log in with GitHub (adds private repos).
-2. **How should it look:** Beginner, Senior, Customize, or Skip (means Beginner), with a live preview of one real step from the user's project, or the bundled sample.
-3. **Project:** this folder, GitHub URL, my repos, sample app. Skipped when a path was given.
-
-Shown once. The scan runs in the background. The first screen afterwards is one explained feature.
+1. **Projects:** Open a folder, try the sample or reopen a saved project. GitHub access is offered in the repository picker. A path given to the launcher opens its saved scan when available.
+2. **First scan:** Show a feature explanation if available. Offer Learn or Design once, with a dismiss option.
+3. **Return visits:** Projects lists recent entries. Reopening loads the last saved scan and restores that project's view, selected feature and mode. Rescan replaces the snapshot.
 
 | Setting | Options | Beginner | Senior |
 |---|---|---|---|

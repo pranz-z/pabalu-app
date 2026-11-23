@@ -48,14 +48,14 @@ export async function readJson(path: string, cap = 65_536): Promise<{ value: unk
     try {
       const actual = await handle.stat()
       if (!actual.isFile() || actual.nlink !== 1 || actual.dev !== before.dev || actual.ino !== before.ino || await realpath(path) !== path) return
-      const buffer = Buffer.alloc(cap + 1)
+      const buffer = Buffer.alloc(before.size + 1)
       let size = 0
       while (size < buffer.length) {
         const { bytesRead } = await handle.read(buffer, size, buffer.length - size, size)
         if (!bytesRead) break
         size += bytesRead
       }
-      if (size > cap) return
+      if (size !== before.size) return
       const bytes = buffer.subarray(0, size)
       return { value: JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, '')), hash: createHash('sha256').update(bytes).digest('hex') }
     } finally { await handle.close() }
@@ -70,10 +70,11 @@ export async function jsonFiles(path: string) {
   return (await readdir(path, { withFileTypes: true })).filter(item => item.isFile() && item.name.endsWith('.json')).map(item => item.name).sort()
 }
 
-export async function writeJson(path: string, value: unknown) {
+export async function writeJson(path: string, value: unknown, maxBytes?: number) {
+  const raw = JSON.stringify(value, null, maxBytes === undefined ? 2 : undefined) + '\n'
+  if (maxBytes !== undefined && Buffer.byteLength(raw) > maxBytes) throw new Error('The scan snapshot exceeds the storage limit.')
   await directory(dirname(path), true)
   const temp = path + '.' + randomUUID() + '.tmp'
-  const raw = JSON.stringify(value, null, 2) + '\n'
   try {
     await writeFile(temp, raw, { mode: 0o600, flag: 'wx' })
     await rename(temp, path)

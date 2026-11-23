@@ -1,0 +1,74 @@
+import type { Project } from 'ts-morph'
+import type { StackDetection } from '../../shared/index.js'
+import { postgresMigration, supabaseSql } from '../supabase/files.js'
+import { location } from './compiler.js'
+import { supabaseModule } from './supabase.js'
+
+type Id = StackDetection['id']
+type Evidence = StackDetection['evidence'][number]
+
+export function postgresFactory(module?: string, name?: string, construct?: boolean) {
+  if (module !== 'pg' && module !== '@neondatabase/serverless') return
+  if ((name === 'Pool' || name === 'Client') && construct !== false) return name
+  if (module === '@neondatabase/serverless' && name === 'neon' && construct !== true) return 'neon'
+}
+
+function packageStack(name: string): Id | undefined {
+  if (name === 'next' || name.startsWith('next/')) return 'nextjs'
+  if (name === 'prisma' || name === '@prisma/client' || name.startsWith('@prisma/client/')) return 'prisma'
+  if (supabaseModule(name)) return 'supabase'
+  if (name === 'pg') return 'pg'
+  if (name === '@neondatabase/serverless') return 'neon'
+}
+
+export function detectStack(files: ReadonlyMap<string, string>, project: Project): StackDetection[] {
+  const found = new Map<Id, Evidence[]>()
+  function add(id: Id | undefined, evidence: Evidence) {
+    if (!id) return
+    const list = found.get(id) ?? []
+    // Keep a bounded sample of each kind in scan results.
+    if (list.filter(item => item.kind === evidence.kind).length >= 4) return
+    if (!list.some(item => item.file === evidence.file && item.line === evidence.line && item.kind === evidence.kind && item.detail === evidence.detail)) {
+      list.push(evidence)
+      found.set(id, list)
+    }
+  }
+
+  try {
+    const manifest = JSON.parse(files.get('package.json') ?? '{}')
+    for (const section of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
+      for (const name of Object.keys(manifest?.[section] ?? {})) {
+        add(packageStack(name), { file: 'package.json', line: 1, kind: 'dependency', detail: name })
+      }
+    }
+  } catch {
+    // A broken manifest leaves the source and schema evidence available.
+  }
+  try {
+    const composer = JSON.parse(files.get('composer.json') ?? '{}')
+    if (Object.hasOwn(composer?.require ?? {}, 'laravel/framework')) {
+      add('laravel', { file:'composer.json', line:1, kind:'dependency', detail:'laravel/framework' })
+    }
+  } catch {
+    // Invalid Composer files provide no dependency evidence.
+  }
+  for (const source of project.getSourceFiles()) {
+    for (const item of [...source.getImportDeclarations(), ...source.getExportDeclarations()]) {
+      const module = item.getModuleSpecifierValue()
+      if (module && !item.isTypeOnly()) add(packageStack(module), { ...location(item), kind: 'import', detail: module })
+    }
+  }
+  for (const file of files.keys()) {
+    const at = { file, line: 1, detail: file }
+    if (/^next\.config\.[cm]?[jt]s$/i.test(file)) add('nextjs', { ...at, kind: 'config' })
+    if (file.endsWith('.prisma')) add('prisma', { ...at, kind: 'schema' })
+    if (supabaseSql(file)) add('supabase', { ...at, kind: 'schema' })
+    if (postgresMigration.test(file)) {
+      for (const id of ['pg', 'neon'] as const) if (found.has(id)) add(id, { ...at, kind: 'schema' })
+    }
+  }
+  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'laravel'] as const).flatMap(id => {
+    const evidence = found.get(id)
+    return evidence ? [{ id, evidence }] : []
+  })
+}

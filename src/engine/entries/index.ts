@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
+import { posix } from 'node:path'
 import { Node, SyntaxKind, type Project, type SourceFile } from 'ts-morph'
-import type { Page, Trigger } from '../../shared/index.js'
+import type { NextEntryKind, Page, Trigger } from '../../shared/index.js'
 import { location } from '../project/compiler.js'
 import { accessedKey, declarations, directive, functionNode, importSite, references, unwrap } from '../project/syntax.js'
 
@@ -11,6 +12,7 @@ export interface Entry {
   line: number
   source: SourceFile
   roots: Node[]
+  kind?: NextEntryKind
   site: Node
   method?: string
   route?: string
@@ -18,7 +20,7 @@ export interface Entry {
 }
 
 const http = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
-const appFile = /^(?:src\/)?app\/(?:(.*)\/)?(page|route)\.(?:[cm]?[jt]s|[jt]sx)$/
+const appFile = /^(?:src\/)?app\/(?:(.*)\/)?(page|layout|route)\.(?:[cm]?[jt]s|[jt]sx)$/
 
 function url(dirs = '') {
   return '/' + dirs.split('/').filter(item => item && !/^\([^)]*\)$/.test(item) && !item.startsWith('@')).join('/')
@@ -41,6 +43,7 @@ export function discoverEntries(project: Project) {
   const symbolHashes: Record<string, string> = Object.create(null)
   const exportsByFile = new Map<SourceFile, Map<string, Entry>>()
   const byDeclaration = new Map<Node, Entry[]>()
+  const sharedByDirectory = new Map<string, Entry[]>()
 
   function add(source: SourceFile, name: string, site: Node, roots: Node[], route?: string, method?: string, suffix = '') {
     const { file } = location(source)
@@ -53,15 +56,48 @@ export function discoverEntries(project: Project) {
     return entry
   }
 
+  function nextEntry(source: SourceFile, file: string, route: string, name: string, kind: NextEntryKind,
+    site: Node, roots: Node[], shared: boolean) {
+    const suffix = kind === 'page-render' ? 'render' : kind === 'layout-render' ? 'layout' : 'metadata'
+    const id = file + '#' + name + '@' + suffix
+    const line = site.getSourceFile() === source ? site.getStartLineNumber() : 1
+    const entry = { id, name: kind === 'page-render' ? 'render' : kind === 'layout-render' ? 'layout' : name,
+      kind, route, file, line, site, source, roots, triggers: [] }
+    // Framework lifecycle entries are separate from callable server actions.
+    symbolHashes[id] = symbolHash(roots.length ? roots : [site])
+    if (shared) {
+      const directory = posix.dirname(file)
+      const pending = sharedByDirectory.get(directory) ?? []
+      pending.push(entry)
+      sharedByDirectory.set(directory, pending)
+    } else entries.push(entry)
+  }
+
   for (const source of project.getSourceFiles()) {
     if (source.isDeclarationFile()) continue
     const { file } = location(source)
-    const app = appFile.exec(file)
-    if (app?.[2] === 'page') {
-      pages.push({ file, line: source.getDefaultExportSymbol()?.getDeclarations()[0]?.getStartLineNumber() ?? 1, route: url(app[1]), featureIds: [] })
+    const matched = appFile.exec(file)
+    const app = matched?.[1]?.split('/').some(part => part.startsWith('_')) ? undefined : matched
+    const resolved = source.getExportedDeclarations()
+    if (app?.[2] === 'page' || app?.[2] === 'layout') {
+      const shared = app[2] === 'layout'
+      const route = url(app[1])
+      const exported = source.getDefaultExportSymbol()
+      const site = exported?.getDeclarations()[0]
+      if (!shared) pages.push({ file, line: site?.getStartLineNumber() ?? 1, route, featureIds: [] })
+      if (!directive(source, 'use client')) {
+        if (site) nextEntry(source, file, route, 'default', shared ? 'layout-render' : 'page-render',
+          site, resolved.get('default') ?? declarations(exported), shared)
+        const name = 'generateMetadata'
+        const metadata = source.getExportSymbols().find(symbol => symbol.getName() === name)
+        const roots = resolved.get(name) ?? declarations(metadata)
+        const declared = metadata?.getDeclarations().find(node => node.getSourceFile() === source)
+        if ((declared || roots.length) && !typeOnly(source, name, roots)) {
+          nextEntry(source, file, route, name, 'metadata', declared ?? source, roots, shared)
+        }
+      }
     }
     const server = directive(source)
-    const resolved = source.getExportedDeclarations()
     const exported = new Map<string, Entry>()
     exportsByFile.set(source, exported)
     for (const symbol of source.getExportSymbols()) {
@@ -212,7 +248,19 @@ export function discoverEntries(project: Project) {
       }
     })
   }
-  for (const page of pages) page.featureIds = entries.filter(entry => entry.triggers.some(trigger => trigger.file === page.file) || entry.file === page.file).map(entry => entry.id)
+  const usedLayouts = new Set<Entry>()
+  for (const page of pages) {
+    page.featureIds = entries.filter(entry => entry.triggers.some(trigger => trigger.file === page.file) || entry.file === page.file)
+      .map(entry => entry.id)
+    // Walk file ancestry so route groups with the same URL scope keep distinct layouts.
+    for (let directory = posix.dirname(page.file); directory !== '.'; directory = posix.dirname(directory)) {
+      for (const entry of sharedByDirectory.get(directory) ?? []) {
+        usedLayouts.add(entry)
+        page.featureIds.push(entry.id)
+      }
+    }
+  }
+  entries.push(...usedLayouts)
   return { entries, pages, symbolHashes }
 }
 

@@ -6,12 +6,11 @@ const schemaFile = /^(?:(.+)\/)?(?:prisma\/(?:schema\.prisma|schema\/.+\.prisma)
 const maxApps = 30
 
 /**
- * The scanner reads one app: a schema and an App Router at the root of the folder. A repo that only
- * contains apps in subfolders would otherwise scan as features with no tables, all marked unknown.
+ * Looks for backend structure at the selected root and suggests known Next.js app subfolders.
  */
-export function inspectFolder(files: Iterable<string>, schemaFiles: readonly string[] = []): FolderInfo {
+export function inspectFolder(files: Iterable<string>, schemaFiles: readonly string[] = [], laravel = false): FolderInfo {
   const apps = new Set<string>()
-  let supported = schemaFiles.length > 0
+  let supported = laravel || schemaFiles.length > 0
   for (const file of files) {
     const match = appRouter.exec(file) ?? schemaFile.exec(file)
     if (!match) continue

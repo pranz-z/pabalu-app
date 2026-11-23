@@ -3,7 +3,8 @@ import { constants } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import ignore, { type Ignore } from 'ignore'
 import type { Diagnostic } from '../../shared/index.js'
-import { supabaseSql } from '../supabase/files.js'
+import { laravelSource } from '../laravel/index.js'
+import { postgresMigration, supabaseSql } from '../supabase/files.js'
 
 export const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/i
 const skip = new Set(['.git', 'node_modules', '.next', '.output', '.nuxt', '.turbo', '.vercel', '.pabalu', 'dist', 'build', 'out', 'coverage'])
@@ -56,7 +57,8 @@ export async function discover(root: string, diagnostics: Diagnostic[], fixedRoo
       const entries = await readdir(absolute, { withFileTypes: true })
       for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
         const lower = entry.name.toLowerCase()
-        if (lower.startsWith('.env') || skip.has(lower) || entry.isSymbolicLink()) continue
+        if (lower.startsWith('.env') || skip.has(lower) || entry.isSymbolicLink() ||
+            (lower === 'vendor' && !prefix && entries.some(item => item.name === 'composer.json'))) continue
         const path = prefix + entry.name
         const directory = entry.isDirectory()
         let excluded = false
@@ -66,7 +68,7 @@ export async function discover(root: string, diagnostics: Diagnostic[], fixedRoo
         }
         if (excluded) continue
         if (directory) stack.push({ directory: path, rules: active })
-        else if (entry.isFile() && (sourceExtension.test(path) || path.endsWith('.prisma') || supabaseSql(path) || /(?:^|\/)supabase\/migrations\/[^/]+\.sql$/i.test(path) || path === 'tsconfig.json' || path === 'jsconfig.json' || path === 'package.json')) {
+        else if (entry.isFile() && (sourceExtension.test(path) || path.endsWith('.prisma') || supabaseSql(path) || postgresMigration.test(path) || /(?:^|\/)supabase\/migrations\/[^/]+\.sql$/i.test(path) || path === 'tsconfig.json' || path === 'jsconfig.json' || path === 'package.json' || path === 'composer.json' || laravelSource.test(path))) {
           const content = await read(path)
           if (content !== undefined) files.set(path, content)
         }
