@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto'
+import { availableParallelism } from 'node:os'
+import { Worker } from 'node:worker_threads'
 import { Node } from 'ts-morph'
 import type { ProjectFacts } from '../shared/index.js'
 import { Walker, context } from './analysis/walker.js'
 import { scanLaravel } from './laravel/index.js'
 import { discoverEntries } from './entries/index.js'
 import { compiler, location } from './project/compiler.js'
-import { discover } from './project/files.js'
+import { discover, sourceExtension } from './project/files.js'
 import { accessedKey, importSite } from './project/syntax.js'
 import { readSchema } from './schema/index.js'
 import { readSupabase } from './supabase/catalog.js'
@@ -13,10 +15,84 @@ import { detectStack } from './project/stack.js'
 import { createSweep } from './sweep/index.js'
 import { foreignData, noSchemaReason } from './sweep/foreign.js'
 
-export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<string, string>) => void, fixedRoot = false): Promise<ProjectFacts> {
+export interface ScanOptions {
+  /** Worker threads for the per-feature analysis. Defaults to a count based on project size. 1 disables them. */
+  workers?: number
+  onWorkers?: (count: number) => void
+}
+
+/** Part of a scan, for features whose index is kept. */
+export interface ShardResult {
+  facts: ProjectFacts
+  /** Entries this part analysed, including ones dropped from the features. */
+  ran: string[]
+  index: number[]
+}
+
+export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<string, string>) => void, fixedRoot = false, options: ScanOptions = {}): Promise<ProjectFacts> {
   const diagnostics: ProjectFacts['diagnostics'] = []
   const { files } = await discover(root, diagnostics, fixedRoot)
   onFiles?.(files)
+  const workers = workerCount(files, options.workers)
+  if (workers > 1) {
+    try {
+      const facts = await inWorkers(files, diagnostics, workers)
+      options.onWorkers?.(workers)
+      return facts
+    } catch {
+      // A worker that fails or can't start leaves the scan to this thread.
+    }
+  }
+  return finish(await analyze(files, [...diagnostics], () => true))
+}
+
+function workerCount(files: ReadonlyMap<string, string>, requested: number | undefined) {
+  // Workers load compiled modules, which a test running TypeScript sources doesn't have.
+  if (!import.meta.url.endsWith('.js')) return 1
+  const fromEnvironment = Number(process.env.PABALU_SCAN_WORKERS)
+  if (requested ?? (Number.isInteger(fromEnvironment) && fromEnvironment > 0 ? fromEnvironment : undefined)) {
+    return Math.max(1, Math.min(16, Math.floor(requested ?? fromEnvironment)))
+  }
+  // Each worker compiles the project again, so small projects stay on one thread.
+  // Measured: four workers about halved scans of 160 to 220 files, and eight were no faster.
+  const sources = [...files.keys()].filter(file => sourceExtension.test(file)).length
+  return Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2), Math.floor(sources / 40)))
+}
+
+async function inWorkers(files: Map<string, string>, diagnostics: ProjectFacts['diagnostics'], count: number): Promise<ProjectFacts> {
+  const shared = [...files]
+  const parts = await Promise.all(Array.from({ length: count }, (_, shard) => new Promise<ShardResult>((resolve, reject) => {
+    const worker = new Worker(new URL('./shard.js', import.meta.url), { workerData: { files: shared, diagnostics, shard, count } })
+    worker.once('message', (message: { result?: ShardResult; error?: string }) => {
+      void worker.terminate()
+      if (message.result) resolve(message.result)
+      else reject(new Error(message.error ?? 'Scan worker failed'))
+    })
+    worker.once('error', reject)
+    worker.once('exit', code => reject(new Error('Scan worker exited with ' + code)))
+  })))
+  // Everything but the features is the same in every part.
+  const first = parts[0]
+  const features = parts.flatMap(part => part.facts.features.slice(0, part.index.length).map((feature, i) => ({ feature, at: part.index[i] })))
+    .sort((a, b) => a.at - b.at).map(item => item.feature)
+  const symbolHashes = { ...first.facts.symbolHashes }
+  for (const part of parts) for (const id of part.ran) symbolHashes[id] = part.facts.symbolHashes[id]
+  return finish({ ...first, facts: { ...first.facts, features: [...features, ...first.facts.features.slice(first.index.length)], symbolHashes } })
+}
+
+/** Runs in a worker: the part of a scan whose entries fall in this shard. */
+export async function analyzeShard(files: Map<string, string>, diagnostics: ProjectFacts['diagnostics'], shard: number, count: number) {
+  return analyze(files, diagnostics, index => index % count === shard, shard === 0)
+}
+
+/** Drops page links to features that were filtered out, once all features are known. */
+function finish({ facts }: ShardResult): ProjectFacts {
+  const visible = new Set(facts.features.map(feature => feature.id))
+  for (const page of facts.pages) page.featureIds = page.featureIds.filter(id => visible.has(id))
+  return facts
+}
+
+async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['diagnostics'], keep: (index: number) => boolean, extras = true): Promise<ShardResult> {
   const project = compiler(files, diagnostics)
   const stack = detectStack(files, project)
   const enabled = new Set(stack.map(item => item.id))
@@ -40,7 +116,11 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
     return sourceHashes.get(file)
   }
   const foreignUse = foreignData(generated)
-  const features = entries.map(entry => {
+  const ran: string[] = []
+  const index: number[] = []
+  const features = entries.flatMap((entry, at) => keep(at) ? [{ entry, at }] : []).map(({ entry, at }) => {
+    ran.push(entry.id)
+    index.push(at)
     const walker = new Walker(analysis, entry.kind)
     const foreign = foreignUse()
     try {
@@ -82,15 +162,17 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
       for (const node of nodes) if (node.kind === 'unknown' && !connected.has(node.id)) edges.push({from:entryNode.id,to:node.id,label:'may reach'})
     }
     return { id, name, file, line, triggers, route, method, ...(entry.kind && { kind: entry.kind }), exits: [...exits], reads:[...reads], writes:[...writes.values()], ...(frameTable.length && { frameTable }), nodes, edges, unknowns, ...(outside.length && { outside }), ...(mayRead.length && { mayRead }) }
-  }).filter(feature => !feature.kind || feature.reads.length || feature.writes.length ||
-    feature.mayRead?.length || feature.unknowns.length || feature.outside?.length)
-  const visible = new Set(features.map(feature => feature.id))
-  for (const page of pages) page.featureIds = page.featureIds.filter(id => visible.has(id))
+  })
+  const shown = features.flatMap((feature, i) => !feature.kind || feature.reads.length || feature.writes.length ||
+    feature.mayRead?.length || feature.unknowns.length || feature.outside?.length ? [{ feature, at: index[i] }] : [])
   detectUnsupported(project.getSourceFiles(), diagnostics)
   return {
-    features: [...features, ...(laravel?.features ?? [])], models: [...models, ...(laravel?.models ?? [])],
-    declaredRelations, possibleRelations, pages, schemaFiles: [...schemaFiles, ...(laravel?.schemaFiles ?? [])],
-    ...(stack.length && { stack }), symbolHashes: { ...schemaHashes, ...symbolHashes, ...laravel?.symbolHashes }, diagnostics,
+    ran, index: shown.map(item => item.at),
+    facts: {
+      features: [...shown.map(item => item.feature), ...(extras ? laravel?.features ?? [] : [])], models: [...models, ...(laravel?.models ?? [])],
+      declaredRelations, possibleRelations, pages, schemaFiles: [...schemaFiles, ...(laravel?.schemaFiles ?? [])],
+      ...(stack.length && { stack }), symbolHashes: { ...schemaHashes, ...symbolHashes, ...laravel?.symbolHashes }, diagnostics,
+    },
   }
 }
 
