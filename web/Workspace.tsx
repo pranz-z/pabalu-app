@@ -33,7 +33,9 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const resume = project.library?.resume
   const defaultView = facts.features.length ? 'feature' : facts.models.length ? 'database' : 'map'
   const [view, setView] = useState<View>(resume?.view === 'feature' && !facts.features.length ? defaultView : resume?.view ?? defaultView)
-  const [featureId, setFeatureId] = useState(facts.features.find(item => item.id === resume?.featureId)?.id ?? preferredFeature(facts.features)?.id ?? '')
+  // Ranking every feature is slow on large projects, so it runs once per scan, not on every render.
+  const preferred = useMemo(() => preferredFeature(facts.features), [facts])
+  const [featureId, setFeatureId] = useState(() => facts.features.find(item => item.id === resume?.featureId)?.id ?? preferred?.id ?? '')
   const [mode, setMode] = useState(resume?.mode ?? settings.preferences.opensOn)
   const resumeQueue = useRef(Promise.resolve())
   const [resumeError, setResumeError] = useState(false)
@@ -52,7 +54,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const [diagnostic, setDiagnostic] = useState<Location>()
   const [answers, setAnswers] = useState<Record<string, string[]>>({})
   const [showSteps, setShowSteps] = useState(false)
-  const feature = facts.features.find(feature => feature.id === featureId) ?? preferredFeature(facts.features)
+  const feature = facts.features.find(feature => feature.id === featureId) ?? preferred
   const dense = mode === 'design'
   const editable = dense && !!project.workspaceId
   const graphKey = view === 'feature' ? 'feature:' + (feature?.id ?? '') : view === 'database' ? 'database' : 'map:' + group
