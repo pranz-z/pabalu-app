@@ -4,10 +4,12 @@ import { MarkerType, Position } from '@xyflow/react'
 import { branchCondition, countOf, featureName, stopConsequence } from '../src/explain/index.js'
 import { teachingFlow, type TeachingStep } from '../src/explain/steps.js'
 import type { Feature, ProjectFacts } from '../src/shared/index.js'
+import type { Change } from '../src/changes/operations.js'
+import { areaIdOf, type LinkUse, type SystemView } from '../src/shared/system.js'
 
 export type Selection =
   | { kind: 'step'; ids: string[] } | { kind: 'step-summary'; id: string }
-  | { kind: 'feature' | 'model' | 'group' | 'page' | 'plan'; id: string }
+  | { kind: 'feature' | 'model' | 'group' | 'page' | 'plan' | 'data-group' | 'outside'; id: string }
 
 type Card = { title: string; planned?: boolean; connectable?: boolean; movable?: boolean; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void }
 export type DiagramNode = Node<Card, 'card'>
@@ -216,62 +218,93 @@ export function flowGraph(feature: Feature, main: boolean, dense: boolean, expan
   return { ...layout(cards, edges, dense, main ? 'flow' : 'map'), steps }
 }
 
-type Group = { label: string; pages: ProjectFacts['pages']; features: Set<string> }
+const usePhrase = (use: LinkUse) => [
+  use.shows && use.saves ? 'shows and saves' : use.shows ? 'shows' : use.saves ? 'saves' : '',
+  [use.mayShow && 'may show', use.maySave && 'may save'].filter(Boolean).join(', '),
+].filter(Boolean).join(', ')
 
-export function mapGroups(facts: ProjectFacts) {
-  const groups = new Map<string, Group>()
-  const get = (label: string) => {
-    if (!groups.has(label)) groups.set(label, { label, pages: [], features: new Set() })
-    return groups.get(label)!
+function systemWire(id: string, source: string, target: string, label: string | undefined, options: { dashed?: boolean; faded?: boolean; bold?: boolean } = {}): DiagramEdge {
+  return { id, source, target, label, type: 'routed',
+    markerEnd: { type: MarkerType.ArrowClosed, color: 'var(--wire)' },
+    style: { stroke: 'var(--wire)', strokeDasharray: options.dashed ? '7 5' : undefined, opacity: options.faded ? 0.18 : 1, strokeWidth: options.bold ? 2.6 : undefined },
+    labelStyle: { fill: 'var(--ink)', fontSize: 12 }, labelBgStyle: { fill: 'var(--surface)' },
   }
-  const routed = new Set<string>()
-  for (const page of facts.pages) {
-    const group = get('/' + (page.route.split('/').filter(Boolean)[0] ?? ''))
-    group.pages.push(page)
-    page.featureIds.forEach(id => { group.features.add(id); routed.add(id) })
-  }
-  for (const feature of facts.features) {
-    if (routed.has(feature.id)) continue
-    const route = feature.file.match(/^(?:src\/)?app\/((?:(?:\([^/]+\))\/)*)([^/]+)\//)?.[2]
-    get(route ? '/' + route : 'Other features').features.add(feature.id)
-  }
-  return groups
 }
 
-export const mapPageSize = 12
-export const overviewPageSize = 16
+/** The whole app in one picture: areas of the app, the data they use and what is outside. `focus` is an area id. */
+export function systemGraph(view: SystemView, focus: string, dense: boolean) {
+  const cards: { id: string; data: Card }[] = [{ id: 'people', data: { title: 'People using the site', terminal: true, selection: { kind: 'outside', id: 'people' } } }]
+  const edges: DiagramEdge[] = []
+  for (const area of view.areas) {
+    cards.push({ id: area.id, data: {
+      title: shortened(area.name, 60), hasUnknown: area.unknowns > 0,
+      detail: [countOf(area.pages.length, 'page'), countOf(area.featureIds.length, 'feature'), ...(area.unknowns ? [countOf(area.unknowns, 'unknown effect')] : [])].join(' · '),
+      selection: { kind: 'group', id: area.id } } })
+    if (area.id !== 'background') edges.push(systemWire('people:' + area.id, 'people', area.id, undefined, { faded: !!focus && focus !== area.id }))
+  }
+  for (const group of view.groups) {
+    cards.push({ id: 'group:' + group.id, data: {
+      title: shortened(group.name, 60),
+      detail: [...(group.tables.length > 1 ? [shortened(group.tables.join(', '), 70)] : []), ...(group.outdated ? ['name may be out of date'] : [])].join('\n') || undefined,
+      selection: { kind: 'data-group', id: group.id } } })
+  }
+  for (const item of view.outside) {
+    cards.push({ id: 'outside:' + item.id, data: { title: shortened(item.label, 60), detail: 'Not followed by Pabalu', selection: { kind: 'outside', id: item.id } } })
+  }
+  for (const link of view.areaLinks) {
+    edges.push(systemWire('group:' + link.area + ':' + link.group, link.area, 'group:' + link.group, usePhrase(link.use),
+      { dashed: !link.use.shows && !link.use.saves, faded: !!focus && focus !== link.area, bold: !!focus && focus === link.area }))
+  }
+  for (const link of view.outsideLinks) {
+    edges.push(systemWire('outside:' + link.area + ':' + link.outside, link.area, 'outside:' + link.outside, undefined, { dashed: true, faded: !!focus && focus !== link.area }))
+  }
+  return layout(cards, edges, dense, 'map')
+}
 
-export function appGraph(facts: ProjectFacts, groups: Map<string, Group>, focus: string, pageIndex: number, dense: boolean) {
-  const group = groups.get(focus)
+/** One area opened up: its pages, the tables they show or save, and planned pages. */
+export function areaGraph(view: SystemView, areaId: string, dense: boolean, changes: Change[] = []) {
+  const area = view.areas.find(item => item.id === areaId)
   const cards: { id: string; data: Card }[] = []
   const edges: DiagramEdge[] = []
-  if (!group) {
-    for (const { label, pages, features } of [...groups.values()].slice(pageIndex * overviewPageSize, (pageIndex + 1) * overviewPageSize)) {
-      cards.push({ id: label, data: { title: shortened(label, 105), detail: countOf(pages.length, 'page') + ' · ' + countOf(features.size, 'feature'), selection: { kind: 'group', id: label } } })
-    }
-  } else {
-    const selected = [...group.features].slice(pageIndex * mapPageSize, (pageIndex + 1) * mapPageSize)
-    const models = new Set<string>()
-    const shown = new Set(selected)
-    for (const page of group.pages.filter(page => !page.featureIds.length ? pageIndex === 0 : page.featureIds.some(id => shown.has(id)))) {
-      const id = 'page:' + page.file
-      cards.push({ id, data: { title: shortened(page.route, 105), detail: 'Page', selection: { kind: 'page', id: page.file } } })
-      page.featureIds.filter(id => shown.has(id)).forEach(feature => edges.push(wire(id, 'feature:' + feature, undefined, edges.length)))
-    }
-    for (const feature of facts.features.filter(feature => shown.has(feature.id))) {
-      const id = 'feature:' + feature.id
-      cards.push({ id, data: { title: shortened(featureName(feature), 105), detail: feature.unknowns.length ? countOf(feature.unknowns.length, 'unknown effect') : 'Feature', tone: feature.unknowns.length ? 'unknown' : undefined, selection: { kind: 'feature', id: feature.id } } })
-      const writes = new Set(feature.writes.map(write => write.model))
-      const direct = new Set(feature.writes.filter(write => !write.via).map(write => write.model))
-      const reads = new Set(feature.reads)
-      for (const model of new Set([...reads, ...writes])) {
-        models.add(model)
-        edges.push(wire(id, 'model:' + model, !writes.has(model) ? 'reads' : direct.has(model) ? reads.has(model) ? 'reads and writes' : 'writes' : reads.has(model) ? 'reads, may write' : 'may write', edges.length))
-      }
-    }
-    for (const model of models) cards.push({ id: 'model:' + model, data: { title: shortened(model, 105), detail: 'Data', selection: { kind: 'model', id: model } } })
+  if (!area) return layout(cards, edges, dense, 'map')
+  const pageIds = new Map(area.pages.map(page => [page.route, 'page:' + page.file]))
+  for (const page of area.pages) {
+    const unknowns = view.pageUnknowns[page.file] ?? 0
+    cards.push({ id: 'page:' + page.file, data: { title: shortened(page.route, 105), hasUnknown: unknowns > 0,
+      detail: unknowns ? 'Page · ' + countOf(unknowns, 'unknown effect') : 'Page', selection: { kind: 'page', id: page.file } } })
   }
-  return layout(cards, edges, dense)
+  const links = view.pageLinks.filter(link => link.area === areaId)
+  if (links.some(link => link.page === '')) {
+    cards.push({ id: 'entries', data: { title: 'Entry points with no page', detail: 'API handlers and background work', selection: { kind: 'group', id: areaId } } })
+  }
+  const tables = new Set<string>()
+  const addTable = (table: string) => {
+    if (tables.has(table)) return
+    tables.add(table)
+    cards.push({ id: 'model:' + table, data: { title: shortened(table, 105), detail: 'Data', selection: { kind: 'model', id: table } } })
+  }
+  for (const link of [...links].sort((a, b) => a.table.localeCompare(b.table))) {
+    addTable(link.table)
+    edges.push(systemWire('link:' + link.page + ':' + link.table, link.page ? 'page:' + link.page : 'entries', 'model:' + link.table, usePhrase(link.use),
+      { dashed: !link.use.shows && !link.use.saves }))
+  }
+  // Plans that are not built yet.
+  const waiting = changes.filter(change => change.state !== 'done' && change.state !== 'matches_code')
+  for (const change of waiting) {
+    const op = change.operation
+    if (op.kind !== 'add_page' || pageIds.has(op.route) || areaIdOf(op.route) !== areaId) continue
+    pageIds.set(op.route, 'plan-page:' + op.route)
+    cards.push({ id: 'plan-page:' + op.route, data: { title: shortened(op.route, 105), detail: 'Planned page', planned: true, connectable: true,
+      selection: { kind: 'plan', id: change.id } } })
+  }
+  for (const change of waiting) {
+    const op = change.operation
+    const source = op.kind === 'connect_page' ? pageIds.get(op.route) : undefined
+    if (op.kind !== 'connect_page' || !source) continue
+    addTable(op.table)
+    edges.push(systemWire('plan:' + change.id, source, 'model:' + op.table, op.use === 'shows_and_saves' ? 'shows and saves' : op.use, { dashed: true }))
+  }
+  return layout(cards, edges, dense, 'map')
 }
 
 function databaseNeighbors(facts: ProjectFacts) {

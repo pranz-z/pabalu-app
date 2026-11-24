@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest'
 import { scanProject } from '../src/engine/index.js'
 import { entryHeadline, featureName } from '../src/explain/index.js'
-import { appGraph, mapGroups } from '../web/graphs.js'
+import { areaGraph } from '../web/graphs.js'
+import { systemView } from '../src/shared/system.js'
 import { fixture } from './fixture.js'
 
 const data = {
@@ -58,8 +59,10 @@ test('links a shared server layout and its dynamic metadata to pages without cop
   expect(facts.pages.find(item => item.route === '/others')?.featureIds).not.toContain(group.id)
   const handler = facts.features.find(feature => feature.method === 'GET')!
   expect(facts.pages.flatMap(item => item.featureIds)).not.toContain(handler.id)
-  const graph = appGraph(facts, mapGroups(facts), '/products', 0, false)
-  expect(graph.edges).toContainEqual(expect.objectContaining({ source:'page:' + page.file, target:'feature:' + layout.id }))
+  const graph = areaGraph(systemView(facts), '/products', false)
+  for (const table of ['PageData', 'LayoutConfig', 'MetadataConfig']) {
+    expect(graph.edges).toContainEqual(expect.objectContaining({ source:'page:' + page.file, target:'model:' + table }))
+  }
   expect(featureName(layout)).toMatch(/layout/i)
   expect(entryHeadline(metadata)).toMatch(/metadata/i)
 })

@@ -14,6 +14,8 @@ export interface SystemView {
   /** `page` is Page.file, or '' for features that belong to an area without a page. */
   pageLinks: { area: string; page: string; table: string; use: LinkUse }[]
   outsideLinks: { area: string; outside: string }[]
+  /** Unknown effects of the features on each page, by Page.file. */
+  pageUnknowns: Record<string, number>
   missingMoves: string[]
 }
 
@@ -219,6 +221,7 @@ export function systemView(facts: ProjectFacts, labels: SystemLabels = noLabels(
   }
   const outsideBy = new Map<string, SystemOutside>()
   const outsideLinks: SystemView['outsideLinks'] = []
+  const pageUnknowns: Record<string, number> = {}
   const areaList: SystemArea[] = []
   for (const [id, entry] of areas) {
     const onPages = new Set<string>()
@@ -226,6 +229,7 @@ export function systemView(facts: ProjectFacts, labels: SystemLabels = noLabels(
       const ids = page.featureIds.filter(feature => features.has(feature))
       ids.forEach(feature => onPages.add(feature))
       linkFeatures(id, page.file, ids)
+      pageUnknowns[page.file] = ids.reduce((total, feature) => total + features.get(feature)!.unknowns.length, 0)
     }
     linkFeatures(id, '', [...entry.featureIds].filter(feature => !onPages.has(feature)))
     const reached = new Set<string>()
@@ -252,7 +256,7 @@ export function systemView(facts: ProjectFacts, labels: SystemLabels = noLabels(
   areaList.sort((a, b) => rank(a.id) - rank(b.id) || b.pages.length - a.pages.length || a.id.localeCompare(b.id))
   return {
     areas: areaList, groups, outside: [...outsideBy.values()].sort((a, b) => a.label.localeCompare(b.label)),
-    areaLinks: [...areaLinks.values()], pageLinks, outsideLinks,
+    areaLinks: [...areaLinks.values()], pageLinks, outsideLinks, pageUnknowns,
     missingMoves: Object.keys(labels.moves).filter(route => !facts.pages.some(page => page.route === route)).sort(),
   }
 }

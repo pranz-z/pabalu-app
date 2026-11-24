@@ -64,7 +64,7 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove }: 
     {graph.nodes.length ? <ReactFlow<DiagramNode, DiagramEdge> nodes={graph.nodes.map(node => ({
       ...node, position: drag?.id === node.id ? drag.position : node.position,
       dragHandle: onMove ? '.node-grip' : undefined,
-      selected: node.id === selected, data: { ...node.data, movable: !!onMove, connectable: !!onConnect && !node.data.planned, activate: onSelect, reveal: () => {
+      selected: node.id === selected, data: { ...node.data, movable: !!onMove, connectable: node.data.connectable ?? (!!onConnect && !node.data.planned), activate: onSelect, reveal: () => {
         if (!instance) return
         const { x, y, zoom } = instance.getViewport()
         const viewport = element.current

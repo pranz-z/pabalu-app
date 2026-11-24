@@ -13,7 +13,9 @@ import { DesignPanel, type Connection } from './DesignPanel.js'
 import { designFlowGraph, withPlans } from './designGraph.js'
 import { useWorkspace } from './useWorkspace.js'
 import { Canvas } from './Canvas.js'
-import { appGraph, databaseGraph, databaseHub, flowGraph, mapGroups, mapPageSize, overviewPageSize, type Selection } from './graphs.js'
+import { areaGraph, databaseGraph, databaseHub, flowGraph, systemGraph, type Selection } from './graphs.js'
+import { systemView } from '../src/shared/system.js'
+import { SystemDetails } from './SystemDetails.js'
 import { api } from './api.js'
 import { PreferenceFields } from './Onboarding.js'
 import { Guess, ModelDetails, Source, StepExplanation } from './Reading.js'
@@ -45,9 +47,10 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const [connection, setConnection] = useState<Connection>()
   const [supportingId, setSupportingId] = useState('')
   const [expanded, setExpanded] = useState(new Set<string>())
-  const groups = useMemo(() => mapGroups(facts), [facts])
-  const [group, setGroup] = useState(resume?.group && groups.has(resume.group) ? resume.group : '')
-  const [mapPage, setMapPage] = useState(0)
+  const system = useMemo(() => systemView(facts, actions.data?.labels), [facts, actions.data?.labels])
+  const [openGroup, setGroup] = useState(resume?.group ?? '')
+  // A saved area that no longer exists falls back to the overview.
+  const group = system.areas.some(item => item.id === openGroup) ? openGroup : ''
   const hub = useMemo(() => databaseHub(facts), [facts])
   const [modelFocus, setModelFocus] = useState(resume?.model && facts.models.some(item => item.name === resume.model) ? resume.model : hub)
   const [expandedModels, setExpandedModels] = useState(new Set<string>())
@@ -58,11 +61,13 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const dense = mode === 'design'
   const editable = dense && !!project.workspaceId
   const graphKey = view === 'feature' ? 'feature:' + (feature?.id ?? '') : view === 'database' ? 'database' : 'map:' + group
+  const focusArea = view === 'map' && selection?.kind === 'group' ? selection.id : ''
+  const planChanges = view === 'map' && group ? actions.data?.changes : undefined
   const baseGraph = useMemo(() => {
     if (view === 'feature' && feature) return editable ? designFlowGraph(feature) : flowGraph(feature, settings.preferences.detail === 'main', dense, expanded)
-    if (view === 'map') return appGraph(facts, groups, group, mapPage, dense)
+    if (view === 'map') return group ? areaGraph(system, group, dense, planChanges) : systemGraph(system, focusArea, dense)
     if (view === 'database') return databaseGraph(facts, dense, expandedModels, modelFocus)
-  }, [view, feature, settings.preferences.detail, dense, expanded, facts, groups, group, mapPage, expandedModels, modelFocus, editable])
+  }, [view, feature, settings.preferences.detail, dense, expanded, facts, system, group, focusArea, planChanges, expandedModels, modelFocus, editable])
   const graph = useMemo(() => baseGraph && editable ? withPlans(baseGraph, view, feature?.id,
     actions.data?.changes ?? [], actions.data?.layout[graphKey]) : baseGraph,
   [baseGraph, editable, view, feature?.id, actions.data, graphKey])
@@ -83,9 +88,8 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const search = query.trim().toLowerCase()
   const filtered = facts.features.filter(item => !search || (featureName(item) + ' ' + item.name + ' ' + item.file + ' ' + item.reads.join(' ') + ' ' + item.writes.map(write => write.model).join(' ')).toLowerCase().includes(search))
   const shown = showSteps || search ? filtered : filtered.slice(0, 20)
-  const pageCount = Math.max(1, Math.ceil((groups.get(group)?.features.size ?? groups.size) / (group ? mapPageSize : overviewPageSize)))
   const currentTitle = view === 'feature' && feature ? featureName(feature)
-    : { feature: 'Features', map: 'App map', database: 'Database', unknowns: 'Unknowns', settings: 'Settings' }[view]
+    : { feature: 'Features', map: 'System', database: 'Database', unknowns: 'Unknowns', settings: 'Settings' }[view]
 
   const libraryId = project.library?.id
   useEffect(() => {
@@ -127,7 +131,6 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
 
   function focusGroup(id: string) {
     setGroup(id)
-    setMapPage(0)
     setSelection(undefined)
     setConnection(undefined)
   }
@@ -137,6 +140,8 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
     else { setSelection(item); setSupportingId('') }
   }
   const selectedId = selection?.kind === 'feature' ? 'feature:' + selection.id
+    : selection?.kind === 'data-group' ? 'group:' + selection.id
+    : selection?.kind === 'outside' ? 'outside:' + selection.id
     : selection?.kind === 'group' ? selection.id
     : selection?.kind === 'plan' ? 'plan:' + selection.id
     : editable && selection?.kind === 'step' ? selection.ids[0]
@@ -228,7 +233,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
       {onOpenProject && <button className="open-project" onClick={onOpenProject}>Projects</button>}
     </header>
     <nav className={'navigation ' + (drawer ? 'is-open' : '')} id="navigation" aria-label="Project navigation">
-      <button aria-current={view === 'map' ? 'page' : undefined} onClick={() => navigate('map')}><MapIcon aria-hidden />App map</button>
+      <button aria-current={view === 'map' ? 'page' : undefined} onClick={() => navigate('map')}><MapIcon aria-hidden />System</button>
       <button aria-current={view === 'database' ? 'page' : undefined} onClick={() => navigate('database')}><Database aria-hidden />Database</button>
       <button aria-current={view === 'unknowns' ? 'page' : undefined} onClick={() => navigate('unknowns')}><TriangleAlert aria-hidden />Unknowns <span className="count">{unknownCount}</span></button>
       {onOpenProject && <button aria-current={view === 'settings' ? 'page' : undefined} onClick={() => navigate('settings')}><SettingsIcon aria-hidden />Settings</button>}
@@ -299,16 +304,13 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
                 <button className="text-button" onClick={() => navigate('unknowns')}>View scan diagnostics</button>
               </p>}
               {view === 'map' && <div className="diagram-toolbar">
-                <label>Route group <select value={group} onChange={event => focusGroup(event.target.value)}>
-                  <option value="">All groups</option>{[...groups.keys()].map(label => <option key={label}>{label}</option>)}
+                <label>Area <select value={group} onChange={event => focusGroup(event.target.value)}>
+                  <option value="">All areas</option>{system.areas.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
                 </select></label>
-                {editable && selection?.kind === 'group' && <button onClick={() => focusGroup(selection.id)}>Open {selection.id}</button>}
-                {editable && selection?.kind === 'feature' && <button onClick={() => openFeature(selection.id)}>Open feature</button>}
-                {pageCount > 1 && <div className="button-row">
-                  <button disabled={mapPage === 0} onClick={() => setMapPage(mapPage - 1)}>Previous</button>
-                  <span>{mapPage + 1} of {pageCount}</span>
-                  <button disabled={mapPage + 1 >= pageCount} onClick={() => setMapPage(mapPage + 1)}>Next</button>
-                </div>}
+                {group && <nav aria-label="Breadcrumb" className="button-row">
+                  <button className="text-button" onClick={() => focusGroup('')}>App</button><span aria-hidden>▸</span>
+                  <span aria-current="page">{system.areas.find(item => item.id === group)?.name}</span></nav>}
+                {editable && !group && selection?.kind === 'group' && <button onClick={() => focusGroup(selection.id)}>Open {system.areas.find(item => item.id === selection.id)?.name ?? selection.id}</button>}
               </div>}
               {view === 'database' && facts.models.length > 0 && <div className="diagram-toolbar">
                 <label>Focus model <select value={modelFocus} onChange={event => {
@@ -325,9 +327,9 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
               {mode === 'learn' && view === 'feature' && showStory && <div className="learn-mobile-story">{story}</div>}
               {guessing && feature && <Guess key={feature.id} feature={feature} models={facts.models} onAnswer={answer => setAnswers({ ...answers, [feature.id]: answer })} />}
               {!guessing && graph && <Canvas key={graphKey + ':' + mode} graph={graph} selected={selectedId}
-                onConnect={editable && !actions.busy && (view === 'database' || view === 'feature') ? connect : undefined}
+                onConnect={editable && !actions.busy && (view === 'database' || view === 'feature' || (view === 'map' && !!group)) ? connect : undefined}
                 onMove={editable && actions.data ? (node, position) => actions.act('layout', { graph: graphKey, node, position }) : undefined}
-                label={view === 'map' ? 'App map canvas' : view === 'database' ? 'Database diagram' : 'Feature flowchart'} onSelect={select} />}
+                label={view === 'map' ? 'System flowchart canvas' : view === 'database' ? 'Database diagram' : 'Feature flowchart'} onSelect={select} />}
             </div>
             <aside className="inspector" aria-label="Explanation and source">
               {editable && <DesignPanel view={view} facts={facts} feature={feature} table={selectedModel?.name}
@@ -360,20 +362,21 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
                 </>}
               </>}
               {(view === 'map' || view === 'database') && <>
-                {settings.preferences.explanations !== 'off' && <section className="reading-block"><h2>{view === 'map' ? 'App map summary' : 'Database summary'}</h2>
+                {settings.preferences.explanations !== 'off' && <section className="reading-block"><h2>{view === 'map' ? 'System summary' : 'Database summary'}</h2>
                   <ul>{diagramSummary(facts, view).map(line => <li key={line}>{line}</li>)}</ul>
                   <details><summary>Tables read and written</summary>
                     <p>Reads {list(facts.features.flatMap(feature => feature.reads)) || 'none'}.</p>
                     <p>Writes {list(facts.features.flatMap(feature => feature.writes.map(write => write.model))) || 'none'}.</p>
                   </details>
                 </section>}
+                {view === 'map' && <SystemDetails system={system} facts={facts} selection={selection} editable={editable} actions={actions} onFeature={openFeature} />}
                 {selectedModel && <section className="reading-block"><h2>Model details</h2>{view === 'database' && selectedModel.fields.length > 4 && <button onClick={() => {
                     setExpandedModels(previous => { const next = new Set(previous); if (!next.delete(selectedModel.name)) next.add(selectedModel.name); return next })
                   }}>{expandedModels.has(selectedModel.name) ? 'Show fewer fields on diagram' : 'Show all fields on diagram'} ({countOf(selectedModel.fields.length, 'field')})</button>}<ModelDetails model={selectedModel} facts={facts} onFeature={openFeature} />
                   <Source project={project} site={selectedModel} />
                 </section>}
                 {selectedPage && <section className="reading-block"><h2>Page details</h2><p>{selectedPage.route}</p><Source project={project} site={selectedPage} /></section>}
-                {!selection && <p className="muted">{view === 'map' ? group ? 'Choose a feature to follow its steps, or choose a table to see its fields.' : 'Choose a route group to see pages, features and the data they touch.' : 'Choose a model to see fields and relations.'}</p>}
+                {!selection && <p className="muted">{view === 'map' ? group ? 'Choose a page to see its features, or a table to see its fields.' : 'Choose an area to see its pages and the data they touch.' : 'Choose a model to see fields and relations.'}</p>}
               </>}
               {(view !== 'feature' || !feature || guessing) && !layout.hidden.includes('decisions') && decisions}
             </aside>
