@@ -9,3 +9,6 @@ Pabalu depends on libpg-query (MIT), which contains a WebAssembly build of libpg
 Portions Copyright (c) 1996-2026, PostgreSQL Global Development Group,
 Portions Copyright (c) 1994, The Regents of the University of California).
 Their license texts are in licenses/libpg-query.txt.
+
+Pabalu depends on yaml (ISC, Copyright Eemeli Aro), which reads GitHub Actions workflow files.
+Its license text is in licenses/yaml.txt.
