@@ -8,6 +8,7 @@ const relation = { ...table, field: name }
 const flow = { feature: symbol }
 const service = z.string().trim().min(1).max(60).regex(/^[\w@./ -]+$/).refine(safeText)
 const sourcePath = z.string().min(1).max(200).refine(value => /^[^/\\:][^\\:]*\.(?:ts|tsx|js|jsx|mts|mjs)$/.test(value) && !value.split('/').includes('..') && safeText(value))
+const scriptName = z.string().min(1).max(60).regex(/^[A-Za-z0-9:_.-]+$/).refine(safeText)
 const route = symbol.refine(value => value.startsWith('/') && !/\s/.test(value) && !value.split('/').includes('..'))
 export const noteTarget = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('feature'), id: symbol }),
@@ -36,6 +37,8 @@ export const operation = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('add_outside_call'), route, service }),
   z.strictObject({ kind: z.literal('add_shared_file'), route, file: sourcePath }),
   z.strictObject({ kind: z.literal('add_service'), name: service }),
+  z.strictObject({ kind: z.literal('add_script'), name: scriptName }),
+  z.strictObject({ kind: z.literal('add_ci_step'), script: scriptName }),
   z.strictObject({ kind: z.literal('note'), target: noteTarget, text: prose }),
 ]).refine(value => (value.kind !== 'add_field' || !value.list || !value.optional) &&
   (value.kind !== 'rename_table' || value.table !== value.to) &&

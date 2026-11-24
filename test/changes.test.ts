@@ -307,3 +307,55 @@ test('add_service rejects bad names', async () => {
   const facts = await scanProject(root)
   for (const name of ['', 'a'.repeat(61), 'a;b']) await expect(store.createChange({ kind: 'add_service', name }, facts, 'agent'), name).rejects.toThrow()
 })
+
+const workflowWith = (run: string) => 'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ' + run + '\n'
+const pipelineProject = (run = 'npm test') => ({
+  'package.json': JSON.stringify({ dependencies: { next: '15' }, scripts: { lint: 'eslint .', test: 'vitest' } }),
+  'app/page.tsx': 'export default function Page() { return <p>Hi</p> }\n',
+  '.github/workflows/ci.yml': workflowWith(run),
+})
+async function plannedPipeline(operation: Operation, files: Record<string, string> = {}, check = false) {
+  const root = fixture(pipelineProject())
+  const store = await projectStore(root, fixture({}))
+  const facts = await scanProject(root)
+  const change = await store.createChange(operation, facts, 'agent')
+  await store.transition(change.id, 'ready', facts)
+  for (const [file, text] of Object.entries(files)) await writeFile(join(root, file), text)
+  return (await store.changes(await scanProject(root), check))[0]
+}
+
+test('a planned script matches once package.json has it', async () => {
+  const operation = { kind: 'add_script', name: 'db:seed' } as const
+  expect((await plannedPipeline(operation)).state).toBe('ready')
+  const scripts = JSON.stringify({ dependencies: { next: '15' }, scripts: { lint: 'eslint .', test: 'vitest', 'db:seed': 'node seed.mjs' } })
+  expect((await plannedPipeline(operation, { 'package.json': scripts })).state).toBe('matches_code')
+})
+
+test('a planned CI step matches once a workflow runs the script', async () => {
+  const operation = { kind: 'add_ci_step', script: 'lint' } as const
+  expect((await plannedPipeline(operation)).state).toBe('ready')
+  expect((await plannedPipeline(operation, { '.github/workflows/ci.yml': workflowWith('npm run lint') })).state).toBe('matches_code')
+})
+
+test('a command that only looks similar does not match', async () => {
+  const operation = { kind: 'add_ci_step', script: 'lint' } as const
+  expect((await plannedPipeline(operation, { '.github/workflows/ci.yml': workflowWith('echo npm run lint') })).state).toBe('ready')
+})
+
+test('a CI step plan does not need the script and a script plan does not need CI', async () => {
+  const root = fixture(pipelineProject())
+  const store = await projectStore(root, fixture({}))
+  const facts = await scanProject(root)
+  await expect(store.createChange({ kind: 'add_ci_step', script: 'nothing-yet' }, facts, 'agent')).resolves.toBeTruthy()
+  await expect(store.createChange({ kind: 'add_script', name: 'brand-new' }, facts, 'agent')).resolves.toBeTruthy()
+})
+
+test('script and CI step plans reject bad names', async () => {
+  const root = fixture(pipelineProject())
+  const store = await projectStore(root, fixture({}))
+  const facts = await scanProject(root)
+  for (const name of ['', 'a'.repeat(61), 'a b', 'a;b']) {
+    await expect(store.createChange({ kind: 'add_script', name }, facts, 'agent'), 'script ' + name).rejects.toThrow()
+    await expect(store.createChange({ kind: 'add_ci_step', script: name }, facts, 'agent'), 'step ' + name).rejects.toThrow()
+  }
+})

@@ -141,6 +141,14 @@ function describe(base: unknown, site: Location | undefined, before: string, aft
 
 export function inspect(facts: ProjectFacts, op: Operation, plan?: { location: Location; hash: string }, planned = noPlans()): Inspection {
   if (op.kind === 'add_service') return serviceChange(facts, op)
+  if (op.kind === 'add_script') {
+    return describe(['add_script', op.name], { file: 'package.json', line: 1 }, 'There is no script ' + op.name, 'There is a script ' + op.name, true,
+      !!facts.pipeline?.scripts.some(script => script.name === op.name))
+  }
+  if (op.kind === 'add_ci_step') {
+    return describe(['add_ci_step', op.script], { file: '.github/workflows', line: 1 }, 'No CI step runs ' + op.script, 'A CI step runs ' + op.script, true,
+      !!facts.pipeline?.workflows.some(workflow => workflow.readable && workflow.jobs.some(job => job.steps.some(step => step.scripts.includes(op.script)))))
+  }
   if (op.kind === 'add_page' || op.kind === 'connect_page' || op.kind === 'add_outside_call' || op.kind === 'add_shared_file') return pageChange(facts, op, planned)
   if (op.kind === 'note') {
     if (op.target.kind === 'plan') return describe(plan?.hash, plan?.location, 'Note on a planned change', op.text, !!plan, false, true)
