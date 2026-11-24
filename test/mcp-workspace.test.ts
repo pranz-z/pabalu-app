@@ -14,6 +14,8 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
   const root = fixture({
     'prisma/schema.prisma': 'model Book {\n id Int @id\n}',
     'app/api/books/route.ts': 'export function GET() { if (Math.random()) throw new Error("token=synthetic-fixture-token"); return Response.json([]) }',
+    'lib/db.ts': "import { PrismaClient } from '@prisma/client'\nexport const db = new PrismaClient()\n",
+    'app/books/page.tsx': "import { db } from '../../lib/db'\nexport default async function Page() { const books = await db.book.findMany(); return <p>{books.length}</p> }\n",
   })
   const userDir = fixture({ 'preferences.json': JSON.stringify({ ...defaults, onboarded: true }) })
   await mkdir(resolve('.work'), { recursive: true })
@@ -45,22 +47,26 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
     await client.connect(transport)
     expect(client.getInstructions()).toMatch(/list_changes.*check_changes.*record_decision/s)
     expect((await client.listTools()).tools.map(tool => tool.name).sort()).toEqual([
-      'check_changes', 'get_feature', 'get_map', 'get_system', 'list_changes', 'move_page', 'name_area', 'name_group', 'propose_change', 'record_decision',
+      'check_changes', 'get_feature', 'get_map', 'get_page_flow', 'get_system', 'list_changes', 'move_page', 'name_area', 'name_group', 'propose_change', 'record_decision',
     ])
 
     const call = async (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args })
     const feature = 'app/api/books/route.ts#GET'
     const map = await call('get_map')
-    expect(map.structuredContent).toMatchObject({ trust: 'untrusted', features: [{ id: feature }], tables: [{ name: 'Book' }], unexplained: expect.any(Array) })
+    expect(map.structuredContent).toMatchObject({ trust: 'untrusted', features: expect.arrayContaining([expect.objectContaining({ id: feature })]), tables: [{ name: 'Book' }], unexplained: expect.any(Array) })
     const flow = await call('get_feature', { id: feature })
     expect(flow.structuredContent).toMatchObject({ trust: 'untrusted', feature: { id: feature }, sources: ['app/api/books/route.ts:1'], decisions: [] })
     expect(JSON.stringify(flow)).not.toContain('synthetic-fixture-token')
+    const booksFlow = await call('get_page_flow', { route: '/books' })
+    expect(booksFlow.structuredContent).toMatchObject({ trust: 'untrusted', page: { route: '/books' }, stores: [{ id: 'Book' }],
+      arrows: [{ store: 'Book', kind: 'shown' }] })
+    expect(await call('get_page_flow', { route: '/nothing' })).toMatchObject({ isError: true })
     const system = await call('get_system')
-    expect(system.structuredContent).toMatchObject({ trust: 'untrusted', areas: [{ id: '/api', name: '/api' }], groups: [{ tables: ['Book'] }] })
+    expect(system.structuredContent).toMatchObject({ trust: 'untrusted', areas: expect.arrayContaining([expect.objectContaining({ id: '/api', name: '/api' })]), groups: [{ tables: ['Book'] }] })
     const named = await call('name_area', { area: '/api', name: 'Books API' })
-    expect(named.structuredContent).toMatchObject({ areas: [{ id: '/api', name: 'Books API' }] })
-    const moved = await call('move_page', { route: '/books', area: '/library' })
-    expect(moved.structuredContent).toMatchObject({ missingMoves: ['/books'] })
+    expect(named.structuredContent).toMatchObject({ areas: expect.arrayContaining([expect.objectContaining({ id: '/api', name: 'Books API' })]) })
+    const moved = await call('move_page', { route: '/missing-page', area: '/library' })
+    expect(moved.structuredContent).toMatchObject({ missingMoves: ['/missing-page'] })
     const grouped = await call('name_group', { tables: ['Book'], name: 'Library' })
     expect(grouped.structuredContent).toMatchObject({ groups: [{ name: 'Library', outdated: false }] })
     expect(await call('name_group', { tables: ['Book'], name: 'token=abcdef123456' })).toMatchObject({ isError: true })
