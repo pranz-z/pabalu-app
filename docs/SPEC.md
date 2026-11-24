@@ -168,6 +168,12 @@ Code with no decision is listed as unexplained. A decision linked to a missing s
 - A note on anything, including algorithm changes.
 - Moving a box saves layout only.
 
+### Editing diagrams
+
+In Design, the Database, an open area of the System view, Infrastructure and Pipeline diagrams open in an editor laid out like draw.io: toolbar on top, shapes on the left, the canvas in the middle, the selected box's properties on the right. Shapes are dragged from the palette (a table, field, page, outside call, service, script, CI step or note), boxes are renamed by typing on them, a line drawn between two boxes plans a relation or a page's connection to a table, and there is undo and redo, multi-select, snap to grid, a zoom bar and the usual keys (Delete, Ctrl+Z, Ctrl+C, Ctrl+V, the arrow keys). Every action is a saved planned change; the editor never writes to the project. Undo only takes back a draft a person wrote, never a change already readied or written by an agent. Fields and relations are planned on tables already in the code, not on tables that are themselves only planned.
+
+A plan can be carried out by a connected agent, or by hand: **Mark done by hand** records that a person built it. Pabalu still checks the code, and when the code does not show it, the box stays on the diagram and says "Marked done by you. The code does not show it yet." **Export checklist** gives the planned changes as a to-do list to copy or download; it is ticked only where the code matches.
+
 States: Proposed (agent) or Draft (human) -> Ready (human only) -> Pending -> Matches code, Needs human check, or Conflict -> Done (human only, for human-check items).
 
 Each change stores a hash of what it was based on. "Matches code" is only for structure the parser can verify. A rename that can't be told apart from remove + add, all logic changes and all notes need a human check. Never auto-verify logic.

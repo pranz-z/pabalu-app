@@ -52,7 +52,7 @@ Pabalu opens in its own window when Chrome or Edge is installed, and closing tha
 ## Learn and Design
 
 - **Learn** shows what happens, the ordered steps and their source locations, then recorded decisions. Use System to see the areas of the app and which data each one shows or saves, then open an area to see its pages and tables, and open a page to see its data flow, Database to inspect relations, and Unknowns to see effects the scanner could not resolve. Expand a folded helper to see its supporting steps.
-- **Design** lets you draft schema and flow changes and attach notes. Moving a box saves its position. Review drafts and agent proposals in the local app, then mark the changes you want an agent to see as ready. Rescan after editing the project to check the result.
+- **Design** lets you draft changes and attach notes. The database, infrastructure and pipeline diagrams, and each open area of the system view, open in an editor like draw.io: drag shapes from a palette, draw lines between boxes, rename by typing, undo and redo. Nothing is written to your project. A connected agent can build the plan, or you can build it yourself and mark it done by hand, and export the plan as a checklist. Moving a box saves its position. Review drafts and agent proposals in the local app, then mark the changes you want an agent to see as ready. Rescan after editing the project to check the result.
 
 ## Connect your agent
 
