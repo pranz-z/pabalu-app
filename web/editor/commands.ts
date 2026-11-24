@@ -81,10 +81,14 @@ const removable = (api: EditorApi, change: Change) => {
 }
 
 export const steps = {
-  create(operation: Operation): Step {
+  create(operation: Operation, place?: { graph: string; node(change: Change): string | undefined; position: Position }): Step {
     let made: Change | undefined
     return {
-      async apply(api) { made = await api.create(operation) },
+      async apply(api) {
+        made = await api.create(operation)
+        const node = place?.node(made)
+        if (place && node) await api.move(place.graph, [{ node, position: place.position }])
+      },
       async revert(api) { const current = made && latest(api, made); if (current) await api.remove(current) },
       canRevert: api => !made || removable(api, made),
     }

@@ -13,6 +13,8 @@ import { DesignPanel, type Connection } from './DesignPanel.js'
 import { designFlowGraph, withPlans } from './designGraph.js'
 import { useWorkspace } from './useWorkspace.js'
 import { Canvas } from './Canvas.js'
+import { EditorShell } from './editor/EditorShell.js'
+import { editorView } from './editor/palette.js'
 import { areaGraph, databaseGraph, databaseHub, flowGraph, infrastructureGraph, pageFlowGraph, pipelineGraph, structureGraph, systemGraph, type Selection } from './graphs.js'
 import { PipelineDetails } from './PipelineDetails.js'
 import { InfrastructureDetails } from './InfrastructureDetails.js'
@@ -20,7 +22,7 @@ import { structureView } from '../src/explain/structure.js'
 import { featureSequence } from '../src/explain/sequence.js'
 import { Sequence } from './Sequence.js'
 import { StructureDetails } from './StructureDetails.js'
-import { systemView } from '../src/shared/system.js'
+import { areaIdOf, systemView } from '../src/shared/system.js'
 import { SystemDetails } from './SystemDetails.js'
 import { pageFlow } from '../src/explain/pageflow.js'
 import { api } from './api.js'
@@ -94,6 +96,12 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const graph = useMemo(() => baseGraph && editable ? withPlans(baseGraph, view, feature?.id,
     actions.data?.changes ?? [], actions.data?.layout[graphKey]) : baseGraph,
   [baseGraph, editable, view, feature?.id, actions.data, graphKey])
+  const editorKind = editorView(view, flow ? '' : group)
+  // A new page dropped in an open area starts with that area's address, so the plan shows up in the area it was dropped on.
+  const areaPrefix = useMemo(() => {
+    const first = system.areas.find(item => item.id === group)?.pages[0]?.route.split('/')[1]
+    return first && areaIdOf('/' + first + '/x') === group ? '/' + first + '/' : ''
+  }, [system, group])
   const selectedModel = selection?.kind === 'model' ? facts.models.find(model => model.name === selection.id) : undefined
   const selectedPage = selection?.kind === 'page' ? facts.pages.find(page => page.file === selection.id) : undefined
   const steps = graph?.steps ?? []
@@ -383,15 +391,23 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
               {!guessing && sequence && <Sequence sequence={sequence} selected={sequenceIndex} onSelect={index => setPick({ id: feature!.id, index })} />}
               {view === 'pipeline' && !facts.pipeline && <p className="banner">Rescan to read configuration. This scan was saved before Pabalu read workflow files.</p>}
               {view === 'infrastructure' && !facts.infrastructure && <p className="banner">Rescan to read configuration. This scan was saved before Pabalu read config files.</p>}
-              {!guessing && graph && !sequence && <Canvas key={graphKey + ':' + mode} graph={graph} selected={selectedId}
+              {!guessing && graph && !sequence && editable && editorKind && project.workspaceId && <EditorShell key={graphKey + ':' + mode} view={editorKind} graph={graph} graphKey={graphKey}
+                workspaceId={project.workspaceId} actions={actions} areaPrefix={view === 'map' ? areaPrefix : ''} onInspect={select}
+                label={view === 'pipeline' ? 'Pipeline diagram' : view === 'infrastructure' ? 'Infrastructure diagram' : view === 'map' ? 'System flowchart canvas' : 'Database diagram'} />}
+              {!guessing && graph && !sequence && !(editable && editorKind && project.workspaceId) && <Canvas key={graphKey + ':' + mode} graph={graph} selected={selectedId}
                 onConnect={editable && !actions.busy && (view === 'database' || view === 'feature' || (view === 'map' && !!group)) ? connect : undefined}
                 onMove={editable && actions.data ? (node, position) => actions.act('layout', { graph: graphKey, node, position }) : undefined}
                 label={view === 'pipeline' ? 'Pipeline diagram' : view === 'infrastructure' ? 'Infrastructure diagram' : view === 'structure' ? 'Structure diagram' : view === 'map' ? 'System flowchart canvas' : view === 'database' ? 'Database diagram' : 'Feature flowchart'} onSelect={select} />}
             </div>
             <aside className="inspector" aria-label="Explanation and source">
-              {editable && <DesignPanel view={view} facts={facts} feature={feature} table={selectedModel?.name} route={flow?.page.route} after={after}
-                target={noteTarget} actions={actions} connection={connection} selectedPlan={selection?.kind === 'plan' ? selection.id : undefined} />}
-              {editable && actions.data && selectedId && position && <details className="reading-block">
+              {editable && editorKind && <div id="editor-properties" />}
+              {editable && (editorKind
+                ? <details className="reading-block"><summary>Advanced: create a change by form</summary>
+                  <DesignPanel view={view} facts={facts} feature={feature} table={selectedModel?.name} route={flow?.page.route} after={after}
+                    target={noteTarget} actions={actions} connection={connection} selectedPlan={selection?.kind === 'plan' ? selection.id : undefined} /></details>
+                : <DesignPanel view={view} facts={facts} feature={feature} table={selectedModel?.name} route={flow?.page.route} after={after}
+                  target={noteTarget} actions={actions} connection={connection} selectedPlan={selection?.kind === 'plan' ? selection.id : undefined} />)}
+              {editable && !editorKind && actions.data && selectedId && position && <details className="reading-block">
                 <summary>Move selected box</summary>
                 <form className="workspace-form" key={JSON.stringify([selectedId, position])} onSubmit={event => {
                   event.preventDefault()

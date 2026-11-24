@@ -27,6 +27,8 @@ export interface EditorCanvas {
   renaming?: string
   onCancelRename(): void
   onBeginRename(id: string): void
+  /** With the connect tool on, dragging from a box edge draws a line and boxes stay where they are. */
+  connectMode?: boolean
 }
 
 function Card({ data }: NodeProps<DiagramNode>) {
@@ -141,7 +143,7 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
     }))} edges={dragged.size ? graph.edges.map(edge => ({ ...edge, data: dragged.has(edge.source) || dragged.has(edge.target) ? undefined : edge.data })) : graph.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       onInit={ready => { setInstance(ready); editor?.onInstance(ready) }}
       zoomOnScroll={false} zoomActivationKeyCode={editor ? ['Control', 'Meta'] : undefined} preventScrolling={false} minZoom={0.25} maxZoom={2}
-      nodesDraggable={!!onMove || !!editor} nodesConnectable={!!onConnect || !!editor}
+      nodesDraggable={!!onMove || (!!editor && !editor.connectMode)} nodesConnectable={!!onConnect || !!editor}
       selectionOnDrag={!!editor} panOnDrag={editor ? [1, 2] : true} panActivationKeyCode={editor ? 'Space' : undefined}
       multiSelectionKeyCode={editor ? ['Shift', 'Control', 'Meta'] : undefined} snapToGrid={!!editor?.snap} snapGrid={[grid, grid]}
       onConnect={connection => {

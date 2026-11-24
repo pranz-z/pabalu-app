@@ -1,0 +1,293 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import type { ReactFlowInstance } from '@xyflow/react'
+import type { Change, Operation } from '../../src/changes/operations.js'
+import type { WorkspaceData } from '../../src/shared/workspace.js'
+import type { Position } from '../../src/store/records.js'
+import { api } from '../api.js'
+import { Canvas, type EditorCanvas } from '../Canvas.js'
+import type { DiagramEdge, DiagramNode, Graph, Selection } from '../graphs.js'
+import type { WorkspaceActions } from '../useWorkspace.js'
+import { ChecklistDialog } from './ChecklistDialog.js'
+import { createEditor, pasteOperations, steps, type EditorApi } from './commands.js'
+import { grid, nudge, snapPoint } from './geometry.js'
+import { freeName, paletteFor, shapeOperation, connectorOperation, type BoxRef, type EditorView, type PaletteId, type PaletteItem } from './palette.js'
+import { ShapePalette } from './ShapePalette.js'
+import { Properties, type Action } from './Properties.js'
+import { Toolbar } from './Toolbar.js'
+import { boxOfNode, connectionMenu, renameOperation, type MenuChoice } from './ui.js'
+import { planNodeId } from './nodes.js'
+
+const agentPrompt = 'apply my design changes'
+const message = (error: unknown) => error instanceof Error ? error.message : 'That did not work.'
+
+interface Ghost { item: PaletteItem; position: Position; onto?: BoxRef; client: { x: number; y: number }; value: string }
+interface Menu { source: BoxRef; target: BoxRef; client: { x: number; y: number }; choices: MenuChoice[]; asking?: boolean; value: string }
+
+/** The draw.io-style editor around one diagram: toolbar, shapes, canvas and properties. */
+export function EditorShell({ view, graph, graphKey, label, workspaceId, actions, areaPrefix, onInspect }: {
+  view: EditorView; graph: Graph; graphKey: string; label: string; workspaceId: string
+  actions: WorkspaceActions; areaPrefix: string; onInspect(selection: Selection): void
+}) {
+  const changes = actions.data?.changes ?? []
+  const live = useRef({ changes, graph, actions, graphKey })
+  live.current = { changes, graph, actions, graphKey }
+  const overlay = useRef({ made: new Map<string, Change>(), gone: new Set<string>() })
+  const [, setTick] = useState(0)
+  const redraw = () => setTick(value => value + 1)
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+  const [tool, setTool] = useState<'select' | 'connect'>('select')
+  const [snap, setSnap] = useState(true)
+  const [notice, setNotice] = useState('')
+  const [renaming, setRenaming] = useState<string>()
+  const [ghost, setGhost] = useState<Ghost>()
+  const [menu, setMenu] = useState<Menu>()
+  const [confirm, setConfirm] = useState<Change[]>()
+  const [checklist, setChecklist] = useState(false)
+  const [target, setTarget] = useState<HTMLElement | null>(null)
+  const instance = useRef<ReactFlowInstance<DiagramNode, DiagramEdge> | undefined>(undefined)
+  const clipboard = useRef<{ boxes: { id: string; operation: Operation }[]; connections: { from: string; to: string; operation: Operation }[] } | undefined>(undefined)
+  useEffect(() => { setTarget(document.getElementById('editor-properties')) }, [])
+
+  const known = useCallback(() => {
+    const { made, gone } = overlay.current
+    const ids = new Set(live.current.changes.map(change => change.id))
+    for (const id of made.keys()) if (ids.has(id)) made.delete(id)
+    for (const id of gone) if (!ids.has(id)) gone.delete(id)
+    return [...live.current.changes.filter(change => !gone.has(change.id)), ...made.values()]
+  }, [])
+  /** The change as the server has it now, so a version is never stale. */
+  const fresh = useCallback(async (change: Change) => {
+    const data = await api<WorkspaceData>('workspace', undefined, undefined, workspaceId)
+    const current = data.changes.find(item => item.id === change.id)
+    if (!current) throw new Error('That change is already gone.')
+    return current
+  }, [workspaceId])
+
+  const editor = useMemo(() => {
+    const api: EditorApi = {
+      async create(operation) {
+        const change = await live.current.actions.create(operation)
+        overlay.current.made.set(change.id, change)
+        return change
+      },
+      async remove(change) {
+        const current = await fresh(change)
+        if (!await live.current.actions.act('change-action', { id: current.id, version: current.version, action: 'delete' })) throw new Error('That change could not be deleted.')
+        overlay.current.gone.add(change.id)
+        overlay.current.made.delete(change.id)
+      },
+      async transition(change, action) {
+        const current = await fresh(change)
+        if (!await live.current.actions.act('change-action', { id: current.id, version: current.version, action })) throw new Error('That change could not be updated.')
+      },
+      move: (graphId, moves) => live.current.actions.layoutMany(graphId, moves),
+      changes: known,
+      positions: (_graph, nodes) => Object.fromEntries(live.current.graph.nodes.filter(node => nodes.includes(node.id)).map(node => [node.id, node.position])),
+    }
+    return createEditor(api)
+  }, [graphKey, known, fresh])
+
+  async function perform(run: () => Promise<unknown>) {
+    setNotice('')
+    try { await run() } catch (error) { setNotice(message(error)) }
+    redraw()
+  }
+
+  const boxes = useMemo(() => {
+    const all = known()
+    return new Map(live.current.graph.nodes.flatMap(node => { const box = boxOfNode(view, node, all); return box ? [[node.id, box] as const] : [] }))
+  }, [graph, changes, view, known])
+  const chosen = [...selected].flatMap(id => boxes.get(id) ?? [])
+  const nodeFor = (change: Change) => planNodeId(view, change)
+  const place = (position: Position) => ({ graph: graphKey, node: nodeFor, position })
+
+  function drop(item: PaletteId, position: Position, onto: string | undefined, client: { x: number; y: number }) {
+    const entry = paletteFor(view).find(candidate => candidate.id === item)
+    if (!entry || entry.kind !== 'shape') return
+    start(entry, snap ? snapPoint(position) : position, onto && boxes.get(onto) || undefined, client)
+  }
+  function start(item: PaletteItem, position: Position, onto: BoxRef | undefined, client: { x: number; y: number }) {
+    if (item.onto && !(onto && item.onto.includes(onto.kind))) { setNotice('Drop a ' + item.label.toLowerCase() + ' onto a ' + item.onto.join(' or ') + '.'); return }
+    if (item.id === 'ci-step') { void add(item, position, onto, ''); return }
+    const base = item.id === 'page' && areaPrefix ? areaPrefix.replace(/\/$/, '') + '/' : ''
+    setGhost({ item, position, ...(onto && { onto }), client, value: base })
+  }
+  async function add(item: PaletteItem, position: Position, onto: BoxRef | undefined, name: string) {
+    const operation = shapeOperation(item.id, { name: name.trim(), ...(onto && { onto }), text: name.trim() })
+    if (!operation) { setNotice('That name does not fit. Try letters and numbers, and no spaces.'); return }
+    setGhost(undefined)
+    await perform(async () => { await editor.run('Add ' + item.label.toLowerCase(), [steps.create(operation, place(position))]); setSelected(new Set()) })
+  }
+
+  function connectBoxes(source: string, target: string, at: { x: number; y: number }) {
+    const from = boxes.get(source), to = boxes.get(target)
+    if (!from || !to || from.id === to.id) { setNotice('A line needs a box at each end.'); return }
+    let a = from, b = to
+    let choices = connectionMenu(view, a, b)
+    if (!choices.length) { choices = connectionMenu(view, to, from); if (choices.length) { a = to; b = from } }
+    if (!choices.length) { setNotice('These two boxes cannot be joined in this diagram.'); return }
+    if (view === 'area' && a.kind === 'table') { [a, b] = [b, a] }
+    setMenu({ source: a, target: b, client: at, choices, value: '' })
+  }
+  async function chooseConnection(menuNow: Menu, choice: MenuChoice, field?: string) {
+    const operation = connectorOperation(view, menuNow.source, menuNow.target, { ...(choice.use && { use: choice.use }), ...(field && { field }) })
+    if (!operation) { setNotice('That connection does not fit.'); return }
+    setMenu(undefined)
+    await perform(() => editor.run('Connect', [steps.create(operation)]))
+  }
+
+  async function act(list: Change[], action: Action | 'delete') {
+    if (!list.length) return
+    if (action === 'delete') {
+      if (list.some(change => change.ready)) { setConfirm(list); return }
+      await perform(async () => { await editor.run('Delete', [steps.remove(list)]); setSelected(new Set()) })
+      return
+    }
+    await perform(async () => { for (const change of list) await editor.run('Change state', [stateStep(change, action)]) })
+  }
+  const stateStep = (change: Change, action: Action) => ({
+    apply: (api: EditorApi) => api.transition(change, action),
+    revert: (api: EditorApi) => api.transition(change, ({ ready: 'unready', unready: 'ready', done: 'undone', undone: 'done', approve: 'unready' } as const)[action]),
+    canRevert: () => action !== 'approve',
+  })
+
+  async function rename(id: string, name: string) {
+    setRenaming(undefined)
+    const box = boxes.get(id)
+    const value = name.trim()
+    if (!box || !value || value === box.name) return
+    const change = box.changeId ? known().find(item => item.id === box.changeId) : undefined
+    if (change) {
+      const operation = renameOperation(change.operation, value)
+      if (!operation) { setNotice('That box has no name to change.'); return }
+      await perform(() => editor.run('Rename', [steps.replace(change, operation)]))
+    } else if (box.kind === 'table' && view === 'database') {
+      await perform(() => editor.run('Plan a rename', [steps.create({ kind: 'rename_table', table: box.name, to: value })]))
+    } else setNotice('Only planned boxes and tables can be renamed here.')
+  }
+  const planRemoval = (box: BoxRef) => perform(() => editor.run('Plan a removal', [steps.create({ kind: 'remove_table', table: box.name })]))
+  const planRename = (box: BoxRef) => { setRenaming(box.id) }
+  const addNote = (box: BoxRef) => {
+    const item = paletteFor(view).find(candidate => candidate.id === 'note')
+    const node = live.current.graph.nodes.find(candidate => candidate.id === box.id)
+    if (item && node) start(item, node.position, box, { x: innerWidth / 2, y: innerHeight / 2 })
+  }
+
+  async function removeSelected() {
+    const planned = chosen.flatMap(box => known().find(change => change.id === box.changeId) ?? [])
+    if (planned.length) { await act(planned, 'delete'); return }
+    const [only] = chosen
+    if (chosen.length === 1 && only.kind === 'table' && view === 'database') await planRemoval(only)
+    else if (chosen.length) setNotice('Only planned boxes can be deleted. A table in the code can have its removal planned.')
+  }
+  function copy() {
+    const items = chosen.flatMap(box => { const change = known().find(item => item.id === box.changeId); return change ? [{ box, change }] : [] })
+    if (!items.length) { setNotice('Select planned boxes to copy.'); return }
+    const byName = (kind: BoxRef['kind'], name: string) => items.find(item => item.box.kind === kind && (item.box.route ?? item.box.name) === name)?.box.id
+    const connections = known().flatMap((change): { from: string; to: string; operation: Operation }[] => {
+      const op = change.operation
+      if (op.kind === 'connect_page') { const from = byName('page', op.route), to = byName('table', op.table); return from && to ? [{ from, to, operation: op }] : [] }
+      if (op.kind === 'add_relation') { const from = byName('table', op.table), to = byName('table', op.to); return from && to ? [{ from, to, operation: op }] : [] }
+      return []
+    })
+    clipboard.current = { boxes: items.map(item => ({ id: item.box.id, operation: item.change.operation })), connections }
+    setNotice('Copied ' + items.length + (items.length === 1 ? ' box.' : ' boxes.'))
+  }
+  async function paste() {
+    const held = clipboard.current
+    if (!held) return
+    const taken = new Set(known().flatMap(change => {
+      const op = change.operation
+      return op.kind === 'add_table' ? [op.table] : op.kind === 'add_page' ? [op.route] : op.kind === 'add_service' || op.kind === 'add_script' ? [op.name] : []
+    }))
+    for (const model of live.current.graph.nodes) if (model.data.selection.kind === 'model') taken.add(model.data.selection.id)
+    const operations = pasteOperations(held.boxes, held.connections, taken)
+    await perform(() => editor.run('Paste', operations.map(operation => steps.create(operation))))
+  }
+  async function move(key: string, fine: boolean) {
+    const nodes = live.current.graph.nodes.filter(node => selected.has(node.id))
+    if (!nodes.length) return
+    const moves = nodes.map(node => ({ node: node.id, position: nudge(node.position, key, grid, fine) }))
+    await perform(() => editor.run('Move', [steps.move(graphKey, moves)]))
+  }
+  const undo = () => perform(async () => { const refused = await editor.undo(); if (refused) setNotice(refused) })
+  const redo = () => perform(() => editor.redo())
+
+  function onKey(event: KeyboardEvent) {
+    const inField = event.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)
+    if (inField) return
+    const mod = event.ctrlKey || event.metaKey
+    const key = event.key.toLowerCase()
+    if (mod && key === 'z') { event.preventDefault(); void (event.shiftKey ? redo() : undo()) }
+    else if (mod && key === 'y') { event.preventDefault(); void redo() }
+    else if (mod && key === 'c') { event.preventDefault(); copy() }
+    else if (mod && key === 'v') { event.preventDefault(); void paste() }
+    else if (mod && key === 'a') { event.preventDefault(); setSelected(new Set([...boxes.keys()])) }
+    else if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); void removeSelected() }
+    else if (event.key === 'Escape') { setSelected(new Set()); setGhost(undefined); setMenu(undefined); setConfirm(undefined) }
+    else if (event.key === 'Enter' && selected.size === 1) { event.preventDefault(); setRenaming([...selected][0]) }
+    else if (event.key.startsWith('Arrow') && selected.size) { event.preventDefault(); void move(event.key, event.shiftKey) }
+  }
+
+  function addFromPalette(item: PaletteItem) {
+    const viewport = document.querySelector('.editor-canvas .diagram-canvas')?.getBoundingClientRect()
+    const client = viewport ? { x: viewport.left + viewport.width / 2, y: viewport.top + viewport.height / 2 } : { x: innerWidth / 2, y: innerHeight / 2 }
+    const position = instance.current?.screenToFlowPosition(client) ?? { x: 0, y: 0 }
+    const onto = chosen.length === 1 ? chosen[0] : undefined
+    start(item, snap ? snapPoint(position) : position, onto, client)
+  }
+  async function copyAgent() {
+    try { await navigator.clipboard.writeText(agentPrompt); setNotice('Prompt copied: ' + agentPrompt) } catch { setNotice('Tell your agent: ' + agentPrompt) }
+  }
+  function zoom(percent: number) { void instance.current?.zoomTo(percent / 100, { duration: 150 }) }
+
+  const canvas: EditorCanvas = {
+    snap, selected, renaming,
+    onSelectionChange: ids => {
+      setSelected(new Set(ids))
+      const only = ids.length === 1 ? live.current.graph.nodes.find(node => node.id === ids[0]) : undefined
+      if (only) onInspect(only.data.selection)
+    },
+    onDropShape: drop, onConnectBoxes: connectBoxes, onRename: (id, name) => void rename(id, name),
+    onMoveMany: moves => void perform(() => editor.run('Move', [steps.move(graphKey, moves)])),
+    onKey, onInstance: ready => { instance.current = ready },
+    onCancelRename: () => setRenaming(undefined), onBeginRename: id => setRenaming(id), connectMode: tool === 'connect',
+  }
+  const properties = <Properties boxes={chosen} changes={known()} busy={actions.busy} onAct={(list, action) => void act(list, action)}
+    onRename={(box, name) => void rename(box.id, name)} onPlanRename={planRename} onPlanRemoval={box => void planRemoval(box)} onNote={addNote} />
+
+  return <div className="editor-shell">
+    <Toolbar canUndo={editor.canUndo()} canRedo={editor.canRedo()} tool={tool} snap={snap} notice={notice}
+      onUndo={() => void undo()} onRedo={() => void redo()} onTool={setTool} onSnap={setSnap} onZoom={zoom}
+      onFit={() => void instance.current?.fitView({ duration: 150, padding: 0.2 })} onCopyAgent={() => void copyAgent()} onChecklist={() => setChecklist(true)} />
+    <div className="editor-body">
+      <ShapePalette items={paletteFor(view)} tool={tool} onAdd={addFromPalette} onConnect={() => setTool('connect')} />
+      <div className="editor-canvas">
+        <Canvas graph={graph} label={label} editor={canvas} onSelect={() => undefined} />
+        {ghost && <form className="editor-ghost" style={{ left: ghost.client.x, top: ghost.client.y }}
+          onSubmit={event => { event.preventDefault(); void add(ghost.item, ghost.position, ghost.onto, ghost.value) }}>
+          <label>{ghost.item.id === 'note' ? 'Note' : ghost.item.label + ' name'}
+            <input autoFocus value={ghost.value} onChange={event => setGhost({ ...ghost, value: event.target.value })} onKeyDown={event => { if (event.key === 'Escape') setGhost(undefined) }} /></label>
+          <button className="primary">Add</button><button type="button" onClick={() => setGhost(undefined)}>Cancel</button>
+        </form>}
+        {menu && <div className="editor-menu" role="menu" style={{ left: menu.client.x, top: menu.client.y }}>
+          <p>{menu.source.name} to {menu.target.name}</p>
+          {menu.asking
+            ? <form onSubmit={event => { event.preventDefault(); if (menu.value.trim()) void chooseConnection(menu, menu.choices[0], menu.value.trim()) }}>
+              <label>Field name <input autoFocus value={menu.value} onChange={event => setMenu({ ...menu, value: event.target.value })} placeholder={freeName(menu.target.name.toLowerCase() + 'Id', new Set())} /></label>
+              <button className="primary">Add relation</button></form>
+            : menu.choices.map(choice => <button key={choice.label} role="menuitem" onClick={() => choice.ask ? setMenu({ ...menu, asking: true }) : void chooseConnection(menu, choice)}>{choice.label}</button>)}
+          <button type="button" onClick={() => setMenu(undefined)}>Cancel</button>
+        </div>}
+        {confirm && <div className="project-remove editor-confirm" role="alertdialog" aria-label="Delete planned changes">
+          <p>Delete {confirm.length === 1 ? 'this ready change' : confirm.length + ' changes'} from the plan? An agent may already be building {confirm.length === 1 ? 'it' : 'them'}.</p>
+          <div className="button-row"><button onClick={() => { const list = confirm; setConfirm(undefined); void perform(async () => { await editor.run('Delete', [steps.remove(list)]); setSelected(new Set()) }) }}>Delete</button>
+            <button onClick={() => setConfirm(undefined)}>Cancel</button></div>
+        </div>}
+      </div>
+    </div>
+    {target ? createPortal(properties, target) : properties}
+    {checklist && <ChecklistDialog changes={known()} onClose={() => setChecklist(false)} />}
+  </div>
+}

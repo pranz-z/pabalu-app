@@ -121,3 +121,9 @@ test('pasting gives free names, copies a connection only with both ends, and put
   expect(pasteOperations([page, boxes[0]], [connect], new Set(['/classes', 'Class']))).toEqual([
     { kind: 'add_page', route: '/classes2' }, table('Class2'), { kind: 'connect_page', route: '/classes2', table: 'Class2', use: 'saves' }])
 })
+
+test('a created box can be placed where it was dropped', async () => {
+  const api = fake(), editor = createEditor(api)
+  await editor.run('Add', [steps.create(table('Class'), { graph: 'g', node: change => 'plan:' + change.id, position: { x: 40, y: 60 } })])
+  expect(api.saved.get('g:plan:' + api.list[0].id)).toEqual({ x: 40, y: 60 })
+})

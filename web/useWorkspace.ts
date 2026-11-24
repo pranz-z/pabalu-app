@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { ProjectView } from '../src/shared/local.js'
 import type { WorkspaceData } from '../src/shared/workspace.js'
+import type { Change } from '../src/changes/operations.js'
+import type { Position } from '../src/store/records.js'
 import { api } from './api.js'
 
 export function useWorkspace(project: ProjectView, update?: (project: ProjectView) => void) {
@@ -53,7 +55,34 @@ export function useWorkspace(project: ProjectView, update?: (project: ProjectVie
       return false
     } finally { setBusy(false) }
   }
-  return { data, error, busy, act }
+  /** Creates a planned change and gives it back, so the editor knows its id. */
+  async function create(operation: unknown): Promise<Change> {
+    if (!id) throw new Error('This project has no workspace.')
+    setBusy(true)
+    setError('')
+    try {
+      const change = await api<Change>('workspace/change', operation, undefined, id)
+      accept(await api<WorkspaceData>('workspace', undefined, undefined, id))
+      return change
+    } catch (error) {
+      setError((error as Error).message)
+      throw error
+    } finally { setBusy(false) }
+  }
+
+  /** Saves several box positions, then refreshes once. */
+  async function layoutMany(graph: string, moves: { node: string; position: Position }[]) {
+    if (!id) throw new Error('This project has no workspace.')
+    setBusy(true)
+    try {
+      for (const move of moves) await api('workspace/layout', { graph, node: move.node, position: move.position }, undefined, id)
+      accept(await api<WorkspaceData>('workspace', undefined, undefined, id))
+    } catch (error) {
+      setError((error as Error).message)
+      throw error
+    } finally { setBusy(false) }
+  }
+  return { data, error, busy, act, create, layoutMany }
 }
 
 export type WorkspaceActions = ReturnType<typeof useWorkspace>
