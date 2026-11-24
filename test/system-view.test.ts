@@ -1,17 +1,8 @@
 import { expect, test } from 'vitest'
-import type { Feature, Model, Page, ProjectFacts, Write } from '../src/shared/index.js'
+import type { Feature } from '../src/shared/index.js'
 import { areaIdOf, groupTables, noLabels, systemView } from '../src/shared/system.js'
 
-const at = { file: 'app/x.ts', line: 1 }
-export const feature = (id: string, extra: Partial<Feature> = {}): Feature => ({
-  ...at, id, name: id, reads: [], writes: [], triggers: [], unknowns: [], nodes: [], edges: [], ...extra,
-})
-export const page = (route: string, featureIds: string[] = []): Page => ({ file: 'app' + route + '/page.tsx', line: 1, route, featureIds })
-export const table = (name: string): Model => ({ ...at, name, kind: 'model', fields: [] })
-export const write = (model: string, extra: Partial<Write> = {}): Write => ({ model, op: 'create', conditional: false, ...extra })
-export const facts = (parts: Partial<ProjectFacts>): ProjectFacts => ({
-  features: [], models: [], declaredRelations: [], possibleRelations: [], pages: [], diagnostics: [], symbolHashes: {}, ...parts,
-})
+import { at, facts, feature, page, table, write } from './system-fixtures.js'
 
 test('groups pages by first route segment and folds single-page areas past eight', () => {
   const routes = ['/a', '/a/x', '/b', '/b/x', '/c', '/c/x', '/d', '/d/x', '/e', '/f', '/g', '/h', '/i', '/j']

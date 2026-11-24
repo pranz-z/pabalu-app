@@ -3,6 +3,7 @@ import type { Feature, FlowNode, ProjectFacts } from '../src/shared/index.js'
 import { areaGraph, databaseGraph, flowGraph, systemGraph } from '../web/graphs.js'
 import { systemView } from '../src/shared/system.js'
 import type { Change } from '../src/changes/operations.js'
+import { gymPage, gymTable, systemFacts } from './system-fixtures.js'
 
 const file = 'app/studio/actions.ts'
 const location = { file, line: 1 }
@@ -48,27 +49,6 @@ test('keeps a 25-model ERD disjoint', () => {
     expect(overlaps, a.id + ' / ' + b.id).toBe(false)
   }
 })
-
-const gymPage = (route: string, featureIds: string[]) => ({ ...location, file: 'app' + route + '/page.tsx', route, featureIds })
-const gymTable = (name: string) => ({ ...location, name, kind: 'model' as const, fields: [] })
-const systemFacts = (): ProjectFacts => {
-  const names = ['User', 'Order', 'Payment', 'DayPass', 'Post', 'Reply', 'Report', 'Event', 'Rsvp', 'MembershipTerm', 'Plan', 'Promo', 'GymProfile', 'Equipment', 'Activity', 'Lock']
-  const features: Feature[] = [
-    { ...feature('home'), id: 'home', reads: ['GymProfile', 'Plan', 'Promo', 'Equipment', 'Activity'] },
-    { ...feature('community'), id: 'community', reads: ['Post', 'Reply', 'User'], writes: [{ model: 'Post', op: 'create', conditional: false }, { model: 'Lock', op: 'create', conditional: false, via: 'trigger' as const }], unknowns: [{ ...location, reason: 'Unknown call' }] },
-    { ...feature('checkout'), id: 'checkout', reads: ['Order'], writes: [{ model: 'Order', op: 'create', conditional: false }, { model: 'Payment', op: 'create', conditional: false }] },
-    { ...feature('events'), id: 'events', reads: ['Event'], writes: [{ model: 'Rsvp', op: 'create', conditional: false }] },
-  ]
-  features[2].outside = [{ ...location, reason: "Uses fetch, which Pabalu doesn't follow" }]
-  const routes = ['/', '/gym', '/plans', '/sign-in', '/sign-up', '/account', '/community', '/community/post', '/checkout', '/checkout/pay', '/events', '/staff', '/staff/events', '/staff/demo']
-  const using: Record<string, string> = { '/': 'home', '/gym': 'home', '/plans': 'home', '/community': 'community', '/community/post': 'community', '/checkout': 'checkout', '/checkout/pay': 'checkout', '/events': 'events', '/staff/events': 'events' }
-  return {
-    features, diagnostics: [], symbolHashes: {}, possibleRelations: [], models: names.map(gymTable),
-    declaredRelations: [['Order', 'User'], ['Post', 'User'], ['Reply', 'User'], ['Rsvp', 'User'], ['MembershipTerm', 'User'], ['Payment', 'Order'], ['DayPass', 'Order'], ['Reply', 'Post'], ['Report', 'Post'], ['Rsvp', 'Event']]
-      .map(([from, to]) => ({ ...location, from, to, field: to.toLowerCase() })),
-    pages: routes.map(route => gymPage(route, using[route] ? [using[route]] : [])),
-  }
-}
 
 test('the system overview stays small and every area with unknown effects says so', () => {
   const view = systemView(systemFacts())
