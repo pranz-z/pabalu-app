@@ -263,3 +263,15 @@ test('the variables of a box are the ones linked to it', () => {
   expect(variablesFor(infra(), 'database:supabase').map(item => item.name)).toEqual(['DATABASE_URL'])
   expect(variablesFor(infra(), 'app').map(item => item.name)).toEqual(['NEXT_PUBLIC_SITE'])
 })
+
+test('a service that is also the database is drawn once, and database warnings show once', () => {
+  const both = infra({
+    database: [{ id: 'supabase', label: 'Supabase', evidence: [{ file: 'supabase/config.toml', line: 1 }] }, { id: 'pg', label: 'PostgreSQL', evidence: [{ file: 'package.json', line: 1 }] }],
+    services: [{ id: 'supabase', label: 'Supabase', kind: 'database', packages: ['@supabase/supabase-js'], evidence: [{ file: 'package.json', line: 4 }] }],
+    variables: [{ name: 'DATABASE_URL', listed: false, read: true, files: ['app/x.ts'], public: false, service: 'database' }],
+  })
+  const graph = infrastructureGraph(both, false)
+  expect(graph.nodes.some(node => node.id === 'service:supabase')).toBe(false)
+  expect(graph.nodes.find(node => node.id === 'database:supabase')!.data.hasUnknown).toBe(true)
+  expect(graph.nodes.find(node => node.id === 'database:pg')!.data.hasUnknown).toBeFalsy()
+})

@@ -417,14 +417,16 @@ export function infrastructureGraph(infra: Infrastructure, dense: boolean, chang
     hasUnknown: app.hasUnknown, selection: { kind: 'infra', id: 'app' } } })
   const lower: string[] = []
   const databases = infra.database.length ? infra.database : [undefined]
-  for (const item of databases) {
+  for (const [index, item] of databases.entries()) {
     const id = item ? 'database:' + item.id : 'database:none'
-    cards.push({ id, data: item ? { title: item.label, ...check(id, seenIn(item.evidence)), selection: { kind: 'infra', id } }
+    // The database variables belong to every database box, so only the first one carries their warning.
+    cards.push({ id, data: item ? { title: item.label, ...(index === 0 ? check(id, seenIn(item.evidence)) : { detail: seenIn(item.evidence) }), selection: { kind: 'infra', id } }
       : { title: 'Database', detail: 'not found in config', planned: true, selection: { kind: 'infra', id } } })
     lower.push(id)
     edges.push(systemWire('uses:' + id, 'app', id, 'reads and saves'))
   }
-  for (const item of infra.services) {
+  // A service that is also a database found from files is drawn once, as the database.
+  for (const item of infra.services.filter(service => !infra.database.some(database => database.id === service.id))) {
     const id = 'service:' + item.id
     cards.push({ id, data: { title: item.label, ...check(id, seenIn(item.evidence)), selection: { kind: 'infra', id } } })
     lower.push(id)
