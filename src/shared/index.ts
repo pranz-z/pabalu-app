@@ -155,9 +155,19 @@ export interface Infrastructure {
   variables: InfraVariable[]
 }
 
+export interface PipelineTrigger { kind: 'push' | 'pull_request' | 'schedule' | 'manual' | 'release' | 'other'; label: string; detail?: string; line: number }
+export interface PipelineStep { name?: string; uses?: string; run?: string; line: number; scripts: string[]; secrets: string[] }
+export interface PipelineJob { id: string; name: string; runsOn: string[]; timeoutMinutes?: number; needs: string[]; matrix: boolean; steps: PipelineStep[]; line: number }
+export interface PipelineWorkflow { file: string; name: string; triggers: PipelineTrigger[]; jobs: PipelineJob[]; readable: boolean }
+export interface PipelineScript { name: string; command: string; runBy: { file: string; job: string; step: number }[] }
+export interface PipelineSchedule { source: 'workflow' | 'vercel' | 'wrangler'; file: string; cron: string; label: string; target?: string; line: number }
+/** What workflow files, package scripts and schedule settings say about how the app is built and checked. It says nothing about whether a run passed. */
+export interface Pipeline { workflows: PipelineWorkflow[]; scripts: PipelineScript[]; schedules: PipelineSchedule[]; unreadFiles: string[] }
+
 export interface ProjectFacts {
   stack?: StackDetection[]
   infrastructure?: Infrastructure
+  pipeline?: Pipeline
   features: Feature[]
   models: Model[]
   declaredRelations: Relation[]
