@@ -8,7 +8,7 @@ const kinds = {
   add_table: 'Add table', remove_table: 'Remove table', rename_table: 'Rename table',
   add_field: 'Add field', remove_field: 'Remove field', rename_field: 'Rename field',
   add_relation: 'Add relation', remove_relation: 'Remove relation', rename_relation: 'Rename relation',
-  add_step: 'Add step', remove_step: 'Remove step', reconnect_step: 'Reconnect step', add_page: 'Add page', connect_page: 'Connect page', note: 'Note',
+  add_step: 'Add step', remove_step: 'Remove step', reconnect_step: 'Reconnect step', add_page: 'Add page', connect_page: 'Connect page', add_outside_call: 'Add outside call', note: 'Note',
 } satisfies Record<Operation['kind'], string>
 const labels: Record<ChangeState, string> = {
   proposed: 'Proposed', draft: 'Draft', ready: 'Ready', pending: 'Pending', matches_code: 'Matches code',

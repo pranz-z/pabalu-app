@@ -1,6 +1,7 @@
 import type { Field, Location, ProjectFacts } from '../shared/index.js'
 import { hash } from '../store/files.js'
 import { normalType } from '../engine/supabase/ast.js'
+import { packageName, pageFlow } from '../explain/pageflow.js'
 import type { NoteTarget, Operation } from './operations.js'
 
 const found = (name: string) => 'Present: ' + name
@@ -55,34 +56,62 @@ export interface Planned {
   routes: Set<string>
   tables: Set<string>
   connections: Map<string, Map<string, 'shows' | 'saves' | 'shows_and_saves'>>
+  /** Lowercase service names planned as outside calls, by page address. */
+  calls: Map<string, Set<string>>
 }
-export const noPlans = (): Planned => ({ routes: new Set(), tables: new Set(), connections: new Map() })
+export const noPlans = (): Planned => ({ routes: new Set(), tables: new Set(), connections: new Map(), calls: new Map() })
 
-function pageChange(facts: ProjectFacts, op: Extract<Operation, { kind: 'add_page' | 'connect_page' }>, planned: Planned): Inspection {
+/** A plan names a package exactly, or a scoped package by its last segment. */
+const packageMatches = (service: string, name: string) => {
+  const wanted = service.trim().toLowerCase(), full = name.toLowerCase()
+  return full === wanted || (full.startsWith('@') && full.split('/').at(-1) === wanted)
+}
+
+function pageChange(facts: ProjectFacts, op: Extract<Operation, { kind: 'add_page' | 'connect_page' | 'add_outside_call' }>, planned: Planned): Inspection {
   // The place never depends on whether the page exists, so a plan does not read as moved once it is built.
   const site = { file: facts.pages.some(item => item.file.startsWith('src/app/')) ? 'src/app' : 'app', line: 1 }
   const page = facts.pages.find(item => item.route === op.route)
   if (op.kind === 'add_page') {
     return describe(['add_page', op.route], site, 'No page at ' + op.route, 'A page at ' + op.route, !page, !!page)
   }
-  const tableKnown = facts.models.some(model => model.name === op.table && model.kind !== 'type') || planned.tables.has(op.table)
   const features = (page?.featureIds ?? []).flatMap(id => facts.features.find(feature => feature.id === id) ?? [])
-  const shows = features.some(feature => feature.reads.includes(op.table))
-  const saves = features.some(feature => feature.writes.some(write => write.model === op.table && !write.via))
-  const matches = !!page && (op.use === 'saves' || shows) && (op.use === 'shows' || saves)
+  const flow = page && pageFlow(facts, page.file)
+  const pageKnown = !!page || planned.routes.has(op.route)
+  const services = new Set(planned.calls.get(op.route) ?? [])
   const plannedSaves = new Set([...(planned.connections.get(op.route) ?? [])].filter(([, use]) => use !== 'shows').map(([table]) => table))
-  if (op.use !== 'shows') plannedSaves.add(op.table)
+  if (op.kind === 'add_outside_call') services.add(op.service.trim().toLowerCase())
+  else if (op.use !== 'shows') plannedSaves.add(op.table)
   const direct = new Set(features.flatMap(feature => feature.writes.filter(write => !write.via).map(write => write.model)))
   const added = new Set(features.flatMap(feature => feature.writes.filter(write => write.via).map(write => write.model)))
-  const unknowns = features.reduce((total, feature) => total + feature.unknowns.length, 0)
-  const extras = matches ? [
+  // A package a plan names is expected, so its own unknown effect is not an extra.
+  const unknowns = features.reduce((total, feature) => total + feature.unknowns.filter(site => {
+    const name = packageName(site.reason)
+    return !name || ![...services].some(service => packageMatches(service, name))
+  }).length, 0)
+  const extrasOf = (matches: boolean) => matches ? [
     ...[...direct].filter(table => !plannedSaves.has(table)).sort().map(table => 'The page also saves ' + table + ', which no plan mentions.'),
     ...[...added].sort().map(table => 'The database may also change ' + table + ' (a cascade, trigger or function).'),
     ...(unknowns ? ['The page has ' + unknowns + ' effect' + (unknowns === 1 ? '' : 's') + ' Pabalu could not confirm.'] : []),
   ] : []
+
+  if (op.kind === 'add_outside_call') {
+    const named = !!flow?.outside.some(item => item.kind === 'package' && item.name && packageMatches(op.service, item.name))
+    const fetched = !!flow?.outside.some(item => item.kind === 'fetch')
+    const extras = extrasOf(named)
+    const note = named ? extras.length ? extras.join(' ') + ' Pabalu can see this package is used, but not what it sends or receives.' : undefined
+      : fetched ? "The page calls out with fetch. Pabalu can't tell where. Check that it is " + op.service + '.' : undefined
+    return { ...describe(['add_outside_call', op.route, op.service.trim().toLowerCase()], site, op.route + ' has no planned call to ' + op.service,
+      op.route + ' calls ' + op.service, pageKnown, named, named ? extras.length > 0 : fetched), ...(note && { note }) }
+  }
+
+  const tableKnown = facts.models.some(model => model.name === op.table && model.kind !== 'type') || planned.tables.has(op.table)
+  const shows = features.some(feature => feature.reads.includes(op.table))
+  const saves = features.some(feature => feature.writes.some(write => write.model === op.table && !write.via))
+  const matches = !!page && (op.use === 'saves' || shows) && (op.use === 'shows' || saves)
+  const extras = extrasOf(matches)
   const verb = op.use === 'shows_and_saves' ? 'shows and saves' : op.use
   return { ...describe(['connect_page', op.route, op.table, op.use], site, op.route + ' is not connected to ' + op.table + ' as planned',
-    op.route + ' ' + verb + ' ' + op.table, tableKnown && (!!page || planned.routes.has(op.route)), matches, extras.length > 0),
+    op.route + ' ' + verb + ' ' + op.table, tableKnown && pageKnown, matches, extras.length > 0),
   ...(extras.length && { note: extras.join(' ') }) }
 }
 
@@ -92,7 +121,7 @@ function describe(base: unknown, site: Location | undefined, before: string, aft
 }
 
 export function inspect(facts: ProjectFacts, op: Operation, plan?: { location: Location; hash: string }, planned = noPlans()): Inspection {
-  if (op.kind === 'add_page' || op.kind === 'connect_page') return pageChange(facts, op, planned)
+  if (op.kind === 'add_page' || op.kind === 'connect_page' || op.kind === 'add_outside_call') return pageChange(facts, op, planned)
   if (op.kind === 'note') {
     if (op.target.kind === 'plan') return describe(plan?.hash, plan?.location, 'Note on a planned change', op.text, !!plan, false, true)
     const site = noteSite(facts, op.target)

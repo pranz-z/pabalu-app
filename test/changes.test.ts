@@ -158,3 +158,62 @@ test('add_page is rejected for a route that already exists', async () => {
   const store = await projectStore(root, fixture({}))
   await expect(store.createChange({ kind: 'add_page', route: '/classes' }, await scanProject(root), 'agent')).rejects.toThrow('does not apply')
 })
+
+const plainPage = 'export default function Page() { return <p>Classes</p> }\n'
+const form = (action: string) => 'export default function Page() { return <form action={' + action + '}><button>Go</button></form> }\n'
+const stripePage = "import Stripe from 'stripe'\nasync function pay() { 'use server'; const s = new Stripe('k'); await s.charges.create({}) }\n" + form('pay')
+const stripeAndBooking = "import Stripe from 'stripe'\nimport { db } from '../../lib/db'\nasync function pay() { 'use server'; const s = new Stripe('k'); await s.charges.create({}); await db.booking.deleteMany({}) }\n" + form('pay')
+const fetchPage = "async function sync() { 'use server'; await fetch('https://example.com/x') }\n" + form('sync')
+const scopedPage = "import Pay from '@acme/pay'\nasync function go() { 'use server'; await new Pay('k').go() }\n" + form('go')
+const stripeJsPage = "import { loadStripe } from 'stripe-js'\nasync function go() { 'use server'; await loadStripe('k') }\n" + form('go')
+
+async function plannedCall(service: string, built: string, check = false) {
+  const root = fixture(classesProject(plainPage))
+  const store = await projectStore(root, fixture({}))
+  const facts = await scanProject(root)
+  const change = await store.createChange({ kind: 'add_outside_call', route: '/classes', service }, facts, 'agent')
+  await store.transition(change.id, 'ready', facts)
+  await writeFile(join(root, 'app/classes/page.tsx'), built)
+  return (await store.changes(await scanProject(root), check))[0]
+}
+
+test('a planned outside call to a package matches once the package is used', async () => {
+  const root = fixture(classesProject(plainPage))
+  const store = await projectStore(root, fixture({}))
+  const facts = await scanProject(root)
+  const change = await store.createChange({ kind: 'add_outside_call', route: '/classes', service: 'stripe' }, facts, 'agent')
+  await store.transition(change.id, 'ready', facts)
+  expect((await store.changes(await scanProject(root)))[0].state).toBe('ready')
+  await writeFile(join(root, 'app/classes/page.tsx'), stripePage)
+  expect((await store.changes(await scanProject(root)))[0].state).toBe('matches_code')
+})
+
+test('a package with extra effects needs a person', async () => {
+  const change = await plannedCall('stripe', stripeAndBooking)
+  expect(change.state).toBe('needs_human_check')
+  expect(change.detail).toContain('Booking')
+  expect(change.detail).toContain('not what it sends')
+})
+
+test('a fetch goes to a person, and nothing found stays pending', async () => {
+  const fetched = await plannedCall('acme-api', fetchPage, true)
+  expect(fetched.state).toBe('needs_human_check')
+  expect(fetched.detail).toContain("can't tell where")
+  expect((await plannedCall('acme-api', plainPage, true)).state).toBe('pending')
+})
+
+test('a scoped package matches by its last segment, and a longer name does not', async () => {
+  expect((await plannedCall('pay', scopedPage)).state).toBe('matches_code')
+  expect((await plannedCall('stripe', stripeJsPage, true)).state).toBe('pending')
+})
+
+test('add_outside_call needs an existing or planned page', async () => {
+  const root = fixture(classesProject(plainPage))
+  const store = await projectStore(root, fixture({}))
+  const facts = await scanProject(root)
+  const call = { kind: 'add_outside_call' as const, route: '/missing', service: 'stripe' }
+  await expect(store.createChange(call, facts, 'agent')).rejects.toThrow('does not apply')
+  const page = await store.createChange({ kind: 'add_page', route: '/missing' }, facts, 'agent')
+  await store.transition(page.id, 'ready', facts)
+  await expect(store.createChange(call, facts, 'agent')).resolves.toBeTruthy()
+})

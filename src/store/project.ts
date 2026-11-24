@@ -75,6 +75,7 @@ export async function projectStore(path: string, userDir?: string) {
       const op = value.operation
       if (op.kind === 'add_page') planned.routes.add(op.route)
       else if (op.kind === 'add_table') planned.tables.add(op.table)
+      else if (op.kind === 'add_outside_call') (planned.calls.get(op.route) ?? planned.calls.set(op.route, new Set()).get(op.route)!).add(op.service.trim().toLowerCase())
       else if (op.kind === 'connect_page') {
         const uses = planned.connections.get(op.route) ?? planned.connections.set(op.route, new Map()).get(op.route)!
         uses.set(op.table, uses.get(op.table) && uses.get(op.table) !== op.use ? 'shows_and_saves' : op.use)
@@ -84,7 +85,7 @@ export async function projectStore(path: string, userDir?: string) {
   }
 
   async function evaluate(facts: ProjectFacts, op: Operation, planned?: Planned) {
-    if (op.kind === 'add_page' || op.kind === 'connect_page') {
+    if (op.kind === 'add_page' || op.kind === 'connect_page' || op.kind === 'add_outside_call') {
       return inspect(facts, op, undefined, planned ?? plannedFrom(await all('changes', changeRecord)))
     }
     if (op.kind !== 'note' || op.target.kind !== 'plan') return inspect(facts, op)
@@ -117,7 +118,7 @@ export async function projectStore(path: string, userDir?: string) {
         detail = current.uncertain ? 'The schema could not be verified. Review the scan diagnostics.' : 'The structure changed since this plan was made. Review it and create a new change.'
       } else if (current.human && !('table' in value.operation) && (checked || trust?.checked || approved)) {
         state = 'needs_human_check'
-        if (changed) detail = 'The target changed. Compare the plan with the current source.'
+        detail = current.note ?? (changed ? 'The target changed. Compare the plan with the current source.' : undefined)
       }
       else state = checked || trust?.checked || approved ? 'pending' : 'ready'
     }
