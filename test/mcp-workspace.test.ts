@@ -16,6 +16,8 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
     'app/api/books/route.ts': 'export function GET() { if (Math.random()) throw new Error("token=synthetic-fixture-token"); return Response.json([]) }',
     'lib/db.ts': "import { PrismaClient } from '@prisma/client'\nexport const db = new PrismaClient()\n",
     'wrangler.jsonc': '{}',
+    'package.json': JSON.stringify({ scripts: { lint: 'eslint .' } }),
+    '.github/workflows/ci.yml': 'name: CI\non: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: npm run lint\n',
     'app/books/page.tsx': "import { db } from '../../lib/db'\nexport default async function Page() { const books = await db.book.findMany(); return <p>{books.length}</p> }\n",
   })
   const userDir = fixture({ 'preferences.json': JSON.stringify({ ...defaults, onboarded: true }) })
@@ -48,7 +50,7 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
     await client.connect(transport)
     expect(client.getInstructions()).toMatch(/list_changes.*check_changes.*record_decision/s)
     expect((await client.listTools()).tools.map(tool => tool.name).sort()).toEqual([
-      'check_changes', 'get_feature', 'get_infrastructure', 'get_map', 'get_page_flow', 'get_sequence', 'get_structure', 'get_system', 'list_changes', 'move_page', 'name_area', 'name_group', 'propose_change', 'record_decision',
+      'check_changes', 'get_feature', 'get_infrastructure', 'get_map', 'get_page_flow', 'get_pipeline', 'get_sequence', 'get_structure', 'get_system', 'list_changes', 'move_page', 'name_area', 'name_group', 'propose_change', 'record_decision',
     ])
 
     const call = async (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args })
@@ -64,6 +66,8 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
     expect(await call('get_page_flow', { route: '/nothing' })).toMatchObject({ isError: true })
     const infrastructure = await call('get_infrastructure')
     expect(infrastructure.structuredContent).toMatchObject({ trust: 'untrusted', hosting: [{ id: 'cloudflare' }], variables: [] })
+    const pipeline = await call('get_pipeline')
+    expect(pipeline.structuredContent).toMatchObject({ trust: 'untrusted', workflows: [{ name: 'CI', readable: true }], scripts: [{ name: 'lint', runBy: [{ job: 'a', step: 0 }] }] })
     const sequence = await call('get_sequence', { id: feature })
     expect(sequence.structuredContent).toMatchObject({ trust: 'untrusted', id: feature, order: 'code',
       lifelines: expect.arrayContaining([expect.objectContaining({ id: 'person' }), expect.objectContaining({ id: 'entry' })]),

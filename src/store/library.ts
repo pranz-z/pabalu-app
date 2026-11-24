@@ -13,7 +13,7 @@ const sourceSchema = z.discriminatedUnion('kind', [
 ])
 
 export const resumeSchema = z.strictObject({
-  view: z.enum(['feature', 'map', 'database', 'unknowns', 'structure', 'infrastructure']),
+  view: z.enum(['feature', 'map', 'database', 'unknowns', 'structure', 'infrastructure', 'pipeline']),
   mode: z.enum(['learn', 'design']),
   featureId: z.string().max(4096).optional(),
   group: z.string().max(4096).optional(),

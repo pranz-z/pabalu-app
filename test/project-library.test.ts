@@ -39,6 +39,16 @@ test('saves the infrastructure view so reopening returns to it', async () => {
   expect(await projectLibrary(preferences).get(project.id)).toMatchObject({ resume: view })
 })
 
+test('saves the pipeline view so reopening returns to it', async () => {
+  const dir = fixture({})
+  const preferences = join(dir, 'preferences.json')
+  const library = projectLibrary(preferences)
+  const project = await library.remember('One', { kind: 'folder', path: join(dir, 'one') })
+  const view = { view: 'pipeline', mode: 'learn' } as const
+  expect(await library.saveResume(project.id, view)).toBe(true)
+  expect(await projectLibrary(preferences).get(project.id)).toMatchObject({ resume: view })
+})
+
 test('identifies GitHub repositories by owner, name and ref and removes only the library record', async () => {
   const preferences = join(fixture({}), 'preferences.json')
   const library = projectLibrary(preferences)
