@@ -45,6 +45,86 @@ function featureUse(feature: Feature) {
   return uses
 }
 
+const hubLinks = 4
+const largestGroup = 6
+
+/**
+ * Groups tables by their declared links. Guessed relations never count. A table linked to many others
+ * stays on its own so it cannot pull the whole schema into one group.
+ */
+export function groupTables(facts: ProjectFacts): string[][] {
+  const names = facts.models.filter(model => model.kind !== 'type').map(model => model.name).sort()
+  const known = new Set(names)
+  const near = new Map(names.map(name => [name, new Set<string>()]))
+  for (const link of facts.declaredRelations) {
+    if (link.from === link.to || !known.has(link.from) || !known.has(link.to)) continue
+    near.get(link.from)!.add(link.to)
+    near.get(link.to)!.add(link.from)
+  }
+  const hubs = names.filter(name => near.get(name)!.size >= hubLinks)
+  const groups: string[][] = hubs.map(name => [name])
+  const placed = new Set(hubs)
+
+  const components = (members: string[]) => {
+    const inside = new Set(members), seen = new Set<string>(), parts: string[][] = []
+    for (const start of members) {
+      if (seen.has(start)) continue
+      const part: string[] = [], queue = [start]
+      seen.add(start)
+      while (queue.length) {
+        const name = queue.shift()!
+        part.push(name)
+        for (const next of [...near.get(name)!].sort()) if (inside.has(next) && !seen.has(next)) { seen.add(next); queue.push(next) }
+      }
+      parts.push(part.sort())
+    }
+    return parts
+  }
+  const split = (members: string[]): string[][] => components(members).flatMap(part => {
+    if (part.length <= largestGroup) return [part]
+    const inside = new Set(part)
+    const degree = (name: string) => [...near.get(name)!].filter(other => inside.has(other)).length
+    const top = [...part].sort((a, b) => degree(b) - degree(a) || a.localeCompare(b))[0]
+    return [[top], ...split(part.filter(name => name !== top))]
+  })
+  const clusters = split(names.filter(name => !placed.has(name) && near.get(name)!.size > 0))
+  for (const cluster of clusters) { groups.push(cluster); cluster.forEach(name => placed.add(name)) }
+
+  // A hub with a single small cluster around it joins that cluster.
+  for (const hub of hubs) {
+    const around = new Set(clusters.filter(cluster => cluster.some(name => near.get(hub)!.has(name))))
+    if (around.size !== 1) continue
+    const [cluster] = [...around]
+    if (cluster.length > largestGroup - 1) continue
+    groups.splice(groups.findIndex(group => group[0] === hub && group.length === 1), 1)
+    cluster.push(hub)
+  }
+
+  for (const name of names.filter(name => !placed.has(name))) groups.push([name])
+
+  // Small groups that the same features use together merge, even without a declared link.
+  const usedBy = (group: string[]) => new Set(facts.features.filter(feature => group.some(table => feature.reads.includes(table) ||
+    (feature.mayRead ?? []).includes(table) || feature.writes.some(write => write.model === table))).map(feature => feature.id))
+  const overlap = (a: string[], b: string[]) => {
+    const left = usedBy(a), right = usedBy(b)
+    const shared = [...left].filter(id => right.has(id)).length
+    return shared / Math.max(1, left.size + right.size - shared)
+  }
+  while (true) {
+    const key = (group: string[]) => [...group].sort()[0]
+    let best: { a: string[]; b: string[]; score: number } | undefined
+    for (const a of groups) for (const b of groups) {
+      if (key(a) >= key(b) || (a.length > 2 && b.length > 2) || a.length + b.length > largestGroup) continue
+      const score = overlap(a, b)
+      if (score >= 0.5 && (!best || score > best.score || (score === best.score && (key(a) + key(b)) < (key(best.a) + key(best.b))))) best = { a, b, score }
+    }
+    if (!best) break
+    best.a.push(...best.b)
+    groups.splice(groups.indexOf(best.b), 1)
+  }
+  return groups.map(group => [...new Set(group)].sort()).sort((a, b) => a[0].localeCompare(b[0]))
+}
+
 export function systemView(facts: ProjectFacts): SystemView {
   const features = new Map(facts.features.map(feature => [feature.id, feature]))
   const onPage = new Set<string>()
@@ -83,7 +163,15 @@ export function systemView(facts: ProjectFacts): SystemView {
   for (const feature of facts.features) {
     for (const table of [...feature.reads, ...(feature.mayRead ?? []), ...feature.writes.map(write => write.model)]) tableNames.add(table)
   }
-  const groups: SystemGroup[] = [...tableNames].sort().map(name => ({ id: name, tables: [name], name, automaticName: name, outdated: false }))
+  const declared = groupTables(facts)
+  const grouped = new Set(declared.flat())
+  const near = (a: string, b: string) => facts.declaredRelations.some(link => (link.from === a && link.to === b) || (link.from === b && link.to === a))
+  const groups: SystemGroup[] = [...declared, ...[...tableNames].filter(name => !grouped.has(name)).sort().map(name => [name])].map(tables => {
+    const inside = (name: string) => tables.filter(other => other !== name && near(name, other)).length
+    const main = [...tables].sort((a, b) => inside(b) - inside(a) || a.localeCompare(b))[0]
+    const name = main + (tables.length > 1 ? ' + ' + (tables.length - 1) + ' more' : '')
+    return { id: main, tables, name, automaticName: name, outdated: false }
+  }).sort((a, b) => a.id.localeCompare(b.id))
   const groupOf = new Map(groups.flatMap(group => group.tables.map(table => [table, group.id] as const)))
 
   const areaFeatures = new Map<string, number>()

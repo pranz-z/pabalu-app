@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Feature, Model, Page, ProjectFacts, Write } from '../src/shared/index.js'
-import { areaIdOf, systemView } from '../src/shared/system.js'
+import { areaIdOf, groupTables, systemView } from '../src/shared/system.js'
 
 const at = { file: 'app/x.ts', line: 1 }
 export const feature = (id: string, extra: Partial<Feature> = {}): Feature => ({
@@ -67,9 +67,13 @@ test('area links are the union of their page links', () => {
     pages: [page('/a/x', ['f']), page('/a/y', ['g'])],
   }))
   expect(view.pageLinks.length).toBe(3)
-  const a = view.areaLinks.find(link => link.area === '/a' && link.group === 'A')!
-  expect(a.use).toEqual({ shows: true, saves: true, mayShow: false, maySave: false })
-  expect(view.areaLinks.find(link => link.area === '/a' && link.group === 'B')!.use.maySave).toBe(true)
+  for (const link of view.pageLinks) {
+    const group = view.groups.find(item => item.tables.includes(link.table))!
+    const area = view.areaLinks.find(item => item.area === link.area && item.group === group.id)!
+    for (const key of ['shows', 'saves', 'mayShow', 'maySave'] as const) if (link.use[key]) expect(area.use[key]).toBe(true)
+  }
+  const union = view.areaLinks.filter(link => link.area === '/a')
+  expect(union.some(link => link.use.maySave)).toBe(true)
 })
 
 test('an outside effect is listed once and linked to the areas that reach it', () => {
@@ -81,4 +85,56 @@ test('an outside effect is listed once and linked to the areas that reach it', (
   expect(view.outside).toHaveLength(1)
   expect(view.outside[0].label).toBe('Uses fetch')
   expect(view.outsideLinks.map(link => link.area).sort()).toEqual(['/a', '/b'])
+})
+
+const relation = (from: string, to: string) => ({ ...at, from, to, field: to.toLowerCase() })
+const schema = (names: string[], links: [string, string][], features: Feature[] = []) => facts({
+  models: names.map(table), declaredRelations: links.map(([from, to]) => relation(from, to)), features,
+})
+const gym = () => schema(
+  ['User', 'Order', 'Payment', 'DayPass', 'Post', 'Reply', 'Report', 'Event', 'Rsvp', 'MembershipTerm', 'Plan', 'Promo', 'GymProfile'],
+  [['Order', 'User'], ['Post', 'User'], ['Reply', 'User'], ['Rsvp', 'User'], ['MembershipTerm', 'User'],
+    ['Payment', 'Order'], ['DayPass', 'Order'], ['Reply', 'Post'], ['Report', 'Post'], ['Rsvp', 'Event']],
+  [feature('home', { reads: ['GymProfile', 'Plan', 'Promo'] })],
+)
+
+test('a hub table does not swallow the schema', () => {
+  const groups = groupTables(gym())
+  const of = (name: string) => groups.find(group => group.includes(name))!
+  expect(of('User').length).toBeLessThanOrEqual(2)
+  expect(Math.max(...groups.map(group => group.length))).toBeLessThanOrEqual(6)
+  expect(of('Order')).toEqual(['DayPass', 'Order', 'Payment'])
+  expect(of('Post')).toEqual(['Post', 'Reply', 'Report'])
+  expect(of('Plan')).toEqual(['GymProfile', 'Plan', 'Promo'])
+  expect(groups.flat().sort()).toEqual(gym().models.map(model => model.name).sort())
+})
+
+test('grouping is deterministic', () => {
+  const input = gym()
+  const shuffled = { ...input, models: [...input.models].reverse(), declaredRelations: [...input.declaredRelations].reverse() }
+  expect(groupTables(shuffled)).toEqual(groupTables(input))
+})
+
+test('possible relations never decide groups', () => {
+  const input = { ...schema(['A', 'B'], []), possibleRelations: [relation('A', 'B')] }
+  expect(groupTables(input)).toEqual([['A'], ['B']])
+})
+
+test('an oversized linked cluster is split so no group passes six tables', () => {
+  const names = Array.from({ length: 9 }, (_, index) => 'T' + index)
+  const groups = groupTables(schema(names, names.slice(1).map((name, index) => [name, names[index]])))
+  expect(Math.max(...groups.map(group => group.length))).toBeLessThanOrEqual(6)
+  expect(groups.flat().sort()).toEqual([...names].sort())
+})
+
+test('automatic group names use the main table', () => {
+  const view = systemView(gym())
+  expect(view.groups.find(group => group.tables.includes('Payment'))).toMatchObject({ id: 'Order', automaticName: 'Order + 2 more', name: 'Order + 2 more' })
+  expect(view.groups.find(group => group.tables.includes('User'))!.automaticName).toBe('User')
+})
+
+test('type definitions are not tables', () => {
+  const input = gym()
+  input.models.push({ ...at, name: 'Money', kind: 'type', fields: [] })
+  expect(groupTables(input).flat()).not.toContain('Money')
 })
