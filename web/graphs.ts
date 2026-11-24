@@ -7,10 +7,11 @@ import type { Feature, ProjectFacts } from '../src/shared/index.js'
 import type { Change } from '../src/changes/operations.js'
 import { areaIdOf, type LinkUse, type SystemView } from '../src/shared/system.js'
 import type { FlowKind, PageFlow } from '../src/explain/pageflow.js'
+import type { StructureView } from '../src/explain/structure.js'
 
 export type Selection =
   | { kind: 'step'; ids: string[] } | { kind: 'step-summary'; id: string }
-  | { kind: 'feature' | 'model' | 'group' | 'page' | 'plan' | 'data-group' | 'outside'; id: string }
+  | { kind: 'feature' | 'model' | 'group' | 'page' | 'plan' | 'data-group' | 'outside' | 'file' | 'folder'; id: string }
 
 type Card = { title: string; planned?: boolean; connectable?: boolean; movable?: boolean; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void }
 export type DiagramNode = Node<Card, 'card'>
@@ -304,6 +305,85 @@ export function systemGraph(view: SystemView, focus: string, dense: boolean) {
   }
   const areaIds = view.areas.map(area => area.id)
   const rows = [['people'], ...chunks(areaIds, 5), ...chunks(view.groups.map(group => 'group:' + group.id), 5), ...chunks(view.outside.map(item => 'outside:' + item.id), 5)]
+  return layout(cards, edges, dense, 'system', undefined, undefined, inRows(rows))
+}
+
+/** Areas, the shared files their code goes through, and the data those files read and save. `focus` is an area id. */
+export function structureGraph(view: StructureView, focus: string, dense: boolean, openFolder = '', changes: Change[] = []) {
+  const cards: { id: string; data: Card }[] = []
+  const edges: DiagramEdge[] = []
+  for (const area of view.areas) {
+    cards.push({ id: area.id, data: {
+      title: shortened(area.name, 60), hasUnknown: area.unknowns > 0,
+      detail: [countOf(area.pages.length, 'page'), countOf(area.featureIds.length, 'feature'), ...(area.unknowns ? [countOf(area.unknowns, 'unknown effect')] : [])].join(' · '),
+      selection: { kind: 'group', id: area.id } } })
+  }
+  const nodeOf = (path: string) => {
+    const file = view.files.find(item => item.path === path)!
+    return !view.grouped || file.folder === openFolder ? 'file:' + path : 'folder:' + file.folder
+  }
+  const middle: string[] = []
+  const seen = new Set<string>()
+  for (const file of view.files) {
+    const id = nodeOf(file.path)
+    if (seen.has(id)) continue
+    seen.add(id)
+    middle.push(id)
+    if (id.startsWith('file:')) {
+      cards.push({ id, data: { title: shortened(file.name, 60), hasUnknown: file.unknowns > 0,
+        detail: [file.folder || '(project root)', ...(file.unknowns ? [countOf(file.unknowns, 'unknown effect')] : [])].join(' · '), selection: { kind: 'file', id: file.path } } })
+    } else {
+      const inside = view.files.filter(item => item.folder === file.folder)
+      const unknowns = inside.reduce((total, item) => total + item.unknowns, 0)
+      cards.push({ id, data: { title: shortened(file.folder || '(project root)', 60), hasUnknown: unknowns > 0,
+        detail: [countOf(inside.length, 'file'), ...(unknowns ? [countOf(unknowns, 'unknown effect')] : [])].join(' · '), selection: { kind: 'folder', id: file.folder } } })
+    }
+  }
+  for (const group of view.groups) {
+    cards.push({ id: 'group:' + group.id, data: { title: shortened(group.name, 60),
+      detail: [...(group.tables.length > 1 ? [shortened(group.tables.join(', '), 70)] : []), ...(group.outdated ? ['name may be out of date'] : [])].join('\n') || undefined,
+      selection: { kind: 'data-group', id: group.id } } })
+  }
+  const focused = new Set(view.areaFiles.filter(link => link.area === focus).map(link => nodeOf(link.file)))
+  const joined = new Set<string>()
+  for (const link of view.areaFiles) {
+    const target = nodeOf(link.file), key = link.area + '\0' + target
+    if (joined.has(key)) continue
+    joined.add(key)
+    edges.push(systemWire('through:' + key, link.area, target, undefined, { faded: !!focus && focus !== link.area }))
+  }
+  const merged = new Map<string, { from: string; to: string; use: LinkUse }>()
+  for (const link of view.fileData) {
+    const from = nodeOf(link.from), key = from + '\0' + link.to
+    const known = merged.get(key) ?? merged.set(key, { from, to: link.to, use: { shows: false, saves: false, mayShow: false, maySave: false } }).get(key)!
+    for (const flag of ['shows', 'saves', 'mayShow', 'maySave'] as const) known.use[flag] ||= link.use[flag]
+  }
+  for (const link of merged.values()) {
+    const faded = !!focus && !focused.has(link.from)
+    edges.push(systemWire('data:' + link.from + ':' + link.to, link.from, 'group:' + link.to, !faded && focus ? usePhrase(link.use) : undefined,
+      { dashed: !link.use.shows && !link.use.saves, faded, bold: !!focus && !faded, use: link.use }))
+  }
+  for (const link of view.areaData) {
+    const faded = !!focus && focus !== link.from
+    edges.push(systemWire('area-data:' + link.from + ':' + link.to, link.from, 'group:' + link.to, !faded && focus ? usePhrase(link.use) : undefined,
+      { dashed: !link.use.shows && !link.use.saves, faded, bold: !!focus && !faded, use: link.use }))
+  }
+  // Plans that are not built yet.
+  for (const change of changes.filter(item => item.state !== 'done' && item.state !== 'matches_code')) {
+    const op = change.operation
+    if (op.kind !== 'add_shared_file') continue
+    const area = view.areas.find(item => item.pages.some(page => page.route === op.route))?.id ?? areaIdOf(op.route)
+    if (!view.areas.some(item => item.id === area)) continue
+    if (view.files.some(file => file.path === op.file)) {
+      edges.push(systemWire('plan:' + change.id, area, nodeOf(op.file), 'goes through', { dashed: true }))
+      continue
+    }
+    cards.push({ id: 'plan-file:' + change.id, data: { title: shortened(op.file.slice(op.file.lastIndexOf('/') + 1), 60), detail: 'Planned shared file · ' + op.file,
+      planned: true, selection: { kind: 'plan', id: change.id } } })
+    middle.push('plan-file:' + change.id)
+    edges.push(systemWire('plan:' + change.id, area, 'plan-file:' + change.id, 'goes through', { dashed: true }))
+  }
+  const rows = [...chunks(view.areas.map(area => area.id), 5), ...chunks(middle, 5), ...chunks(view.groups.map(group => 'group:' + group.id), 5)]
   return layout(cards, edges, dense, 'system', undefined, undefined, inRows(rows))
 }
 

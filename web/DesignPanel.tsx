@@ -20,6 +20,7 @@ const schemaKinds = [
 ] as const
 const flowKinds = ['add_step', 'remove_step', 'reconnect_step'] as const
 const pageKinds = ['add_page', 'connect_page', 'add_outside_call'] as const
+const sharedKinds = ['add_shared_file'] as const
 
 export type Connection = { from: string; to: string; key: number }
 /** The address of the page a connection starts from, in the area view. */
@@ -28,7 +29,7 @@ function pageRoute(from: string, facts: ProjectFacts) {
   return from.startsWith('page:') ? facts.pages.find(page => page.file === from.slice('page:'.length))?.route ?? '' : ''
 }
 type Editing = {
-  view: 'database' | 'feature' | 'map'
+  view: 'database' | 'feature' | 'map' | 'structure'
   facts: ProjectFacts
   feature?: Feature
   table?: string
@@ -96,7 +97,7 @@ export function DesignPanel({ actions, selectedPlan, ...props }: Editing & { act
 }
 
 function EditForm({ view, facts, feature, table: selected, route: openRoute, target, connection, actions }: Editing & { actions: WorkspaceActions }) {
-  const available: Operation['kind'][] = view === 'database' ? [...schemaKinds] : view === 'feature' && feature ? [...flowKinds] : view === 'map' ? [...pageKinds] : []
+  const available: Operation['kind'][] = view === 'database' ? [...schemaKinds] : view === 'feature' && feature ? [...flowKinds] : view === 'map' ? [...pageKinds] : view === 'structure' ? [...sharedKinds] : []
   if (target) available.push('note')
   const [kind, setKind] = useState<Operation['kind'] | undefined>(connection ? view === 'database' ? 'add_relation' : view === 'map' ? 'connect_page' : 'reconnect_step' : view === 'map' && openRoute ? 'add_outside_call' : undefined)
   const [table, setTable] = useState(connection?.from ?? selected ?? facts.models.find(model => model.kind === 'model')?.name ?? '')
@@ -138,6 +139,7 @@ function EditForm({ view, facts, feature, table: selected, route: openRoute, tar
       case 'reconnect_step':
         operation = { kind: chosen, feature: feature!.id, from, previous: text('previous'), to: text('to') }; break
       case 'add_page': operation = { kind: chosen, route: text('route') }; break
+      case 'add_shared_file': operation = { kind: chosen, route: text('route'), file: text('file') }; break
       case 'add_outside_call': operation = { kind: chosen, route: text('route'), service: text('service') }; break
       case 'connect_page': operation = { kind: chosen, route: text('route'), table: text('tableName'), use: text('use') as 'shows' | 'saves' | 'shows_and_saves' }; break
       case 'note': if (!target) return; operation = { kind: chosen, target, text: text('text') }; break
@@ -173,9 +175,10 @@ function EditForm({ view, facts, feature, table: selected, route: openRoute, tar
       {chosen === 'rename_field' && name('New field name', 'to')}
       {chosen === 'rename_relation' && name('New relation name', 'to')}
     </>)}
-    {(chosen === 'add_page' || chosen === 'connect_page' || chosen === 'add_outside_call') && <label>Page address <input name="route" required maxLength={512} pattern="/[^\s]*"
+    {(chosen === 'add_page' || chosen === 'connect_page' || chosen === 'add_outside_call' || chosen === 'add_shared_file') && <label>Page address <input name="route" required maxLength={512} pattern="/[^\s]*"
       placeholder="/classes" defaultValue={chosen === 'connect_page' && connection ? pageRoute(connection.from, facts) : chosen === 'add_page' ? '' : openRoute ?? ''} list="known-routes" />
       <datalist id="known-routes">{[...new Set(facts.pages.map(page => page.route))].map(route => <option key={route} value={route} />)}</datalist></label>}
+    {chosen === 'add_shared_file' && <label>File path <input name="file" required maxLength={200} placeholder="lib/emails.ts" /></label>}
     {chosen === 'add_outside_call' && <label>Service name <input name="service" required maxLength={60} placeholder="stripe" /></label>}
     {chosen === 'connect_page' && <>
       <label>Table <select name="tableName" required defaultValue={connection?.to.startsWith('model:') ? connection.to.slice('model:'.length) : ''}>

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { CircleHelp, Database, GitBranch, Map as MapIcon, Menu, Palette, PanelRight, Settings as SettingsIcon, TriangleAlert } from 'lucide-react'
+import { CircleHelp, Database, GitBranch, Layers, Map as MapIcon, Menu, Palette, PanelRight, Settings as SettingsIcon, TriangleAlert } from 'lucide-react'
 import { countOf, diagramSummary, featureName, featureStory, list, scanCoverage, stepHeadline } from '../src/explain/index.js'
 import { explainTeachingStep, preferredFeature } from '../src/explain/steps.js'
 import type { Feature, Location, Unknown } from '../src/shared/index.js'
@@ -13,7 +13,9 @@ import { DesignPanel, type Connection } from './DesignPanel.js'
 import { designFlowGraph, withPlans } from './designGraph.js'
 import { useWorkspace } from './useWorkspace.js'
 import { Canvas } from './Canvas.js'
-import { areaGraph, databaseGraph, databaseHub, flowGraph, pageFlowGraph, systemGraph, type Selection } from './graphs.js'
+import { areaGraph, databaseGraph, databaseHub, flowGraph, pageFlowGraph, structureGraph, systemGraph, type Selection } from './graphs.js'
+import { structureView } from '../src/explain/structure.js'
+import { StructureDetails } from './StructureDetails.js'
 import { systemView } from '../src/shared/system.js'
 import { SystemDetails } from './SystemDetails.js'
 import { pageFlow } from '../src/explain/pageflow.js'
@@ -21,7 +23,7 @@ import { api } from './api.js'
 import { PreferenceFields } from './Onboarding.js'
 import { Guess, ModelDetails, Source, StepExplanation } from './Reading.js'
 
-type View = 'feature' | 'map' | 'database' | 'unknowns' | 'settings'
+type View = 'feature' | 'map' | 'structure' | 'database' | 'unknowns' | 'settings'
 
 export function Workspace({ project, settings, save, onOpenProject, onExport, onRefresh, saving, onRescan }: {
   project: ProjectView; settings: Settings; save: (settings: Settings) => void; onOpenProject?: () => void; onExport?: () => void; onRefresh?: (id: string) => void; saving: boolean; onRescan?: (project: ProjectView) => void
@@ -57,6 +59,8 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const [flowFile, setFlowFile] = useState('')
   const flow = useMemo(() => view === 'map' && group && flowFile ? pageFlow(facts, flowFile, actions.data?.labels) : undefined,
     [view, group, flowFile, facts, labelsKey])
+  const [openFolder, setOpenFolder] = useState('')
+  const structure = useMemo(() => view === 'structure' ? structureView(facts, actions.data?.labels) : undefined, [view, facts, labelsKey])
   const hub = useMemo(() => databaseHub(facts), [facts])
   const [modelFocus, setModelFocus] = useState(resume?.model && facts.models.some(item => item.name === resume.model) ? resume.model : hub)
   const [expandedModels, setExpandedModels] = useState(new Set<string>())
@@ -66,14 +70,15 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const feature = facts.features.find(feature => feature.id === featureId) ?? preferred
   const dense = mode === 'design'
   const editable = dense && !!project.workspaceId
-  const graphKey = view === 'feature' ? 'feature:' + (feature?.id ?? '') : view === 'database' ? 'database' : flow ? 'flow:' + flow.page.file : 'map:' + group
-  const focusArea = view === 'map' && selection?.kind === 'group' ? selection.id : ''
-  const planChanges = view === 'map' && group ? actions.data?.changes : undefined
+  const graphKey = view === 'feature' ? 'feature:' + (feature?.id ?? '') : view === 'database' ? 'database' : view === 'structure' ? 'structure:' + openFolder : flow ? 'flow:' + flow.page.file : 'map:' + group
+  const focusArea = (view === 'map' || view === 'structure') && selection?.kind === 'group' ? selection.id : ''
+  const planChanges = (view === 'map' && group) || view === 'structure' ? actions.data?.changes : undefined
   const baseGraph = useMemo(() => {
     if (view === 'feature' && feature) return editable ? designFlowGraph(feature) : flowGraph(feature, settings.preferences.detail === 'main', dense, expanded)
     if (view === 'map') return flow ? pageFlowGraph(flow, dense, planChanges) : group ? areaGraph(system, group, dense, planChanges) : systemGraph(system, focusArea, dense)
+    if (view === 'structure' && structure) return structureGraph(structure, focusArea, dense, openFolder, planChanges)
     if (view === 'database') return databaseGraph(facts, dense, expandedModels, modelFocus)
-  }, [view, feature, settings.preferences.detail, dense, expanded, facts, system, group, flow, focusArea, planChanges, expandedModels, modelFocus, editable])
+  }, [view, feature, settings.preferences.detail, dense, expanded, facts, system, group, flow, structure, openFolder, focusArea, planChanges, expandedModels, modelFocus, editable])
   const graph = useMemo(() => baseGraph && editable ? withPlans(baseGraph, view, feature?.id,
     actions.data?.changes ?? [], actions.data?.layout[graphKey]) : baseGraph,
   [baseGraph, editable, view, feature?.id, actions.data, graphKey])
@@ -95,7 +100,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const filtered = facts.features.filter(item => !search || (featureName(item) + ' ' + item.name + ' ' + item.file + ' ' + item.reads.join(' ') + ' ' + item.writes.map(write => write.model).join(' ')).toLowerCase().includes(search))
   const shown = showSteps || search ? filtered : filtered.slice(0, 20)
   const currentTitle = view === 'feature' && feature ? featureName(feature)
-    : { feature: 'Features', map: 'System', database: 'Database', unknowns: 'Unknowns', settings: 'Settings' }[view]
+    : { feature: 'Features', map: 'System', structure: 'Structure', database: 'Database', unknowns: 'Unknowns', settings: 'Settings' }[view]
 
   const libraryId = project.library?.id
   useEffect(() => {
@@ -121,6 +126,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
     setDiagnostic(undefined)
     setSupportingId('')
     setFlowFile('')
+    setOpenFolder('')
     setDrawer(false)
     if (next === 'database') setModelFocus(hub)
   }
@@ -144,11 +150,14 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   }
   function select(item: Selection) {
     if (item.kind === 'feature' && !editable) openFeature(item.id)
-    else if (item.kind === 'group' && !editable) focusGroup(item.id)
+    else if (item.kind === 'group' && !editable && view !== 'structure') focusGroup(item.id)
+    else if (item.kind === 'folder') { setOpenFolder(item.id); setSelection(item); setSupportingId('') }
     else { setSelection(item); setSupportingId('') }
   }
   const selectedId = selection?.kind === 'feature' ? 'feature:' + selection.id
     : selection?.kind === 'data-group' ? 'group:' + selection.id
+    : selection?.kind === 'file' ? 'file:' + selection.id
+    : selection?.kind === 'folder' ? 'folder:' + selection.id
     : selection?.kind === 'outside' ? 'outside:' + selection.id
     : selection?.kind === 'group' ? selection.id
     : selection?.kind === 'plan' ? 'plan:' + selection.id
@@ -242,6 +251,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
     </header>
     <nav className={'navigation ' + (drawer ? 'is-open' : '')} id="navigation" aria-label="Project navigation">
       <button aria-current={view === 'map' ? 'page' : undefined} onClick={() => navigate('map')}><MapIcon aria-hidden />System</button>
+      <button aria-current={view === 'structure' ? 'page' : undefined} onClick={() => navigate('structure')}><Layers aria-hidden />Structure</button>
       <button aria-current={view === 'database' ? 'page' : undefined} onClick={() => navigate('database')}><Database aria-hidden />Database</button>
       <button aria-current={view === 'unknowns' ? 'page' : undefined} onClick={() => navigate('unknowns')}><TriangleAlert aria-hidden />Unknowns <span className="count">{unknownCount}</span></button>
       {onOpenProject && <button aria-current={view === 'settings' ? 'page' : undefined} onClick={() => navigate('settings')}><SettingsIcon aria-hidden />Settings</button>}
@@ -323,6 +333,10 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
                 <span className="muted"><b style={{ color: '#2f6fed' }}>━</b> shows <b style={{ color: '#d9480f' }}>━</b> saves <b style={{ color: '#7048e8' }}>━</b> shows and saves; dashed means may</span>
                 {editable && !group && selection?.kind === 'group' && <button onClick={() => focusGroup(selection.id)}>Open {system.areas.find(item => item.id === selection.id)?.name ?? selection.id}</button>}
               </div>}
+              {view === 'structure' && <div className="diagram-toolbar">
+                <span className="muted"><b style={{ color: '#2f6fed' }}>━</b> shows <b style={{ color: '#d9480f' }}>━</b> saves <b style={{ color: '#7048e8' }}>━</b> shows and saves; dashed means may. A line from an area to a file means its code goes through the file.</span>
+                {openFolder && <button onClick={() => { setOpenFolder(''); setSelection(undefined) }}>Show all folders</button>}
+              </div>}
               {view === 'database' && facts.models.length > 0 && <div className="diagram-toolbar">
                 <label>Focus model <select value={modelFocus} onChange={event => {
                   setModelFocus(event.target.value)
@@ -340,7 +354,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
               {!guessing && graph && <Canvas key={graphKey + ':' + mode} graph={graph} selected={selectedId}
                 onConnect={editable && !actions.busy && (view === 'database' || view === 'feature' || (view === 'map' && !!group)) ? connect : undefined}
                 onMove={editable && actions.data ? (node, position) => actions.act('layout', { graph: graphKey, node, position }) : undefined}
-                label={view === 'map' ? 'System flowchart canvas' : view === 'database' ? 'Database diagram' : 'Feature flowchart'} onSelect={select} />}
+                label={view === 'structure' ? 'Structure diagram' : view === 'map' ? 'System flowchart canvas' : view === 'database' ? 'Database diagram' : 'Feature flowchart'} onSelect={select} />}
             </div>
             <aside className="inspector" aria-label="Explanation and source">
               {editable && <DesignPanel view={view} facts={facts} feature={feature} table={selectedModel?.name} route={flow?.page.route}
@@ -372,6 +386,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
                   </section>}
                 </>}
               </>}
+              {view === 'structure' && structure && <StructureDetails structure={structure} facts={facts} selection={selection} onFeature={openFeature} />}
               {(view === 'map' || view === 'database') && <>
                 {settings.preferences.explanations !== 'off' && <section className="reading-block"><h2>{view === 'map' ? 'System summary' : 'Database summary'}</h2>
                   <ul>{diagramSummary(facts, view).map(line => <li key={line}>{line}</li>)}</ul>

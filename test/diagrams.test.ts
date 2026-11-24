@@ -1,10 +1,11 @@
 import { expect, test } from 'vitest'
 import type { Feature, FlowNode, ProjectFacts } from '../src/shared/index.js'
-import { areaGraph, databaseGraph, flowGraph, pageFlowGraph, systemGraph } from '../web/graphs.js'
+import { areaGraph, databaseGraph, flowGraph, pageFlowGraph, structureGraph, systemGraph } from '../web/graphs.js'
+import { structureView } from '../src/explain/structure.js'
 import { pageFlow } from '../src/explain/pageflow.js'
 import { systemView } from '../src/shared/system.js'
 import type { Change } from '../src/changes/operations.js'
-import { facts, feature as fixtureFeature, gymPage, gymTable, page, systemFacts, table, write } from './system-fixtures.js'
+import { facts, feature as fixtureFeature, gymPage, gymTable, node, page, systemFacts, table, write } from './system-fixtures.js'
 
 const file = 'app/studio/actions.ts'
 const location = { file, line: 1 }
@@ -145,4 +146,59 @@ test('a page with no features is just the page', () => {
   const graph = pageFlowGraph(flowFor(facts({ pages: [page('/empty')] }), '/empty'), false)
   expect(graph.nodes.map(node => node.id)).toEqual(['person', 'page:app/empty/page.tsx'])
   expect(graph.edges).toEqual([])
+})
+
+const planFile = (id: string, state: string, route: string, file: string) =>
+  ({ id, state, operation: { kind: 'add_shared_file', route, file } } as unknown as Change)
+
+test('the structure draws areas, shared files and data groups in three layers', () => {
+  const view = structureView(systemFacts())
+  const graph = structureGraph(view, '', false)
+  const row = (prefix: string) => graph.nodes.filter(node => node.id.startsWith(prefix)).map(node => node.position.y)
+  expect(graph.nodes.map(node => node.id)).toEqual(expect.arrayContaining(['/community', '/checkout', 'file:lib/billing.ts', 'file:lib/community.ts']))
+  expect(Math.max(...view.areas.map(area => graph.nodes.find(node => node.id === area.id)!.position.y))).toBeLessThan(Math.min(...row('file:')))
+  expect(Math.max(...row('file:'))).toBeLessThan(Math.min(...row('group:')))
+})
+
+test('focusing an area in the structure fades the arrows of the others', () => {
+  const graph = structureGraph(structureView(systemFacts()), '/checkout', false)
+  const opacity = (edge: { style?: { opacity?: unknown } }) => Number(edge.style?.opacity ?? 1)
+  const mine = graph.edges.filter(edge => edge.source === '/checkout')
+  expect(mine.length).toBeGreaterThan(0)
+  expect(mine.every(edge => opacity(edge) === 1)).toBe(true)
+  expect(graph.edges.filter(edge => edge.source === '/community').every(edge => opacity(edge) < 0.3)).toBe(true)
+})
+
+test('a file with may effects is dashed and labelled when its area is focused, and flags unknown steps', () => {
+  const graph = structureGraph(structureView(systemFacts()), '/community', false)
+  const edge = graph.edges.find(item => item.source === 'file:lib/community.ts' && item.target.startsWith('group:'))!
+  expect(edge.label).toBe('may save')
+  expect(edge.style?.strokeDasharray).toBeTruthy()
+  expect(graph.nodes.find(node => node.id === 'file:lib/community.ts')!.data.hasUnknown).toBe(true)
+  expect(graph.nodes.find(node => node.id === 'file:lib/billing.ts')!.data.hasUnknown).toBeFalsy()
+})
+
+test('many shared files show as folders, and an open folder shows its files', () => {
+  const paths = Array.from({ length: 14 }, (_, index) => ['lib/a', 'lib/b', 'lib/c'][index % 3] + '/f' + index + '.ts')
+  const input = facts({
+    features: [fixtureFeature('f', { file: 'app/a/actions.ts', nodes: paths.map((path, index) => node('n' + index, path, 'external')) })],
+    pages: [page('/a', ['f'])],
+  })
+  const view = structureView(input)
+  const closed = structureGraph(view, '', false)
+  expect(closed.nodes.filter(item => item.id.startsWith('folder:')).map(item => item.id)).toEqual(['folder:lib/a', 'folder:lib/b', 'folder:lib/c'])
+  expect(closed.nodes.some(item => item.id.startsWith('file:'))).toBe(false)
+  const open = structureGraph(view, '', false, 'lib/a')
+  expect(open.nodes.filter(item => item.id.startsWith('file:')).length).toBe(view.folders.find(folder => folder.folder === 'lib/a')!.files.length)
+})
+
+test('a planned shared file is a dashed box with a goes-through arrow, until it is built', () => {
+  const view = structureView(systemFacts())
+  const planned = structureGraph(view, '', false, '', [planFile('p1', 'ready', '/checkout', 'lib/emails.ts'), planFile('p2', 'matches_code', '/checkout', 'lib/done.ts')])
+  expect(planned.nodes.find(item => item.id === 'plan-file:p1')?.data).toMatchObject({ planned: true, title: 'emails.ts' })
+  expect(planned.edges).toContainEqual(expect.objectContaining({ source: '/checkout', target: 'plan-file:p1', label: 'goes through' }))
+  expect(planned.nodes.some(item => item.id === 'plan-file:p2')).toBe(false)
+  const existing = structureGraph(view, '', false, '', [planFile('p3', 'ready', '/checkout', 'lib/billing.ts')])
+  expect(existing.nodes.some(item => item.id === 'plan-file:p3')).toBe(false)
+  expect(existing.edges).toContainEqual(expect.objectContaining({ target: 'file:lib/billing.ts', label: 'goes through' }))
 })
