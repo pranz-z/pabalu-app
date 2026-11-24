@@ -44,7 +44,7 @@ function merge(into: LinkUse, from: LinkUse) {
   into.shows ||= from.shows; into.saves ||= from.saves; into.mayShow ||= from.mayShow; into.maySave ||= from.maySave
 }
 
-function featureUse(feature: Feature) {
+export function featureUse(feature: Feature) {
   const uses = new Map<string, LinkUse>()
   const use = (table: string) => uses.get(table) ?? uses.set(table, none()).get(table)!
   for (const table of feature.reads) use(table).shows = true
