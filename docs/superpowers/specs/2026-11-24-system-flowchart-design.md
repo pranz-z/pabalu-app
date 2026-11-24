@@ -49,7 +49,7 @@ behavioural, infrastructure. Each gets its own design.
 - A plan shows as matching when the built code does more than the plan said
   (for example, it also deletes rows) without saying so.
 - Opening the view, or clicking between areas, is noticeably slower than
-  switching features (measured on 0.8.1: 0.06 to 0.28 s on valley-portfolio).
+  switching features (measured on 0.8.1: 0.06 to 0.28 s on one of the owner's apps).
 
 ## Approaches considered
 
@@ -258,7 +258,7 @@ The new MCP tools:
 
 ## Checked against
 
-The gym site scan (bz-fitness-hub, 0.8.1) used for the mockups: 16 pages, 19
+A scan of one of the owner's apps, a gym site (0.8.1), used for the mockups: 16 pages, 19
 tables, 41 features, two `/api/auth` handlers with no page. With the area
 rule above it gives 5 areas: `/events`, `/checkout`, `/community`, `/staff`,
 and "Other pages" (6 single-page areas folded in), plus "API and background".
