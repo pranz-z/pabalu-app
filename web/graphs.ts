@@ -8,10 +8,12 @@ import type { Change } from '../src/changes/operations.js'
 import { areaIdOf, type LinkUse, type SystemView } from '../src/shared/system.js'
 import type { FlowKind, PageFlow } from '../src/explain/pageflow.js'
 import type { StructureView } from '../src/explain/structure.js'
+import { variablesFor } from '../src/engine/infrastructure/index.js'
+import type { Infrastructure } from '../src/shared/index.js'
 
 export type Selection =
   | { kind: 'step'; ids: string[] } | { kind: 'step-summary'; id: string }
-  | { kind: 'feature' | 'model' | 'group' | 'page' | 'plan' | 'data-group' | 'outside' | 'file' | 'folder'; id: string }
+  | { kind: 'feature' | 'model' | 'group' | 'page' | 'plan' | 'data-group' | 'outside' | 'file' | 'folder' | 'infra'; id: string }
 
 type Card = { title: string; planned?: boolean; connectable?: boolean; movable?: boolean; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void }
 export type DiagramNode = Node<Card, 'card'>
@@ -384,6 +386,59 @@ export function structureGraph(view: StructureView, focus: string, dense: boolea
     edges.push(systemWire('plan:' + change.id, area, 'plan-file:' + change.id, 'goes through', { dashed: true }))
   }
   const rows = [...chunks(view.areas.map(area => area.id), 5), ...chunks(middle, 5), ...chunks(view.groups.map(group => 'group:' + group.id), 5)]
+  return layout(cards, edges, dense, 'system', undefined, undefined, inRows(rows))
+}
+
+const stackLabels: Record<string, string> = { nextjs: 'Next.js', prisma: 'Prisma', supabase: 'Supabase', pg: 'PostgreSQL client', neon: 'Neon', laravel: 'Laravel' }
+const seenIn = (evidence: { file: string }[]) => 'seen in ' + [...new Set(evidence.map(item => item.file))].slice(0, 2).join(', ')
+
+/** Where the app is set up to run and what it connects to, as the config files and code say. It says nothing about what is deployed. */
+export function infrastructureGraph(infra: Infrastructure, dense: boolean, changes: Change[] = [], stack: string[] = []) {
+  const cards: { id: string; data: Card }[] = []
+  const edges: DiagramEdge[] = []
+  // A box whose variables are listed but not read, or read but not listed, gets the warning.
+  const check = (id: string, detail: string | undefined) => {
+    const odd = variablesFor(infra, id)
+    const unread = odd.filter(variable => variable.listed && !variable.read).length, unlisted = odd.filter(variable => variable.read && !variable.listed).length
+    const notes = [...(unread ? [countOf(unread, 'variable') + ' listed but not read'] : []), ...(unlisted ? [countOf(unlisted, 'variable') + ' read but not listed'] : [])]
+    return { hasUnknown: notes.length > 0, detail: [detail, ...notes].filter(Boolean).join('\n') || undefined }
+  }
+  cards.push({ id: 'browser', data: { title: 'Browser', terminal: true, selection: { kind: 'infra', id: 'browser' } } })
+  const hosting = infra.hosting.length ? infra.hosting : [undefined]
+  for (const item of hosting) {
+    const id = item ? 'hosting:' + item.id : 'hosting:none'
+    cards.push({ id, data: item ? { title: item.label, detail: seenIn(item.evidence), selection: { kind: 'infra', id } }
+      : { title: 'Hosting', detail: 'not found in config', planned: true, selection: { kind: 'infra', id } } })
+    edges.push(systemWire('request:' + id, 'browser', id, 'requests'), systemWire('run:' + id, id, 'app', 'runs'))
+  }
+  const matcherText = infra.middleware ? 'Middleware: ' + infra.middleware.file + ' (' + (infra.middleware.matcher ? 'matcher: ' + infra.middleware.matcher.join(', ') : 'matcher not read') + ')' : undefined
+  const app = check('app', undefined)
+  cards.push({ id: 'app', data: { title: 'App', detail: [stack.map(id => stackLabels[id] ?? id).join(', '), matcherText, app.detail].filter(Boolean).join('\n') || undefined,
+    hasUnknown: app.hasUnknown, selection: { kind: 'infra', id: 'app' } } })
+  const lower: string[] = []
+  const databases = infra.database.length ? infra.database : [undefined]
+  for (const item of databases) {
+    const id = item ? 'database:' + item.id : 'database:none'
+    cards.push({ id, data: item ? { title: item.label, ...check(id, seenIn(item.evidence)), selection: { kind: 'infra', id } }
+      : { title: 'Database', detail: 'not found in config', planned: true, selection: { kind: 'infra', id } } })
+    lower.push(id)
+    edges.push(systemWire('uses:' + id, 'app', id, 'reads and saves'))
+  }
+  for (const item of infra.services) {
+    const id = 'service:' + item.id
+    cards.push({ id, data: { title: item.label, ...check(id, seenIn(item.evidence)), selection: { kind: 'infra', id } } })
+    lower.push(id)
+    edges.push(systemWire('uses:' + id, 'app', id, 'uses'))
+  }
+  for (const change of changes.filter(item => item.state !== 'done' && item.state !== 'matches_code')) {
+    const op = change.operation
+    if (op.kind !== 'add_service') continue
+    const id = 'plan-service:' + change.id
+    cards.push({ id, data: { title: shortened(op.name, 60), detail: 'Planned service', planned: true, selection: { kind: 'plan', id: change.id } } })
+    lower.push(id)
+    edges.push(systemWire('planned:' + change.id, 'app', id, 'planned', { dashed: true }))
+  }
+  const rows = [['browser'], ...chunks(cards.filter(card => card.id.startsWith('hosting:')).map(card => card.id), 5), ['app'], ...chunks(lower, 5)]
   return layout(cards, edges, dense, 'system', undefined, undefined, inRows(rows))
 }
 

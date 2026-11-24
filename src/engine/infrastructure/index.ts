@@ -14,6 +14,15 @@ const databaseNames = /^(?:DATABASE_URL|DIRECT_URL|DIRECT_DATABASE_URL|POSTGRES_
 const name = '([A-Z][A-Z0-9_]*)'
 const readers = [new RegExp('process\\.env\\.' + name, 'g'), new RegExp('process\\.env\\[[\'"]' + name + '[\'"]\\]', 'g'), new RegExp('import\\.meta\\.env\\.' + name, 'g'), new RegExp('\\benv\\([\'"]' + name + '[\'"]\\)', 'g')]
 
+/** The variables that belong to one box of the diagram: a service, the database, or the app itself. */
+export function variablesFor(infra: Infrastructure, id: string) {
+  const [kind, name] = id.split(/:(.*)/s)
+  if (kind === 'service') return infra.variables.filter(variable => variable.service === name)
+  if (kind === 'database') return infra.variables.filter(variable => variable.service === 'database')
+  if (id === 'app') return infra.variables.filter(variable => !variable.service)
+  return []
+}
+
 const base = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 const lineOf = (text: string, needle: string) => {
   const index = text.split('\n').findIndex(line => line.includes(needle))

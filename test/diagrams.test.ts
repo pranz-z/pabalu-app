@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest'
 import type { Feature, FlowNode, ProjectFacts } from '../src/shared/index.js'
-import { areaGraph, databaseGraph, flowGraph, pageFlowGraph, structureGraph, systemGraph } from '../web/graphs.js'
+import { areaGraph, databaseGraph, flowGraph, infrastructureGraph, pageFlowGraph, structureGraph, systemGraph } from '../web/graphs.js'
+import { variablesFor } from '../src/engine/infrastructure/index.js'
+import type { Infrastructure } from '../src/shared/index.js'
 import { structureView } from '../src/explain/structure.js'
 import { pageFlow } from '../src/explain/pageflow.js'
 import { systemView } from '../src/shared/system.js'
@@ -201,4 +203,63 @@ test('a planned shared file is a dashed box with a goes-through arrow, until it 
   const existing = structureGraph(view, '', false, '', [planFile('p3', 'ready', '/checkout', 'lib/billing.ts')])
   expect(existing.nodes.some(item => item.id === 'plan-file:p3')).toBe(false)
   expect(existing.edges).toContainEqual(expect.objectContaining({ target: 'file:lib/billing.ts', label: 'goes through' }))
+})
+
+const infra = (extra: Partial<Infrastructure> = {}): Infrastructure => ({
+  hosting: [{ id: 'cloudflare', label: 'Cloudflare', evidence: [{ file: 'wrangler.jsonc', line: 1 }] }],
+  middleware: { file: 'middleware.ts', line: 1, matcher: ['/admin/:path*'] },
+  database: [{ id: 'supabase', label: 'Supabase', evidence: [{ file: 'supabase/config.toml', line: 1 }] }],
+  services: [{ id: 'stripe', label: 'Stripe', kind: 'payments', packages: ['stripe'], evidence: [{ file: 'package.json', line: 3 }] }],
+  variables: [
+    { name: 'STRIPE_KEY', listed: true, read: true, files: ['.env.example', 'app/x.ts'], public: false, service: 'stripe' },
+    { name: 'DATABASE_URL', listed: true, read: true, files: ['.env.example'], public: false, service: 'database' },
+    { name: 'NEXT_PUBLIC_SITE', listed: true, read: true, files: ['.env.example'], public: true },
+  ],
+  ...extra,
+})
+const planService = (id: string, state: string, name: string) => ({ id, state, operation: { kind: 'add_service', name } } as unknown as Change)
+
+test('the infrastructure draws browser, hosting, app, database and services in rows', () => {
+  const graph = infrastructureGraph(infra(), false)
+  const y = (id: string) => graph.nodes.find(node => node.id === id)!.position.y
+  expect(graph.nodes.map(node => node.id).sort()).toEqual(['app', 'browser', 'database:supabase', 'hosting:cloudflare', 'service:stripe'])
+  expect(y('browser')).toBeLessThan(y('hosting:cloudflare'))
+  expect(y('hosting:cloudflare')).toBeLessThan(y('app'))
+  expect(y('app')).toBeLessThan(y('database:supabase'))
+  expect(y('database:supabase')).toBe(y('service:stripe'))
+  expect(graph.edges.map(edge => [edge.source, edge.target, edge.label])).toEqual(expect.arrayContaining([
+    ['browser', 'hosting:cloudflare', 'requests'], ['hosting:cloudflare', 'app', 'runs'], ['app', 'database:supabase', 'reads and saves'], ['app', 'service:stripe', 'uses']]))
+})
+
+test('no hosting or database config reads not found', () => {
+  const graph = infrastructureGraph(infra({ hosting: [], database: [] }), false)
+  for (const id of ['hosting:none', 'database:none']) expect(graph.nodes.find(node => node.id === id)!.data).toMatchObject({ planned: true, detail: 'not found in config' })
+})
+
+test('the middleware shows its matcher or says it was not read', () => {
+  expect(infrastructureGraph(infra(), false).nodes.find(node => node.id === 'app')!.data.detail).toContain('Middleware: middleware.ts (matcher: /admin/:path*)')
+  const unread = infrastructureGraph(infra({ middleware: { file: 'middleware.ts', line: 1 } }), false)
+  expect(unread.nodes.find(node => node.id === 'app')!.data.detail).toContain('(matcher not read)')
+})
+
+test('a variable that is listed but not read, or read but not listed, shows the warning', () => {
+  const clean = infrastructureGraph(infra(), false)
+  expect(clean.nodes.find(node => node.id === 'service:stripe')!.data.hasUnknown).toBeFalsy()
+  const mismatch = infra({ variables: [{ name: 'STRIPE_KEY', listed: true, read: false, files: ['.env.example'], public: false, service: 'stripe' }] })
+  const node = infrastructureGraph(mismatch, false).nodes.find(item => item.id === 'service:stripe')!
+  expect(node.data.hasUnknown).toBe(true)
+  expect(node.data.detail).toContain('1 variable listed but not read')
+})
+
+test('a planned service is a dashed box with a planned arrow, until it matches', () => {
+  const planned = infrastructureGraph(infra(), false, [planService('c1', 'ready', 'twilio'), planService('c2', 'matches_code', 'stripe')])
+  expect(planned.nodes.find(node => node.id === 'plan-service:c1')?.data).toMatchObject({ planned: true, title: 'twilio', detail: 'Planned service' })
+  expect(planned.nodes.some(node => node.id === 'plan-service:c2')).toBe(false)
+  expect(planned.edges).toContainEqual(expect.objectContaining({ source: 'app', target: 'plan-service:c1', label: 'planned' }))
+})
+
+test('the variables of a box are the ones linked to it', () => {
+  expect(variablesFor(infra(), 'service:stripe').map(item => item.name)).toEqual(['STRIPE_KEY'])
+  expect(variablesFor(infra(), 'database:supabase').map(item => item.name)).toEqual(['DATABASE_URL'])
+  expect(variablesFor(infra(), 'app').map(item => item.name)).toEqual(['NEXT_PUBLIC_SITE'])
 })
