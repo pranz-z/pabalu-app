@@ -5,8 +5,9 @@ import type { ProjectFacts } from '../shared/index.js'
 import { projectSymbols } from '../shared/workspace.js'
 import { inspect, type Inspection } from '../changes/inspect.js'
 import { changeRecord, operation, type Change, type ChangeRecord, type Operation } from '../changes/operations.js'
+import { areaIdOf, noLabels, type LabelAuthor, type SystemLabels } from '../shared/system.js'
 import { canonical, jsonFiles, readJson, removeRecord, writeJson } from './files.js'
-import { decisionInput, decisionRecord, id as recordId, layoutMove, position, safeText,
+import { decisionInput, decisionRecord, id as recordId, labelInput, layoutMove, position, safeText, savedLabels,
   type Decision, type DecisionRecord, type Layout } from './records.js'
 import { projectTrust, type Trust } from './trust.js'
 
@@ -31,7 +32,9 @@ export async function projectStore(path: string, userDir?: string) {
   const trust = await projectTrust(root, userDir)
   const file = (kind: Kind, id: string) => join(storage, kind, parse(recordId, id) + '.json')
   const layoutPath = join(storage, 'layout.json')
+  const labelsPath = join(storage, 'labels.json')
   let layoutQueue: Promise<unknown> = Promise.resolve()
+  let labelsQueue: Promise<unknown> = Promise.resolve()
 
   async function read<T extends { id: string }>(kind: Kind, id: string, schema: z.ZodType<T>): Promise<Stored<T> | undefined> {
     const raw = await readJson(file(kind, id))
@@ -119,6 +122,14 @@ export async function projectStore(path: string, userDir?: string) {
     return graphs
   }
 
+  async function labels(): Promise<SystemLabels> {
+    const result = savedLabels.safeParse((await readJson(labelsPath, 1_000_000))?.value)
+    if (!result.success) return noLabels()
+    // Plain objects keep a key like __proto__ from changing what they inherit.
+    const own = <T>(value: Record<string, T>) => Object.assign(Object.create(null) as Record<string, T>, value)
+    return { groups: result.data.groups, areas: own(result.data.areas), moves: own(result.data.moves) }
+  }
+
   return {
     root,
     rememberScan: (hashes: ProjectFacts['symbolHashes']) => trust.remember(hashes),
@@ -188,6 +199,23 @@ export async function projectStore(path: string, userDir?: string) {
       }
     },
     layout,
+    labels,
+    async saveLabel(input: unknown, author: LabelAuthor) {
+      const label = parse(labelInput, input)
+      const next = labelsQueue.then(async () => {
+        const current = await labels()
+        if (label.kind === 'group') {
+          const tables = [...new Set(label.tables)].sort()
+          current.groups = [...current.groups.filter(saved => !saved.tables.some(table => tables.includes(table))), { tables, name: label.name, author }]
+        } else if (label.kind === 'area') current.areas[label.area] = { name: label.name, author }
+        else if (label.area === areaIdOf(label.route)) delete current.moves[label.route]
+        else current.moves[label.route] = { area: label.area, author }
+        if (Buffer.byteLength(JSON.stringify(current, null, 2)) > 990_000) throw new StoreError('The saved names are too large.')
+        await writeJson(labelsPath, current)
+      })
+      labelsQueue = next.catch(() => {})
+      return next
+    },
     move(input: unknown) {
       const move = parse(layoutMove, input)
       const next = layoutQueue.then(async () => {

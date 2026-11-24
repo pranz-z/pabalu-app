@@ -17,6 +17,16 @@ export interface SystemView {
   missingMoves: string[]
 }
 
+export type LabelAuthor = 'agent' | 'human'
+/** Names and page moves a person or an agent saved for this project. They are labels, not code. */
+export interface SystemLabels {
+  groups: { tables: string[]; name: string; author: LabelAuthor }[]
+  areas: Record<string, { name: string; author: LabelAuthor }>
+  /** By page route: the area the page is placed in by hand. */
+  moves: Record<string, { area: string; author: LabelAuthor }>
+}
+export const noLabels = (): SystemLabels => ({ groups: [], areas: {}, moves: {} })
+
 export const otherAreaId = 'other'
 export const backgroundAreaId = 'background'
 const maxAreas = 8
@@ -125,13 +135,17 @@ export function groupTables(facts: ProjectFacts): string[][] {
   return groups.map(group => [...new Set(group)].sort()).sort((a, b) => a[0].localeCompare(b[0]))
 }
 
-export function systemView(facts: ProjectFacts): SystemView {
+export function systemView(facts: ProjectFacts, labels: SystemLabels = noLabels()): SystemView {
   const features = new Map(facts.features.map(feature => [feature.id, feature]))
   const onPage = new Set<string>()
   const areas = new Map<string, { pages: Page[]; featureIds: Set<string> }>()
   const area = (id: string) => areas.get(id) ?? areas.set(id, { pages: [], featureIds: new Set() }).get(id)!
+  const placed = new Set<string>()
+  const moveFor = (route: string) => Object.hasOwn(labels.moves, route) ? labels.moves[route] : undefined
   for (const page of facts.pages) {
-    const entry = area(areaIdOf(page.route))
+    const move = moveFor(page.route)
+    if (move) placed.add(move.area)
+    const entry = area(move?.area ?? areaIdOf(page.route))
     entry.pages.push(page)
     for (const id of page.featureIds) if (features.has(id)) { entry.featureIds.add(id); onPage.add(id) }
   }
@@ -149,10 +163,10 @@ export function systemView(facts: ProjectFacts): SystemView {
     folded.set(id, otherAreaId)
   }
   if (areas.size > maxAreas) {
-    const single = [...areas].filter(([id, entry]) => entry.pages.length === 1 && id !== backgroundAreaId).map(([id]) => id)
+    const single = [...areas].filter(([id, entry]) => entry.pages.length === 1 && id !== backgroundAreaId && !placed.has(id)).map(([id]) => id)
     if (single.length > 1) single.forEach(fold)
     while (areas.size > maxAreas) {
-      const smallest = [...areas].filter(([id]) => id !== backgroundAreaId && id !== otherAreaId)
+      const smallest = [...areas].filter(([id]) => id !== backgroundAreaId && id !== otherAreaId && !placed.has(id))
         .sort((a, b) => a[1].pages.length + a[1].featureIds.size - b[1].pages.length - b[1].featureIds.size || a[0].localeCompare(b[0]))[0]
       if (!smallest) break
       fold(smallest[0])
@@ -172,6 +186,20 @@ export function systemView(facts: ProjectFacts): SystemView {
     const name = main + (tables.length > 1 ? ' + ' + (tables.length - 1) + ' more' : '')
     return { id: main, tables, name, automaticName: name, outdated: false }
   }).sort((a, b) => a.id.localeCompare(b.id))
+  // A saved name goes to the group that now holds most of its tables, and says so when the tables differ.
+  const claims = new Map<string, { name: string; overlap: number; same: boolean }>()
+  for (const label of labels.groups) {
+    const scored = groups.map(group => ({ group, overlap: group.tables.filter(table => label.tables.includes(table)).length }))
+      .filter(item => item.overlap > 0).sort((a, b) => b.overlap - a.overlap || a.group.id.localeCompare(b.group.id))[0]
+    if (!scored) continue
+    const same = scored.overlap === label.tables.length && scored.overlap === scored.group.tables.length
+    const held = claims.get(scored.group.id)
+    if (!held || scored.overlap > held.overlap) claims.set(scored.group.id, { name: label.name, overlap: scored.overlap, same })
+  }
+  for (const group of groups) {
+    const claim = claims.get(group.id)
+    if (claim) { group.name = claim.name; group.outdated = !claim.same }
+  }
   const groupOf = new Map(groups.flatMap(group => group.tables.map(table => [table, group.id] as const)))
 
   const areaFeatures = new Map<string, number>()
@@ -215,13 +243,16 @@ export function systemView(facts: ProjectFacts): SystemView {
       }
     }
     for (const outsideId of [...reached].sort()) outsideLinks.push({ area: id, outside: outsideId })
-    const automaticName = id === otherAreaId ? 'Other pages' : id === backgroundAreaId ? 'API and background' : id
-    areaList.push({ id, name: automaticName, automaticName, pages: entry.pages, featureIds: [...entry.featureIds], unknowns, sharedUnknowns, outside })
+    const made = entry.pages.length > 0 && !entry.pages.some(page => areaIdOf(page.route) === id)
+    const automaticName = id === otherAreaId ? 'Other pages' : id === backgroundAreaId ? 'API and background' : made ? entry.pages[0].route : id
+    const saved = Object.hasOwn(labels.areas, id) ? labels.areas[id].name : undefined
+    areaList.push({ id, name: saved ?? automaticName, automaticName, pages: entry.pages, featureIds: [...entry.featureIds], unknowns, sharedUnknowns, outside })
   }
   const rank = (id: string) => id === backgroundAreaId ? 2 : id === otherAreaId ? 1 : 0
   areaList.sort((a, b) => rank(a.id) - rank(b.id) || b.pages.length - a.pages.length || a.id.localeCompare(b.id))
   return {
     areas: areaList, groups, outside: [...outsideBy.values()].sort((a, b) => a.label.localeCompare(b.label)),
-    areaLinks: [...areaLinks.values()], pageLinks, outsideLinks, missingMoves: [],
+    areaLinks: [...areaLinks.values()], pageLinks, outsideLinks,
+    missingMoves: Object.keys(labels.moves).filter(route => !facts.pages.some(page => page.route === route)).sort(),
   }
 }

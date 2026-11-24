@@ -1,6 +1,7 @@
 import type { Change } from '../changes/operations.js'
 import type { Decision, Layout } from '../store/records.js'
 import type { Location, ProjectFacts } from './index.js'
+import type { SystemLabels } from './system.js'
 
 export function projectSymbols(facts: ProjectFacts) {
   return [
@@ -14,4 +15,5 @@ export interface WorkspaceData {
   unexplained: (Location & { id: string; name: string; kind: 'feature' | 'model' })[]
   changes: Change[]
   layout: Layout
+  labels: SystemLabels
 }

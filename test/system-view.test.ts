@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Feature, Model, Page, ProjectFacts, Write } from '../src/shared/index.js'
-import { areaIdOf, groupTables, systemView } from '../src/shared/system.js'
+import { areaIdOf, groupTables, noLabels, systemView } from '../src/shared/system.js'
 
 const at = { file: 'app/x.ts', line: 1 }
 export const feature = (id: string, extra: Partial<Feature> = {}): Feature => ({
@@ -137,4 +137,36 @@ test('type definitions are not tables', () => {
   const input = gym()
   input.models.push({ ...at, name: 'Money', kind: 'type', fields: [] })
   expect(groupTables(input).flat()).not.toContain('Money')
+})
+
+test('a saved group name follows the best-overlapping group and is marked out of date', () => {
+  const input = schema(['Order', 'Payment', 'DayPass'], [['Payment', 'Order'], ['DayPass', 'Order']])
+  const labels = { ...noLabels(), groups: [{ tables: ['Order', 'Payment'], name: 'Payments', author: 'human' as const }] }
+  expect(systemView(input, labels).groups[0]).toMatchObject({ name: 'Payments', outdated: true })
+  const exact = { ...noLabels(), groups: [{ tables: ['DayPass', 'Order', 'Payment'], name: 'Payments', author: 'human' as const }] }
+  expect(systemView(input, exact).groups[0]).toMatchObject({ name: 'Payments', outdated: false })
+  const unrelated = { ...noLabels(), groups: [{ tables: ['Gone'], name: 'Payments', author: 'human' as const }] }
+  expect(systemView(input, unrelated).groups[0]).toMatchObject({ name: 'Order + 2 more', outdated: false })
+})
+
+test('moves place pages, create areas, and empty areas vanish', () => {
+  const input = facts({ pages: [page('/sign-in'), page('/sign-up'), page('/plans')] })
+  const labels = {
+    ...noLabels(),
+    moves: { '/sign-in': { area: '/access', author: 'human' as const }, '/sign-up': { area: '/access', author: 'agent' as const }, '/gone': { area: '/x', author: 'human' as const } },
+    areas: { '/access': { name: 'Sign in / up', author: 'human' as const } },
+  }
+  const view = systemView(input, labels)
+  expect(view.areas.map(area => area.id).sort()).toEqual(['/access', '/plans'])
+  expect(view.areas.find(area => area.id === '/access')).toMatchObject({ name: 'Sign in / up', automaticName: '/sign-in' })
+  expect(view.areas.find(area => area.id === '/access')!.pages.map(item => item.route).sort()).toEqual(['/sign-in', '/sign-up'])
+  expect(view.missingMoves).toEqual(['/gone'])
+})
+
+test('moved pages never fold', () => {
+  const routes = ['/a', '/b', '/c', '/d', '/e', '/f', '/g', '/h', '/i', '/j']
+  const labels = { ...noLabels(), moves: { '/j': { area: '/special', author: 'human' as const } } }
+  const view = systemView(facts({ pages: routes.map(route => page(route)) }), labels)
+  expect(view.areas.map(area => area.id)).toContain('/special')
+  expect(view.areas.find(area => area.id === 'other')!.pages.map(item => item.route)).not.toContain('/j')
 })

@@ -29,3 +29,17 @@ export const position = z.strictObject({ x: z.number().min(-100000).max(100000),
 export const layoutMove = z.strictObject({ graph: symbol, node: symbol, position })
 export type Position = z.infer<typeof position>
 export type Layout = Record<string, Record<string, Position>>
+
+const label = z.string().trim().min(1).max(80).refine(safeText)
+export const labelInput = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('group'), tables: z.array(symbol).min(1).max(200), name: label }),
+  z.strictObject({ kind: z.literal('area'), area: symbol, name: label }),
+  z.strictObject({ kind: z.literal('move'), route: symbol, area: symbol }),
+])
+export type LabelInput = z.infer<typeof labelInput>
+const labelAuthor = z.enum(['agent', 'human'])
+export const savedLabels = z.strictObject({
+  groups: z.array(z.strictObject({ tables: z.array(symbol).min(1).max(200), name: label, author: labelAuthor })).max(500).catch([]),
+  areas: z.record(symbol, z.strictObject({ name: label, author: labelAuthor })).catch({}),
+  moves: z.record(symbol, z.strictObject({ area: symbol, author: labelAuthor })).catch({}),
+})

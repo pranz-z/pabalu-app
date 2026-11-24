@@ -18,8 +18,8 @@ function validated<T>(schema: z.ZodType<T>, value: unknown) {
 }
 
 async function data(store: ProjectStore, facts: ProjectFacts): Promise<WorkspaceData> {
-  const [decisions, changes, layout] = await Promise.all([store.decisions(facts), store.changes(facts), store.layout()])
-  return { decisions, unexplained: unexplained(facts, decisions), changes, layout }
+  const [decisions, changes, layout, labels] = await Promise.all([store.decisions(facts), store.changes(facts), store.layout(), store.labels()])
+  return { decisions, unexplained: unexplained(facts, decisions), changes, layout, labels }
 }
 
 export async function workspaceRoute(req: IncomingMessage, path: string, snapshot: Snapshot,
@@ -36,6 +36,9 @@ export async function workspaceRoute(req: IncomingMessage, path: string, snapsho
       update()
       return store.recordDecision(body, fresh.project.facts, 'human')
     }
+    case '/api/workspace/label':
+      await store.saveLabel(body, 'human')
+      return { saved: true }
     case '/api/workspace/layout':
       await store.move(body)
       return { saved: true }
