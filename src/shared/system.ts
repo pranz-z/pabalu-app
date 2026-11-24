@@ -115,8 +115,17 @@ export function groupTables(facts: ProjectFacts): string[][] {
   for (const name of names.filter(name => !placed.has(name))) groups.push([name])
 
   // Small groups that the same features use together merge, even without a declared link.
-  const usedBy = (group: string[]) => new Set(facts.features.filter(feature => group.some(table => feature.reads.includes(table) ||
-    (feature.mayRead ?? []).includes(table) || feature.writes.some(write => write.model === table))).map(feature => feature.id))
+  const byTable = new Map<string, Set<string>>()
+  for (const feature of facts.features) {
+    for (const table of [...feature.reads, ...(feature.mayRead ?? []), ...feature.writes.map(write => write.model)]) {
+      (byTable.get(table) ?? byTable.set(table, new Set()).get(table)!).add(feature.id)
+    }
+  }
+  const usage = new Map<string[], Set<string>>()
+  const usedBy = (group: string[]) => {
+    if (!usage.has(group)) usage.set(group, new Set(group.flatMap(table => [...byTable.get(table) ?? []])))
+    return usage.get(group)!
+  }
   const overlap = (a: string[], b: string[]) => {
     const left = usedBy(a), right = usedBy(b)
     const shared = [...left].filter(id => right.has(id)).length
@@ -132,6 +141,7 @@ export function groupTables(facts: ProjectFacts): string[][] {
     }
     if (!best) break
     best.a.push(...best.b)
+    usage.delete(best.a)
     groups.splice(groups.indexOf(best.b), 1)
   }
   return groups.map(group => [...new Set(group)].sort()).sort((a, b) => a[0].localeCompare(b[0]))

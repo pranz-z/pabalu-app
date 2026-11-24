@@ -170,3 +170,16 @@ test('moved pages never fold', () => {
   expect(view.areas.map(area => area.id)).toContain('/special')
   expect(view.areas.find(area => area.id === 'other')!.pages.map(item => item.route)).not.toContain('/j')
 })
+
+test('a large project is summarised quickly', () => {
+  const tables = Array.from({ length: 150 }, (_, index) => 'T' + index)
+  const features = Array.from({ length: 400 }, (_, index) => feature('f' + index, {
+    reads: [tables[index % 150], tables[(index * 7) % 150]], writes: [write(tables[(index * 3) % 150])],
+  }))
+  const pages = Array.from({ length: 80 }, (_, index) => page('/area' + (index % 20) + '/p' + index, [features[index * 4].id, features[index * 4 + 1].id]))
+  const start = performance.now()
+  const view = systemView(facts({ models: tables.map(table), features, pages }))
+  expect(performance.now() - start).toBeLessThan(500)
+  expect(view.areas.length).toBeLessThanOrEqual(9)
+  expect(view.groups.flatMap(group => group.tables).sort()).toEqual([...tables].sort())
+})
