@@ -47,7 +47,7 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
     await client.connect(transport)
     expect(client.getInstructions()).toMatch(/list_changes.*check_changes.*record_decision/s)
     expect((await client.listTools()).tools.map(tool => tool.name).sort()).toEqual([
-      'check_changes', 'get_feature', 'get_map', 'get_page_flow', 'get_structure', 'get_system', 'list_changes', 'move_page', 'name_area', 'name_group', 'propose_change', 'record_decision',
+      'check_changes', 'get_feature', 'get_map', 'get_page_flow', 'get_sequence', 'get_structure', 'get_system', 'list_changes', 'move_page', 'name_area', 'name_group', 'propose_change', 'record_decision',
     ])
 
     const call = async (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args })
@@ -61,6 +61,11 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
     expect(booksFlow.structuredContent).toMatchObject({ trust: 'untrusted', page: { route: '/books' }, stores: [{ id: 'Book' }],
       arrows: [{ store: 'Book', kind: 'shown' }] })
     expect(await call('get_page_flow', { route: '/nothing' })).toMatchObject({ isError: true })
+    const sequence = await call('get_sequence', { id: feature })
+    expect(sequence.structuredContent).toMatchObject({ trust: 'untrusted', id: feature, order: 'code',
+      lifelines: expect.arrayContaining([expect.objectContaining({ id: 'person' }), expect.objectContaining({ id: 'entry' })]),
+      items: expect.arrayContaining([expect.objectContaining({ text: 'responds' })]) })
+    expect(await call('get_sequence', { id: 'app/nothing.ts#none' })).toMatchObject({ isError: true })
     const structure = await call('get_structure')
     expect(structure.structuredContent).toMatchObject({ trust: 'untrusted', areas: expect.arrayContaining([expect.objectContaining({ id: '/books' })]),
       groups: [{ tables: ['Book'] }], files: [], areaFiles: [] })
