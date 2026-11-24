@@ -44,6 +44,8 @@ export function shapeOperation(item: PaletteId, input: { name: string; onto?: Bo
     case 'ci-step': return onto?.kind === 'script' ? valid({ kind: 'add_ci_step', script: onto.name }) : undefined
     case 'note': {
       const text = input.text ?? name
+      // A note on a box that is itself only planned points at that plan.
+      if (onto?.planned && onto.changeId) return valid({ kind: 'note', target: { kind: 'plan', id: onto.changeId }, text })
       if (onto?.kind === 'table') return valid({ kind: 'note', target: { kind: 'model', id: onto.name }, text })
       if (onto?.kind === 'page' && onto.file) return valid({ kind: 'note', target: { kind: 'page', id: onto.file }, text })
       return undefined

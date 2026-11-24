@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { ReactFlowInstance } from '@xyflow/react'
+import { getNodesBounds, type ReactFlowInstance } from '@xyflow/react'
 import type { Change, Operation } from '../../src/changes/operations.js'
 import type { WorkspaceData } from '../../src/shared/workspace.js'
 import type { Position } from '../../src/store/records.js'
@@ -19,6 +19,7 @@ import { boxOfNode, connectionMenu, renameOperation, type MenuChoice } from './u
 import { planNodeId } from './nodes.js'
 
 const agentPrompt = 'apply my design changes'
+const plannedTableLimit = 'Fields and relations can be planned on tables already in the code. Build the new table first, then add to it.'
 const message = (error: unknown) => error instanceof Error ? error.message : 'That did not work.'
 
 interface Ghost { item: PaletteItem; position: Position; onto?: BoxRef; client: { x: number; y: number }; value: string }
@@ -109,6 +110,7 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
   }
   function start(item: PaletteItem, position: Position, onto: BoxRef | undefined, client: { x: number; y: number }) {
     if (item.onto && !(onto && item.onto.includes(onto.kind))) { setNotice('Drop a ' + item.label.toLowerCase() + ' onto a ' + item.onto.join(' or ') + '.'); return }
+    if (view === 'database' && item.id === 'field' && onto?.planned) { setNotice(plannedTableLimit); return }
     if (item.id === 'ci-step') { void add(item, position, onto, ''); return }
     const base = item.id === 'page' && areaPrefix ? areaPrefix.replace(/\/$/, '') + '/' : ''
     setGhost({ item, position, ...(onto && { onto }), client, value: base })
@@ -123,6 +125,7 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
   function connectBoxes(source: string, target: string, at: { x: number; y: number }) {
     const from = boxes.get(source), to = boxes.get(target)
     if (!from || !to || from.id === to.id) { setNotice('A line needs a box at each end.'); return }
+    if (view === 'database' && (from.planned || to.planned)) { setNotice(plannedTableLimit); return }
     let a = from, b = to
     let choices = connectionMenu(view, a, b)
     if (!choices.length) { choices = connectionMenu(view, to, from); if (choices.length) { a = to; b = from } }
@@ -240,6 +243,12 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
   async function copyAgent() {
     try { await navigator.clipboard.writeText(agentPrompt); setNotice('Prompt copied: ' + agentPrompt) } catch { setNotice('Tell your agent: ' + agentPrompt) }
   }
+  function fit() {
+    const flow = instance.current
+    if (!flow) return
+    const all = flow.getNodes()
+    if (all.length) void flow.fitBounds(getNodesBounds(all), { padding: 0.15, duration: 150 })
+  }
   function zoom(percent: number) { void instance.current?.zoomTo(percent / 100, { duration: 150 }) }
 
   const canvas: EditorCanvas = {
@@ -258,9 +267,9 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
     onRename={(box, name) => void rename(box.id, name)} onPlanRename={planRename} onPlanRemoval={box => void planRemoval(box)} onNote={addNote} />
 
   return <div className="editor-shell">
-    <Toolbar canUndo={editor.canUndo()} canRedo={editor.canRedo()} tool={tool} snap={snap} notice={notice}
+    <Toolbar busy={actions.busy} canUndo={editor.canUndo()} canRedo={editor.canRedo()} tool={tool} snap={snap} notice={notice}
       onUndo={() => void undo()} onRedo={() => void redo()} onTool={setTool} onSnap={setSnap} onZoom={zoom}
-      onFit={() => void instance.current?.fitView({ duration: 150, padding: 0.2 })} onCopyAgent={() => void copyAgent()} onChecklist={() => setChecklist(true)} />
+      onFit={fit} onCopyAgent={() => void copyAgent()} onChecklist={() => setChecklist(true)} />
     <div className="editor-body">
       <ShapePalette items={paletteFor(view)} tool={tool} onAdd={addFromPalette} onConnect={() => setTool('connect')} />
       <div className="editor-canvas">

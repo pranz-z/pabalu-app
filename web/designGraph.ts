@@ -4,7 +4,7 @@ import { teachingFlow } from '../src/explain/steps.js'
 import type { Feature } from '../src/shared/index.js'
 import type { Change } from '../src/changes/operations.js'
 import type { Position } from '../src/store/records.js'
-import { layout, type DiagramEdge, type Graph } from './graphs.js'
+import { drawn, layout, type DiagramEdge, type Graph } from './graphs.js'
 
 function wire(id: string, source: string, target: string, label?: string, planned = false): DiagramEdge {
   return { id, source, target, label, type: 'routed',
@@ -31,7 +31,7 @@ export function withPlans(graph: Graph, view: string, feature: string | undefine
   const waiting = new Map<string, Change[]>()
   let plans = false
   for (const change of changes) {
-    if (change.state === 'done' || change.state === 'matches_code') continue
+    if (!drawn(change)) continue
     const op = change.operation
     const id = 'plan:' + change.id
     let source: string | undefined, target: string | undefined

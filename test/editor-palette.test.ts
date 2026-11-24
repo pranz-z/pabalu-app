@@ -41,6 +41,7 @@ test('shapes become the right planned change, and bad input becomes nothing', ()
   expect(shapeOperation('script', { name: 'db:seed' })).toEqual({ kind: 'add_script', name: 'db:seed' })
   expect(shapeOperation('ci-step', { name: '', onto: { id: 'script:lint', kind: 'script', name: 'lint', planned: false } })).toEqual({ kind: 'add_ci_step', script: 'lint' })
   expect(shapeOperation('note', { name: 'x', text: 'Check it', onto: table('Class') })).toEqual({ kind: 'note', target: { kind: 'model', id: 'Class' }, text: 'Check it' })
+  expect(shapeOperation('note', { name: 'x', text: 'Check it', onto: { ...table('Class2'), planned: true, changeId: '3abe0de7-38e9-4e1f-83cc-e12a93353b0a' } })).toEqual({ kind: 'note', target: { kind: 'plan', id: '3abe0de7-38e9-4e1f-83cc-e12a93353b0a' }, text: 'Check it' })
   expect(shapeOperation('note', { name: 'x', text: 'Check it', onto: page('/classes') })).toEqual({ kind: 'note', target: { kind: 'page', id: 'app/classes/page.tsx' }, text: 'Check it' })
 })
 

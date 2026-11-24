@@ -74,7 +74,8 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
     const layout = viewport.closest('.diagram-layout')
     const update = () => {
       if (layout) {
-        const top = layout.getBoundingClientRect().top + window.scrollY + viewport.offsetTop
+        // Where the canvas starts on the page, whatever sits above it (the editor toolbar, banners).
+        const top = viewport.getBoundingClientRect().top + window.scrollY
         viewport.style.setProperty('--canvas-top', Math.max(0, top) + 'px')
       }
       const width = viewport.clientWidth, height = viewport.clientHeight

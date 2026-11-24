@@ -1,6 +1,6 @@
 /** The draw.io-style toolbar across the top of the editor. */
-export function Toolbar({ canUndo, canRedo, tool, snap, notice, onUndo, onRedo, onTool, onSnap, onZoom, onFit, onCopyAgent, onChecklist }: {
-  canUndo: boolean; canRedo: boolean; tool: 'select' | 'connect'; snap: boolean; notice: string
+export function Toolbar({ canUndo, canRedo, tool, snap, notice, busy, onUndo, onRedo, onTool, onSnap, onZoom, onFit, onCopyAgent, onChecklist }: {
+  busy: boolean; canUndo: boolean; canRedo: boolean; tool: 'select' | 'connect'; snap: boolean; notice: string
   onUndo(): void; onRedo(): void; onTool(tool: 'select' | 'connect'): void; onSnap(snap: boolean): void
   onZoom(percent: number): void; onFit(): void; onCopyAgent(): void; onChecklist(): void
 }) {
@@ -16,7 +16,7 @@ export function Toolbar({ canUndo, canRedo, tool, snap, notice, onUndo, onRedo, 
     <button type="button" onClick={onFit}>Fit</button>
     <label className="editor-check"><input type="checkbox" checked={snap} onChange={event => onSnap(event.target.checked)} /> Grid</label>
     <span className="editor-spacer" />
-    {notice && <span className="editor-notice" role="status">{notice}</span>}
+    {busy ? <span className="editor-working" role="status">Working… checking the code</span> : notice && <span className="editor-notice" role="status">{notice}</span>}
     <button type="button" className="primary" onClick={onCopyAgent}>Copy for agent</button>
     <button type="button" onClick={onChecklist}>Export checklist</button>
   </div>

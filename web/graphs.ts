@@ -18,6 +18,9 @@ export type Selection =
 type Card = { title: string; planned?: boolean; connectable?: boolean; movable?: boolean; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void
   /** Set by the editor canvas. */
   freeDrag?: boolean; renaming?: boolean; beginRename?: () => void; rename?: (name: string) => void; cancelRename?: () => void }
+/** A planned change stays on the diagram until the code shows it. One marked done by hand that the code does not show stays too, so it is never dropped quietly. */
+export const drawn = (change: Change) => change.state !== 'matches_code' && !(change.state === 'done' && !change.detail)
+
 export type DiagramNode = Node<Card, 'card'>
 export type DiagramEdge = Edge<{ points: Point[]; x?: number; y?: number }, 'routed'>
 export type Graph = { nodes: DiagramNode[]; edges: DiagramEdge[]; initial(width: number, height?: number): Viewport; scrollHeight?(width: number): number; steps?: TeachingStep[] }
@@ -373,7 +376,7 @@ export function structureGraph(view: StructureView, focus: string, dense: boolea
       { dashed: !link.use.shows && !link.use.saves, faded, bold: !!focus && !faded, use: link.use }))
   }
   // Plans that are not built yet.
-  for (const change of changes.filter(item => item.state !== 'done' && item.state !== 'matches_code')) {
+  for (const change of changes.filter(drawn)) {
     const op = change.operation
     if (op.kind !== 'add_shared_file') continue
     const area = view.areas.find(item => item.pages.some(page => page.route === op.route))?.id ?? areaIdOf(op.route)
@@ -441,7 +444,7 @@ export function pipelineGraph(pipeline: Pipeline, dense: boolean, changes: Chang
       detail: [script.runBy.length ? 'run by ' + countOf(script.runBy.length, 'step') : 'not run by CI', shortened(script.command, 50)].filter(Boolean).join('\n') } })
     bottom.push(id)
   }
-  const planned = changes.filter(change => change.state !== 'done' && change.state !== 'matches_code')
+  const planned = changes.filter(drawn)
   for (const change of planned) {
     const op = change.operation
     if (op.kind !== 'add_script') continue
@@ -505,7 +508,7 @@ export function infrastructureGraph(infra: Infrastructure, dense: boolean, chang
     lower.push(id)
     edges.push(systemWire('uses:' + id, 'app', id, 'uses'))
   }
-  for (const change of changes.filter(item => item.state !== 'done' && item.state !== 'matches_code')) {
+  for (const change of changes.filter(drawn)) {
     const op = change.operation
     if (op.kind !== 'add_service') continue
     const id = 'plan-service:' + change.id
@@ -552,7 +555,7 @@ export function pageFlowGraph(flow: PageFlow, dense: boolean, changes: Change[] 
       { dashed: arrow.kind === 'maySave' || arrow.kind === 'mayShow', use: kindUse(arrow.kind) }))
   }
   // Plans that are not built yet.
-  for (const change of changes.filter(item => item.state !== 'done' && item.state !== 'matches_code')) {
+  for (const change of changes.filter(drawn)) {
     const op = change.operation
     if (op.kind === 'add_outside_call' && op.route === flow.page.route) {
       cards.push({ id: 'plan-call:' + change.id, data: { title: shortened(op.service, 60), detail: 'Planned outside call', planned: true, selection: { kind: 'plan', id: change.id } } })
@@ -597,7 +600,7 @@ export function areaGraph(view: SystemView, areaId: string, dense: boolean, chan
       { dashed: !link.use.shows && !link.use.saves, use: link.use }))
   }
   // Plans that are not built yet.
-  const waiting = changes.filter(change => change.state !== 'done' && change.state !== 'matches_code')
+  const waiting = changes.filter(drawn)
   for (const change of waiting) {
     const op = change.operation
     if (op.kind !== 'add_page' || pageIds.has(op.route) || areaIdOf(op.route) !== areaId) continue

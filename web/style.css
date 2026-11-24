@@ -380,3 +380,4 @@ button, input:not([type=checkbox], [type=color], [type=range]), select { min-hei
   .editor-palette-items { flex-direction: row; flex-wrap: wrap; }
   .editor-notice { max-width: 100%; }
 }
+.editor-working { color: var(--muted); }
