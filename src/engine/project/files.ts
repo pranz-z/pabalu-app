@@ -7,6 +7,11 @@ import { laravelSource } from '../laravel/index.js'
 import { postgresMigration, supabaseSql } from '../supabase/files.js'
 
 export const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/i
+/** Config files that say where an app is set up to run. They are kept apart from the source files. */
+const configName = /^(?:wrangler\.(?:jsonc?|toml)|vercel\.json|netlify\.toml|fly\.toml|render\.yaml|railway\.(?:json|toml)|dockerfile|docker-compose\.ya?ml|compose\.ya?ml)$/i
+/** The only `.env` files that are read, and only for the names in them. */
+const envExample = /^\.env\.(?:example|sample|template|dist)$/i
+const configLimit = 200_000
 const skip = new Set(['.git', 'node_modules', '.next', '.output', '.nuxt', '.turbo', '.vercel', '.pabalu', 'dist', 'build', 'out', 'coverage'])
 
 export function inside(root: string, target: string) {
@@ -17,6 +22,7 @@ export function inside(root: string, target: string) {
 
 export async function discover(root: string, diagnostics: Diagnostic[], fixedRoot = false) {
   const files = new Map<string, string>()
+  const config = new Map<string, string>()
   const canonicalRoot = await realpath(resolve(root))
   if (fixedRoot && canonicalRoot !== root) throw new Error('The project root changed.')
   root = canonicalRoot
@@ -57,7 +63,7 @@ export async function discover(root: string, diagnostics: Diagnostic[], fixedRoo
       const entries = await readdir(absolute, { withFileTypes: true })
       for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
         const lower = entry.name.toLowerCase()
-        if (lower.startsWith('.env') || skip.has(lower) || entry.isSymbolicLink() ||
+        if ((lower.startsWith('.env') && !envExample.test(lower)) || skip.has(lower) || entry.isSymbolicLink() ||
             (lower === 'vendor' && !prefix && entries.some(item => item.name === 'composer.json'))) continue
         const path = prefix + entry.name
         const directory = entry.isDirectory()
@@ -71,11 +77,14 @@ export async function discover(root: string, diagnostics: Diagnostic[], fixedRoo
         else if (entry.isFile() && (sourceExtension.test(path) || path.endsWith('.prisma') || supabaseSql(path) || postgresMigration.test(path) || /(?:^|\/)supabase\/migrations\/[^/]+\.sql$/i.test(path) || path === 'tsconfig.json' || path === 'jsconfig.json' || path === 'package.json' || path === 'composer.json' || laravelSource.test(path))) {
           const content = await read(path)
           if (content !== undefined) files.set(path, content)
+        } else if (entry.isFile() && ((prefix.split('/').length <= 2 && (configName.test(lower) || envExample.test(lower))) || path === 'supabase/config.toml')) {
+          const content = await read(path)
+          if (content !== undefined) config.set(path, content.slice(0, configLimit))
         }
       }
     } catch {
       diagnostics.push({ file: directory || '.', line: 1, message: 'Unable to list project directory' })
     }
   }
-  return { root, files: new Map([...files].sort(([a], [b]) => a.localeCompare(b))) }
+  return { root, files: new Map([...files].sort(([a], [b]) => a.localeCompare(b))), config: new Map([...config].sort(([a], [b]) => a.localeCompare(b))) }
 }

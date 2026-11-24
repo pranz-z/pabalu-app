@@ -8,6 +8,7 @@ import { scanLaravel } from './laravel/index.js'
 import { discoverEntries } from './entries/index.js'
 import { compiler, location } from './project/compiler.js'
 import { discover, sourceExtension } from './project/files.js'
+import { readInfrastructure } from './infrastructure/index.js'
 import { accessedKey, importSite } from './project/syntax.js'
 import { readSchema } from './schema/index.js'
 import { readSupabase } from './supabase/catalog.js'
@@ -31,19 +32,25 @@ export interface ShardResult {
 
 export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<string, string>) => void, fixedRoot = false, options: ScanOptions = {}): Promise<ProjectFacts> {
   const diagnostics: ProjectFacts['diagnostics'] = []
-  const { files } = await discover(root, diagnostics, fixedRoot)
+  const { files, config } = await discover(root, diagnostics, fixedRoot)
   onFiles?.(files)
   const workers = workerCount(files, options.workers)
   if (workers > 1) {
     try {
       const facts = await inWorkers(files, diagnostics, workers)
       options.onWorkers?.(workers)
-      return facts
+      return withInfrastructure(facts, files, config)
     } catch {
       // A worker that fails or can't start leaves the scan to this thread.
     }
   }
-  return finish(await analyze(files, [...diagnostics], () => true))
+  return withInfrastructure(finish(await analyze(files, [...diagnostics], () => true)), files, config)
+}
+
+/** Config files never reach the feature analysis. The reader runs once, after it, in this thread. */
+function withInfrastructure(facts: ProjectFacts, files: ReadonlyMap<string, string>, config: ReadonlyMap<string, string>) {
+  facts.infrastructure = readInfrastructure(files, config, facts.stack)
+  return facts
 }
 
 function workerCount(files: ReadonlyMap<string, string>, requested: number | undefined) {
