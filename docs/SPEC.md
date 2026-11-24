@@ -98,8 +98,9 @@ Each diagram has a templated summary: who triggers it, what it reads and writes,
 
 1. System: the whole app in about a dozen boxes. Pages grouped into areas by URL segment, tables grouped by their declared links, and the outside effects Pabalu does not follow. Opening an area shows its pages and the tables each one shows or saves. Effects the database adds are "may" and drawn dashed; unknown effects are counted on every area. Names and page moves are saved labels. No features or helper functions here.
 2. Data flow of one page: opened from a page in the System view. The page is one box, with who triggers it, the tables it shows and saves (reads point toward the page, saves away), and the outside calls it makes. Effects the database adds are "may" and dashed. An outside call says only "calls"; Pabalu does not know what is sent or received.
-3. Database: ERD.
-4. One flowchart per feature.
+3. Structure: the whole app in three layers. Areas, the shared files their traced code goes through, and the data those files read and save. An arrow from an area to a file means traced code goes through it, never that it imports it. Above about a dozen files they group by folder. Components and helpers that no traced feature reaches are not shown.
+4. Database: ERD.
+5. One flowchart per feature.
 
 Never a hairball: focus, search and progressive disclosure for large projects.
 
