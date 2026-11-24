@@ -22,6 +22,7 @@ const flowKinds = ['add_step', 'remove_step', 'reconnect_step'] as const
 const pageKinds = ['add_page', 'connect_page', 'add_outside_call'] as const
 const sharedKinds = ['add_shared_file'] as const
 const infraKinds = ['add_service'] as const
+const pipelineKinds = ['add_script', 'add_ci_step'] as const
 
 export type Connection = { from: string; to: string; key: number }
 /** The address of the page a connection starts from, in the area view. */
@@ -30,7 +31,7 @@ function pageRoute(from: string, facts: ProjectFacts) {
   return from.startsWith('page:') ? facts.pages.find(page => page.file === from.slice('page:'.length))?.route ?? '' : ''
 }
 type Editing = {
-  view: 'database' | 'feature' | 'map' | 'structure' | 'infrastructure'
+  view: 'database' | 'feature' | 'map' | 'structure' | 'infrastructure' | 'pipeline'
   facts: ProjectFacts
   feature?: Feature
   table?: string
@@ -100,7 +101,7 @@ export function DesignPanel({ actions, selectedPlan, ...props }: Editing & { act
 }
 
 function EditForm({ view, facts, feature, table: selected, route: openRoute, after, target, connection, actions }: Editing & { actions: WorkspaceActions }) {
-  const available: Operation['kind'][] = view === 'database' ? [...schemaKinds] : view === 'feature' && feature ? [...flowKinds] : view === 'map' ? [...pageKinds] : view === 'structure' ? [...sharedKinds] : view === 'infrastructure' ? [...infraKinds] : []
+  const available: Operation['kind'][] = view === 'database' ? [...schemaKinds] : view === 'feature' && feature ? [...flowKinds] : view === 'map' ? [...pageKinds] : view === 'structure' ? [...sharedKinds] : view === 'infrastructure' ? [...infraKinds] : view === 'pipeline' ? [...pipelineKinds] : []
   if (target) available.push('note')
   const [kind, setKind] = useState<Operation['kind'] | undefined>(connection ? view === 'database' ? 'add_relation' : view === 'map' ? 'connect_page' : 'reconnect_step' : view === 'map' && openRoute ? 'add_outside_call' : after ? 'add_step' : undefined)
   const [table, setTable] = useState(connection?.from ?? selected ?? facts.models.find(model => model.kind === 'model')?.name ?? '')
@@ -142,6 +143,8 @@ function EditForm({ view, facts, feature, table: selected, route: openRoute, aft
       case 'reconnect_step':
         operation = { kind: chosen, feature: feature!.id, from, previous: text('previous'), to: text('to') }; break
       case 'add_page': operation = { kind: chosen, route: text('route') }; break
+      case 'add_script': operation = { kind: chosen, name: text('scriptName') }; break
+      case 'add_ci_step': operation = { kind: chosen, script: text('scriptName') }; break
       case 'add_service': operation = { kind: chosen, name: text('serviceName') }; break
       case 'add_shared_file': operation = { kind: chosen, route: text('route'), file: text('file') }; break
       case 'add_outside_call': operation = { kind: chosen, route: text('route'), service: text('service') }; break
@@ -182,6 +185,7 @@ function EditForm({ view, facts, feature, table: selected, route: openRoute, aft
     {(chosen === 'add_page' || chosen === 'connect_page' || chosen === 'add_outside_call' || chosen === 'add_shared_file') && <label>Page address <input name="route" required maxLength={512} pattern="/[^\s]*"
       placeholder="/classes" defaultValue={chosen === 'connect_page' && connection ? pageRoute(connection.from, facts) : chosen === 'add_page' ? '' : openRoute ?? ''} list="known-routes" />
       <datalist id="known-routes">{[...new Set(facts.pages.map(page => page.route))].map(route => <option key={route} value={route} />)}</datalist></label>}
+    {(chosen === 'add_script' || chosen === 'add_ci_step') && <label>Script name <input name="scriptName" required maxLength={60} placeholder={chosen === 'add_script' ? 'db:seed' : 'lint'} /></label>}
     {chosen === 'add_service' && <label>Service name <input name="serviceName" required maxLength={60} placeholder="stripe" /></label>}
     {chosen === 'add_shared_file' && <label>File path <input name="file" required maxLength={200} placeholder="lib/emails.ts" /></label>}
     {chosen === 'add_outside_call' && <label>Service name <input name="service" required maxLength={60} placeholder="stripe" /></label>}

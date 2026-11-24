@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest'
 import type { Feature, FlowNode, ProjectFacts } from '../src/shared/index.js'
-import { areaGraph, databaseGraph, flowGraph, infrastructureGraph, pageFlowGraph, structureGraph, systemGraph } from '../web/graphs.js'
+import { areaGraph, databaseGraph, flowGraph, infrastructureGraph, pageFlowGraph, pipelineGraph, structureGraph, systemGraph } from '../web/graphs.js'
 import { variablesFor } from '../src/engine/infrastructure/index.js'
-import type { Infrastructure } from '../src/shared/index.js'
+import type { Infrastructure, Pipeline } from '../src/shared/index.js'
 import { structureView } from '../src/explain/structure.js'
 import { pageFlow } from '../src/explain/pageflow.js'
 import { systemView } from '../src/shared/system.js'
@@ -274,4 +274,78 @@ test('a service that is also the database is drawn once, and database warnings s
   expect(graph.nodes.some(node => node.id === 'service:supabase')).toBe(false)
   expect(graph.nodes.find(node => node.id === 'database:supabase')!.data.hasUnknown).toBe(true)
   expect(graph.nodes.find(node => node.id === 'database:pg')!.data.hasUnknown).toBeFalsy()
+})
+
+const workflowFile = '.github/workflows/ci.yml'
+const pipeline = (extra: Partial<Pipeline> = {}): Pipeline => ({
+  workflows: [{
+    file: workflowFile, name: 'CI', readable: true,
+    triggers: [{ kind: 'push', label: 'push to main', detail: 'main', line: 2 }, { kind: 'pull_request', label: 'pull request', line: 3 }],
+    jobs: [
+      { id: 'verify', name: 'Verify', runsOn: ['ubuntu-latest'], timeoutMinutes: 20, needs: [], matrix: false, line: 6, steps: [
+        { uses: 'actions/checkout@v4', line: 8, scripts: [], secrets: [] }, { name: 'Lint', run: 'npm run lint', line: 9, scripts: ['lint'], secrets: [] }] },
+      { id: 'e2e', name: 'E2E', runsOn: ['ubuntu-latest'], needs: ['verify'], matrix: false, line: 12, steps: [{ run: 'npm run test:e2e', line: 14, scripts: ['test:e2e'], secrets: [] }] },
+    ],
+  }],
+  scripts: [{ name: 'lint', command: 'eslint .', runBy: [{ file: workflowFile, job: 'verify', step: 1 }] }, { name: 'dev', command: 'next dev', runBy: [] }],
+  schedules: [], unreadFiles: [], ...extra,
+})
+const planScript = (id: string, state: string, name: string) => ({ id, state, operation: { kind: 'add_script', name } } as unknown as Change)
+const planStep = (id: string, state: string, script: string) => ({ id, state, operation: { kind: 'add_ci_step', script } } as unknown as Change)
+
+test('the pipeline draws triggers, jobs and scripts in rows with starts, after and runs arrows', () => {
+  const graph = pipelineGraph(pipeline(), false)
+  const ids = graph.nodes.map(node => node.id)
+  expect(ids).toEqual(expect.arrayContaining(['trigger:' + workflowFile + ':0', 'trigger:' + workflowFile + ':1', 'job:' + workflowFile + '#verify', 'job:' + workflowFile + '#e2e', 'script:lint', 'script:dev']))
+  const y = (id: string) => graph.nodes.find(node => node.id === id)!.position.y
+  expect(y('trigger:' + workflowFile + ':0')).toBeLessThan(y('job:' + workflowFile + '#verify'))
+  expect(y('job:' + workflowFile + '#verify')).toBeLessThan(y('script:lint'))
+  const edge = (source: string, target: string) => graph.edges.find(item => item.source === source && item.target === target)?.label
+  expect(edge('trigger:' + workflowFile + ':1', 'job:' + workflowFile + '#verify')).toBe('starts')
+  expect(edge('trigger:' + workflowFile + ':0', 'job:' + workflowFile + '#e2e')).toBeUndefined()
+  expect(edge('job:' + workflowFile + '#verify', 'job:' + workflowFile + '#e2e')).toBe('after')
+  expect(edge('job:' + workflowFile + '#verify', 'script:lint')).toBe('runs')
+  expect(graph.nodes.find(node => node.id === 'job:' + workflowFile + '#verify')!.data.detail).toContain('ubuntu-latest · 20 min · 2 steps')
+})
+
+test('a script no step runs says so', () => {
+  const graph = pipelineGraph(pipeline(), false)
+  expect(graph.nodes.find(node => node.id === 'script:dev')!.data.detail).toContain('not run by CI')
+  expect(graph.nodes.find(node => node.id === 'script:lint')!.data.detail).not.toContain('not run by CI')
+})
+
+test('a step running a script that is not in package.json is shown with the warning', () => {
+  const base = pipeline()
+  base.workflows[0].jobs[0].steps.push({ run: 'npm run missing', line: 10, scripts: ['missing'], secrets: [] })
+  const node = pipelineGraph(base, false).nodes.find(item => item.id === 'job:' + workflowFile + '#verify')!
+  expect(node.data.hasUnknown).toBe(true)
+  expect(node.data.detail).toContain('runs missing, which is not in package.json')
+})
+
+test('no workflow reads not found and an unreadable one is dashed', () => {
+  const none = pipelineGraph(pipeline({ workflows: [] }), false)
+  expect(none.nodes.find(node => node.id === 'workflow:none')!.data).toMatchObject({ planned: true, detail: 'No CI workflow found in config' })
+  const bad = pipelineGraph(pipeline({ workflows: [{ file: '.github/workflows/bad.yml', name: 'bad.yml', triggers: [], jobs: [], readable: false }], unreadFiles: ['.github/workflows/bad.yml'] }), false)
+  expect(bad.nodes.find(node => node.id === 'workflow:.github/workflows/bad.yml')!.data).toMatchObject({ planned: true, detail: 'could not be read' })
+  expect(bad.nodes.some(node => node.id === 'workflow:none')).toBe(false)
+})
+
+test('schedules from config files appear as boxes and workflow schedules are not repeated', () => {
+  const graph = pipelineGraph(pipeline({ schedules: [
+    { source: 'vercel', file: 'vercel.json', cron: '0 3 * * *', label: 'every day at 03:00 UTC', target: '/api/x', line: 3 },
+    { source: 'workflow', file: workflowFile, cron: '0 1 * * *', label: 'every day at 01:00 UTC', line: 4 },
+  ] }), false)
+  const boxes = graph.nodes.filter(node => node.id.startsWith('schedule:'))
+  expect(boxes).toHaveLength(1)
+  expect(boxes[0].data.title).toBe('every day at 03:00 UTC')
+  expect(boxes[0].data.detail).toContain('/api/x')
+})
+
+test('a planned script and a planned CI step are dashed boxes, until they match', () => {
+  const planned = pipelineGraph(pipeline(), false, [planScript('s1', 'ready', 'db:seed'), planStep('c1', 'ready', 'dev'), planStep('c2', 'ready', 'db:seed'), planScript('s2', 'matches_code', 'x'), planStep('c3', 'matches_code', 'lint')])
+  expect(planned.nodes.find(node => node.id === 'plan-script:s1')?.data).toMatchObject({ planned: true, title: 'db:seed', detail: 'Planned script' })
+  expect(planned.nodes.find(node => node.id === 'plan-ci:c1')?.data).toMatchObject({ planned: true, detail: 'Planned CI step' })
+  expect(planned.edges).toContainEqual(expect.objectContaining({ source: 'plan-ci:c1', target: 'script:dev', label: 'would run' }))
+  expect(planned.edges).toContainEqual(expect.objectContaining({ source: 'plan-ci:c2', target: 'plan-script:s1', label: 'would run' }))
+  expect(planned.nodes.some(node => node.id === 'plan-script:s2' || node.id === 'plan-ci:c3')).toBe(false)
 })

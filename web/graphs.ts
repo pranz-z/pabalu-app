@@ -9,11 +9,11 @@ import { areaIdOf, type LinkUse, type SystemView } from '../src/shared/system.js
 import type { FlowKind, PageFlow } from '../src/explain/pageflow.js'
 import type { StructureView } from '../src/explain/structure.js'
 import { variablesFor } from '../src/engine/infrastructure/index.js'
-import type { Infrastructure } from '../src/shared/index.js'
+import type { Infrastructure, Pipeline } from '../src/shared/index.js'
 
 export type Selection =
   | { kind: 'step'; ids: string[] } | { kind: 'step-summary'; id: string }
-  | { kind: 'feature' | 'model' | 'group' | 'page' | 'plan' | 'data-group' | 'outside' | 'file' | 'folder' | 'infra'; id: string }
+  | { kind: 'feature' | 'model' | 'group' | 'page' | 'plan' | 'data-group' | 'outside' | 'file' | 'folder' | 'infra' | 'pipeline'; id: string }
 
 type Card = { title: string; planned?: boolean; connectable?: boolean; movable?: boolean; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void }
 export type DiagramNode = Node<Card, 'card'>
@@ -386,6 +386,77 @@ export function structureGraph(view: StructureView, focus: string, dense: boolea
     edges.push(systemWire('plan:' + change.id, area, 'plan-file:' + change.id, 'goes through', { dashed: true }))
   }
   const rows = [...chunks(view.areas.map(area => area.id), 5), ...chunks(middle, 5), ...chunks(view.groups.map(group => 'group:' + group.id), 5)]
+  return layout(cards, edges, dense, 'system', undefined, undefined, inRows(rows))
+}
+
+/** Triggers, the jobs they start and the scripts the jobs run, as the workflow files say. It says nothing about whether a run passed. */
+export function pipelineGraph(pipeline: Pipeline, dense: boolean, changes: Change[] = []) {
+  const cards: { id: string; data: Card }[] = []
+  const edges: DiagramEdge[] = []
+  const top: string[] = [], middle: string[] = [], bottom: string[] = []
+  const known = new Set(pipeline.scripts.map(script => script.name))
+  const jobId = (file: string, id: string) => 'job:' + file + '#' + id
+  const stepName = (step: { name?: string; uses?: string; run?: string }) => shortened(step.name ?? step.uses ?? step.run ?? 'step', 32)
+  for (const workflow of pipeline.workflows) {
+    if (!workflow.readable) {
+      const id = 'workflow:' + workflow.file
+      cards.push({ id, data: { title: shortened(workflow.name, 60), detail: 'could not be read', planned: true, selection: { kind: 'pipeline', id } } })
+      middle.push(id)
+      continue
+    }
+    const starters = workflow.jobs.filter(job => !job.needs.length)
+    workflow.triggers.forEach((trigger, index) => {
+      const id = 'trigger:' + workflow.file + ':' + index
+      cards.push({ id, data: { title: shortened(trigger.label, 60), detail: workflow.name, selection: { kind: 'pipeline', id } } })
+      top.push(id)
+      for (const job of starters) edges.push(systemWire('starts:' + id + ':' + job.id, id, jobId(workflow.file, job.id), 'starts'))
+    })
+    for (const job of workflow.jobs) {
+      const id = jobId(workflow.file, job.id)
+      const shown = job.steps.slice(0, 8).map(stepName).join(' \u2192 ') + (job.steps.length > 8 ? ' \u2192 +' + (job.steps.length - 8) + ' more' : '')
+      const run = [...new Set(job.steps.flatMap(step => step.scripts))]
+      const missing = run.filter(name => !known.has(name))
+      cards.push({ id, data: { title: shortened(job.name, 60), hasUnknown: missing.length > 0, selection: { kind: 'pipeline', id },
+        detail: [[job.runsOn.join(', '), job.timeoutMinutes ? job.timeoutMinutes + ' min' : '', job.matrix ? 'matrix' : '', countOf(job.steps.length, 'step')].filter(Boolean).join(' \u00b7 '),
+          shown, ...missing.map(name => 'runs ' + name + ', which is not in package.json')].filter(Boolean).join('\n') } })
+      middle.push(id)
+      for (const need of job.needs) edges.push(systemWire('after:' + id + ':' + need, jobId(workflow.file, need), id, 'after'))
+      for (const name of run.filter(item => known.has(item))) edges.push(systemWire('runs:' + id + ':' + name, id, 'script:' + name, 'runs'))
+    }
+  }
+  if (!pipeline.workflows.length) {
+    cards.push({ id: 'workflow:none', data: { title: 'CI', detail: 'No CI workflow found in config', planned: true, selection: { kind: 'pipeline', id: 'workflow:none' } } })
+    middle.push('workflow:none')
+  }
+  pipeline.schedules.filter(item => item.source !== 'workflow').forEach((item, index) => {
+    const id = 'schedule:' + index
+    cards.push({ id, data: { title: shortened(item.label, 60), detail: [item.source, item.target].filter(Boolean).join(' \u00b7 '), selection: { kind: 'pipeline', id } } })
+    top.push(id)
+  })
+  for (const script of pipeline.scripts) {
+    const id = 'script:' + script.name
+    cards.push({ id, data: { title: shortened(script.name, 60), selection: { kind: 'pipeline', id },
+      detail: [script.runBy.length ? 'run by ' + countOf(script.runBy.length, 'step') : 'not run by CI', shortened(script.command, 50)].filter(Boolean).join('\n') } })
+    bottom.push(id)
+  }
+  const planned = changes.filter(change => change.state !== 'done' && change.state !== 'matches_code')
+  for (const change of planned) {
+    const op = change.operation
+    if (op.kind !== 'add_script') continue
+    cards.push({ id: 'plan-script:' + change.id, data: { title: shortened(op.name, 60), detail: 'Planned script', planned: true, selection: { kind: 'plan', id: change.id } } })
+    bottom.push('plan-script:' + change.id)
+  }
+  for (const change of planned) {
+    const op = change.operation
+    if (op.kind !== 'add_ci_step') continue
+    const id = 'plan-ci:' + change.id
+    cards.push({ id, data: { title: shortened('CI step: ' + op.script, 60), detail: 'Planned CI step', planned: true, selection: { kind: 'plan', id: change.id } } })
+    middle.push(id)
+    const target = known.has(op.script) ? 'script:' + op.script : planned.find(item => item.operation.kind === 'add_script' && item.operation.name === op.script)
+    const to = typeof target === 'string' ? target : target ? 'plan-script:' + target.id : undefined
+    if (to) edges.push(systemWire('would:' + change.id, id, to, 'would run', { dashed: true }))
+  }
+  const rows = [...chunks(top, 5), ...chunks(middle, 5), ...chunks(bottom, 5)]
   return layout(cards, edges, dense, 'system', undefined, undefined, inRows(rows))
 }
 
