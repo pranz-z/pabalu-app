@@ -35,6 +35,8 @@ type Editing = {
   table?: string
   /** The address of the page whose data flow is open. */
   route?: string
+  /** A sequence message to add a step after. */
+  after?: { stepId: string; key: number }
   target?: NoteTarget
   connection?: Connection
 }
@@ -50,9 +52,9 @@ export function DesignPanel({ actions, selectedPlan, ...props }: Editing & { act
   return <section className="reading-block">
     <h2>Changes</h2>
     {data ? <>
-      <details className="change-creator" key={props.connection?.key} open={props.connection ? true : undefined}>
+      <details className="change-creator" key={props.connection?.key ?? props.after?.key} open={props.connection || props.after ? true : undefined}>
         <summary>Create a change</summary>
-        <EditForm key={JSON.stringify([props.view, props.feature?.id, props.table, props.route, props.connection?.key])} {...props} actions={actions} />
+        <EditForm key={JSON.stringify([props.view, props.feature?.id, props.table, props.route, props.after?.key, props.connection?.key])} {...props} actions={actions} />
       </details>
       {hasReady && <div className="agent-handoff">
         <p>Send this prompt to your connected agent to apply the ready changes.</p>
@@ -96,10 +98,10 @@ export function DesignPanel({ actions, selectedPlan, ...props }: Editing & { act
   </section>
 }
 
-function EditForm({ view, facts, feature, table: selected, route: openRoute, target, connection, actions }: Editing & { actions: WorkspaceActions }) {
+function EditForm({ view, facts, feature, table: selected, route: openRoute, after, target, connection, actions }: Editing & { actions: WorkspaceActions }) {
   const available: Operation['kind'][] = view === 'database' ? [...schemaKinds] : view === 'feature' && feature ? [...flowKinds] : view === 'map' ? [...pageKinds] : view === 'structure' ? [...sharedKinds] : []
   if (target) available.push('note')
-  const [kind, setKind] = useState<Operation['kind'] | undefined>(connection ? view === 'database' ? 'add_relation' : view === 'map' ? 'connect_page' : 'reconnect_step' : view === 'map' && openRoute ? 'add_outside_call' : undefined)
+  const [kind, setKind] = useState<Operation['kind'] | undefined>(connection ? view === 'database' ? 'add_relation' : view === 'map' ? 'connect_page' : 'reconnect_step' : view === 'map' && openRoute ? 'add_outside_call' : after ? 'add_step' : undefined)
   const [table, setTable] = useState(connection?.from ?? selected ?? facts.models.find(model => model.kind === 'model')?.name ?? '')
   const [from, setFrom] = useState(connection?.from ?? '')
   const chosen = kind && available.includes(kind) ? kind : available[0]
@@ -186,7 +188,7 @@ function EditForm({ view, facts, feature, table: selected, route: openRoute, tar
       <label>The page <select name="use"><option value="shows">shows this data</option><option value="saves">saves into it</option>
         <option value="shows_and_saves">shows and saves it</option></select></label>
     </>}
-    {chosen === 'add_step' && <label>After step <select name="after"><option value="">Start of flow</option>{stepOptions()}</select></label>}
+    {chosen === 'add_step' && <label>After step <select name="after" defaultValue={after?.stepId ?? ''}><option value="">Start of flow</option>{stepOptions()}</select></label>}
     {chosen === 'remove_step' && <label>Step <select name="step" required><option value="">Choose a step</option>
       {stepOptions(nodes.filter(node => node.kind !== 'entry').map(node => node.id))}</select></label>}
     {chosen === 'reconnect_step' && <>

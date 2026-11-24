@@ -15,6 +15,8 @@ import { useWorkspace } from './useWorkspace.js'
 import { Canvas } from './Canvas.js'
 import { areaGraph, databaseGraph, databaseHub, flowGraph, pageFlowGraph, structureGraph, systemGraph, type Selection } from './graphs.js'
 import { structureView } from '../src/explain/structure.js'
+import { featureSequence } from '../src/explain/sequence.js'
+import { Sequence } from './Sequence.js'
 import { StructureDetails } from './StructureDetails.js'
 import { systemView } from '../src/shared/system.js'
 import { SystemDetails } from './SystemDetails.js'
@@ -60,6 +62,9 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const flow = useMemo(() => view === 'map' && group && flowFile ? pageFlow(facts, flowFile, actions.data?.labels) : undefined,
     [view, group, flowFile, facts, labelsKey])
   const [openFolder, setOpenFolder] = useState('')
+  const [featureMode, setFeatureMode] = useState<'steps' | 'sequence'>('steps')
+  const [pick, setPick] = useState<{ id: string; index: number }>()
+  const [after, setAfter] = useState<{ stepId: string; key: number }>()
   const structure = useMemo(() => view === 'structure' ? structureView(facts, actions.data?.labels) : undefined, [view, facts, labelsKey])
   const hub = useMemo(() => databaseHub(facts), [facts])
   const [modelFocus, setModelFocus] = useState(resume?.model && facts.models.some(item => item.name === resume.model) ? resume.model : hub)
@@ -70,6 +75,9 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const feature = facts.features.find(feature => feature.id === featureId) ?? preferred
   const dense = mode === 'design'
   const editable = dense && !!project.workspaceId
+  const sequence = useMemo(() => view === 'feature' && featureMode === 'sequence' && feature ? featureSequence(feature) : undefined, [view, featureMode, feature])
+  const sequenceIndex = pick && pick.id === feature?.id ? pick.index : undefined
+  const sequenceItem = sequence && sequenceIndex !== undefined ? sequence.items[sequenceIndex] : undefined
   const graphKey = view === 'feature' ? 'feature:' + (feature?.id ?? '') : view === 'database' ? 'database' : view === 'structure' ? 'structure:' + openFolder : flow ? 'flow:' + flow.page.file : 'map:' + group
   const focusArea = (view === 'map' || view === 'structure') && selection?.kind === 'group' ? selection.id : ''
   const planChanges = (view === 'map' && group) || view === 'structure' ? actions.data?.changes : undefined
@@ -348,16 +356,24 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
                   <span className="muted">{graph.hiddenNeighbors} more connected models in All models</span>}
                 {facts.possibleRelations.length > 0 && <span className="legend"><i />Possible link</span>}
               </div>}
+              {view === 'feature' && feature && !guessing && <div className="diagram-toolbar">
+                <div className="button-row" role="group" aria-label="Diagram">
+                  <button aria-pressed={featureMode === 'steps'} onClick={() => setFeatureMode('steps')}>Steps</button>
+                  <button aria-pressed={featureMode === 'sequence'} onClick={() => setFeatureMode('sequence')}>Sequence</button>
+                </div>
+                {sequence && <span className="muted">In code order. {countOf(sequence.unknowns, 'unknown effect')}{sequence.otherChecks ? '; ' + countOf(sequence.otherChecks, 'other check') + ' left out' : ''}.</span>}
+              </div>}
               {view === 'feature' && expanded.size > 0 && <div className="diagram-toolbar"><button onClick={() => { setExpanded(new Set()); setSelection(undefined); setSupportingId('') }}>Collapse expanded steps</button></div>}
               {mode === 'learn' && view === 'feature' && showStory && <div className="learn-mobile-story">{story}</div>}
               {guessing && feature && <Guess key={feature.id} feature={feature} models={facts.models} onAnswer={answer => setAnswers({ ...answers, [feature.id]: answer })} />}
-              {!guessing && graph && <Canvas key={graphKey + ':' + mode} graph={graph} selected={selectedId}
+              {!guessing && sequence && <Sequence sequence={sequence} selected={sequenceIndex} onSelect={index => setPick({ id: feature!.id, index })} />}
+              {!guessing && graph && !sequence && <Canvas key={graphKey + ':' + mode} graph={graph} selected={selectedId}
                 onConnect={editable && !actions.busy && (view === 'database' || view === 'feature' || (view === 'map' && !!group)) ? connect : undefined}
                 onMove={editable && actions.data ? (node, position) => actions.act('layout', { graph: graphKey, node, position }) : undefined}
                 label={view === 'structure' ? 'Structure diagram' : view === 'map' ? 'System flowchart canvas' : view === 'database' ? 'Database diagram' : 'Feature flowchart'} onSelect={select} />}
             </div>
             <aside className="inspector" aria-label="Explanation and source">
-              {editable && <DesignPanel view={view} facts={facts} feature={feature} table={selectedModel?.name} route={flow?.page.route}
+              {editable && <DesignPanel view={view} facts={facts} feature={feature} table={selectedModel?.name} route={flow?.page.route} after={after}
                 target={noteTarget} actions={actions} connection={connection} selectedPlan={selection?.kind === 'plan' ? selection.id : undefined} />}
               {editable && actions.data && selectedId && position && <details className="reading-block">
                 <summary>Move selected box</summary>
@@ -386,6 +402,12 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
                   </section>}
                 </>}
               </>}
+              {sequenceItem && feature && <section className="reading-block">
+                <h2>Selected {sequenceItem.type}</h2>
+                <p>{sequenceItem.text}</p>
+                <Source project={project} site={{ file: sequenceItem.file ?? feature.file, line: sequenceItem.line ?? feature.line }} />
+                {editable && <button onClick={() => setAfter({ stepId: sequenceItem.stepId, key: (after?.key ?? 0) + 1 })}>Add a step after this</button>}
+              </section>}
               {view === 'structure' && structure && <StructureDetails structure={structure} facts={facts} selection={selection} onFeature={openFeature} />}
               {(view === 'map' || view === 'database') && <>
                 {settings.preferences.explanations !== 'off' && <section className="reading-block"><h2>{view === 'map' ? 'System summary' : 'Database summary'}</h2>
