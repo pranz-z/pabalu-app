@@ -47,7 +47,9 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const [connection, setConnection] = useState<Connection>()
   const [supportingId, setSupportingId] = useState('')
   const [expanded, setExpanded] = useState(new Set<string>())
-  const system = useMemo(() => systemView(facts, actions.data?.labels), [facts, actions.data?.labels])
+  // Keyed by content, so a refresh that changes nothing in the names does not redraw the diagram.
+  const labelsKey = JSON.stringify(actions.data?.labels)
+  const system = useMemo(() => systemView(facts, actions.data?.labels), [facts, labelsKey])
   const [openGroup, setGroup] = useState(resume?.group ?? '')
   // A saved area that no longer exists falls back to the overview.
   const group = system.areas.some(item => item.id === openGroup) ? openGroup : ''
@@ -310,6 +312,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
                 {group && <nav aria-label="Breadcrumb" className="button-row">
                   <button className="text-button" onClick={() => focusGroup('')}>App</button><span aria-hidden>▸</span>
                   <span aria-current="page">{system.areas.find(item => item.id === group)?.name}</span></nav>}
+                <span className="muted"><b style={{ color: '#2f6fed' }}>━</b> shows <b style={{ color: '#d9480f' }}>━</b> saves <b style={{ color: '#7048e8' }}>━</b> shows and saves; dashed means may</span>
                 {editable && !group && selection?.kind === 'group' && <button onClick={() => focusGroup(selection.id)}>Open {system.areas.find(item => item.id === selection.id)?.name ?? selection.id}</button>}
               </div>}
               {view === 'database' && facts.models.length > 0 && <div className="diagram-toolbar">

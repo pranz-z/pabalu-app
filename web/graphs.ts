@@ -42,13 +42,14 @@ function shortened(value: string, length: number) {
   return oneLine.length > length ? oneLine.slice(0, length - 1) + '…' : oneLine
 }
 
-export function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[], dense: boolean, place: 'flow' | 'map' | 'database' = 'map', focus?: string, initialFocus = focus): Graph {
+export function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[], dense: boolean, place: 'flow' | 'map' | 'database' | 'system' = 'map', focus?: string, initialFocus = focus,
+  arrange?: (nodes: DiagramNode[], edges: DiagramEdge[]) => void): Graph {
   const graph = new dagre.graphlib.Graph({ multigraph: true })
   const nodeGap = dense ? 28 : 40
   const rowGap = place === 'flow' || place === 'database' ? 40 : 55
   graph.setGraph({ rankdir: 'TB', nodesep: nodeGap, ranksep: rowGap, marginx: 0, marginy: 0 })
   const nodes: DiagramNode[] = cards.map(({ id, data }) => {
-    const width = data.terminal ? 132 : place === 'database' ? 194 : place === 'map' ? 170 : dense ? 208 : 232
+    const width = data.terminal ? 132 : place === 'database' ? 194 : place === 'map' || place === 'system' ? 170 : dense ? 208 : 232
     const inner = width - 30
     const titleFont = '700 14px system-ui'
     const detailFont = data.tone === 'model' ? '12px monospace' : '12px system-ui'
@@ -62,7 +63,9 @@ export function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[]
       { type: 'source', position: Position.Bottom, x: width / 2, y: height, width: 0, height: 0 },
     ] }
   })
-  if (place === 'flow' && layOutSpine(nodes, edges, rowGap)) {
+  if (arrange) {
+    arrange(nodes, edges)
+  } else if (place === 'flow' && layOutSpine(nodes, edges, rowGap)) {
     // The simple path has already been laid out.
   } else if (edges.length) {
     const levels = new Map<string, number>()
@@ -102,7 +105,7 @@ export function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[]
   const right = Math.max(0, ...nodes.map(node => node.position.x + node.width!), ...edges.flatMap(edge => edge.data?.points.map(point => point.x) ?? []))
   const bottom = Math.max(0, ...nodes.map(node => node.position.y + node.height!))
   const fit = (width: number) => Math.min(1, (width - 24) / Math.max(1, right - left))
-  const compact = nodes.length <= 18
+  const compact = nodes.length <= 18 || place === 'system'
   return {
     nodes, edges,
     ...(place === 'flow' && compact && { scrollHeight: (width: number) => Math.ceil(bottom * Math.max(0.25, fit(width)) + 65) }),
@@ -121,7 +124,7 @@ export function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[]
         return { x, y, zoom }
       }
       const top = nodes.reduce<DiagramNode | undefined>((best, node) => !best || node.position.y < best.position.y ? node : best, undefined)
-      const zoom = compact ? Math.max(place === 'flow' ? 0.25 : 0.62, fit(width)) : width < 340 ? 0.9 : 1
+      const zoom = compact ? Math.max(place === 'flow' || place === 'system' ? 0.25 : 0.62, fit(width)) : width < 340 ? 0.9 : 1
       const row = top && !edges.length && nodes.filter(node => node.position.y === top.position.y)
       const center = top ? width / 2 - (top.position.x + (top.width ?? 0) / 2) * zoom : 0
       const x = compact ? Math.max(12 - left * zoom, Math.min(center, width - 12 - right * zoom))
@@ -223,11 +226,42 @@ const usePhrase = (use: LinkUse) => [
   [use.mayShow && 'may show', use.maySave && 'may save'].filter(Boolean).join(', '),
 ].filter(Boolean).join(', ')
 
-function systemWire(id: string, source: string, target: string, label: string | undefined, options: { dashed?: boolean; faded?: boolean; bold?: boolean } = {}): DiagramEdge {
+// Blue shows, orange saves, purple both. Dashes and the words in the details say the same, so colour is never the only signal.
+const useColor = (use?: LinkUse) => !use ? 'var(--wire)' : use.shows && use.saves ? '#7048e8' : use.saves || use.maySave && !use.shows ? '#d9480f' : '#2f6fed'
+
+function systemWire(id: string, source: string, target: string, label: string | undefined, options: { dashed?: boolean; faded?: boolean; bold?: boolean; use?: LinkUse } = {}): DiagramEdge {
+  const color = useColor(options.use)
   return { id, source, target, label, type: 'routed',
-    markerEnd: { type: MarkerType.ArrowClosed, color: 'var(--wire)' },
-    style: { stroke: 'var(--wire)', strokeDasharray: options.dashed ? '7 5' : undefined, opacity: options.faded ? 0.18 : 1, strokeWidth: options.bold ? 2.6 : undefined },
+    markerEnd: { type: MarkerType.ArrowClosed, color },
+    style: { stroke: color, strokeDasharray: options.dashed ? '7 5' : undefined, opacity: options.faded ? 0.18 : 1, strokeWidth: options.bold ? 2.6 : undefined },
     labelStyle: { fill: 'var(--ink)', fontSize: 12 }, labelBgStyle: { fill: 'var(--surface)' },
+  }
+}
+
+const chunks = (ids: string[], most: number) => {
+  const rows = Math.max(1, Math.ceil(ids.length / most)), size = Math.ceil(ids.length / rows)
+  return Array.from({ length: rows }, (_, row) => ids.slice(row * size, (row + 1) * size)).filter(row => row.length)
+}
+
+/** Lays boxes out in centred rows with straight arrows, so a wide diagram wraps instead of shrinking. */
+function inRows(rows: string[][]) {
+  return (nodes: DiagramNode[], edges: DiagramEdge[]) => {
+    const byId = new Map(nodes.map(node => [node.id, node]))
+    const gapX = 28, gapY = 70
+    const span = (row: string[]) => row.reduce((total, id) => total + byId.get(id)!.width! + gapX, -gapX)
+    const widest = Math.max(0, ...rows.map(span))
+    let y = 0
+    for (const row of rows) {
+      let x = (widest - span(row)) / 2
+      for (const id of row) { const node = byId.get(id)!; node.position = { x, y }; x += node.width! + gapX }
+      y += Math.max(...row.map(id => byId.get(id)!.height!)) + gapY
+    }
+    for (const edge of edges) {
+      const from = byId.get(edge.source)!, to = byId.get(edge.target)!
+      const start = { x: from.position.x + from.width! / 2, y: from.position.y + from.height! }, end = { x: to.position.x + to.width! / 2, y: to.position.y }
+      // Labels sit nearer the table, where lines from different pages are apart.
+      edge.data = { points: [start, end], x: start.x + (end.x - start.x) * 0.72, y: start.y + (end.y - start.y) * 0.72 }
+    }
   }
 }
 
@@ -240,7 +274,7 @@ export function systemGraph(view: SystemView, focus: string, dense: boolean) {
       title: shortened(area.name, 60), hasUnknown: area.unknowns > 0,
       detail: [countOf(area.pages.length, 'page'), countOf(area.featureIds.length, 'feature'), ...(area.unknowns ? [countOf(area.unknowns, 'unknown effect')] : [])].join(' · '),
       selection: { kind: 'group', id: area.id } } })
-    if (area.id !== 'background') edges.push(systemWire('people:' + area.id, 'people', area.id, undefined, { faded: !!focus && focus !== area.id }))
+    if (area.id !== 'background') edges.push(systemWire('people:' + area.id, 'people', area.id, undefined, { faded: !focus || focus !== area.id }))
   }
   for (const group of view.groups) {
     cards.push({ id: 'group:' + group.id, data: {
@@ -252,13 +286,15 @@ export function systemGraph(view: SystemView, focus: string, dense: boolean) {
     cards.push({ id: 'outside:' + item.id, data: { title: shortened(item.label, 60), detail: 'Not followed by Pabalu', selection: { kind: 'outside', id: item.id } } })
   }
   for (const link of view.areaLinks) {
-    edges.push(systemWire('group:' + link.area + ':' + link.group, link.area, 'group:' + link.group, usePhrase(link.use),
-      { dashed: !link.use.shows && !link.use.saves, faded: !!focus && focus !== link.area, bold: !!focus && focus === link.area }))
+    edges.push(systemWire('group:' + link.area + ':' + link.group, link.area, 'group:' + link.group, focus === link.area ? usePhrase(link.use) : undefined,
+      { dashed: !link.use.shows && !link.use.saves, faded: !!focus && focus !== link.area, bold: !!focus && focus === link.area, use: link.use }))
   }
   for (const link of view.outsideLinks) {
     edges.push(systemWire('outside:' + link.area + ':' + link.outside, link.area, 'outside:' + link.outside, undefined, { dashed: true, faded: !!focus && focus !== link.area }))
   }
-  return layout(cards, edges, dense, 'map')
+  const areaIds = view.areas.map(area => area.id)
+  const rows = [['people'], ...chunks(areaIds, 5), ...chunks(view.groups.map(group => 'group:' + group.id), 5), ...chunks(view.outside.map(item => 'outside:' + item.id), 5)]
+  return layout(cards, edges, dense, 'system', undefined, undefined, inRows(rows))
 }
 
 /** One area opened up: its pages, the tables they show or save, and planned pages. */
@@ -286,7 +322,7 @@ export function areaGraph(view: SystemView, areaId: string, dense: boolean, chan
   for (const link of [...links].sort((a, b) => a.table.localeCompare(b.table))) {
     addTable(link.table)
     edges.push(systemWire('link:' + link.page + ':' + link.table, link.page ? 'page:' + link.page : 'entries', 'model:' + link.table, usePhrase(link.use),
-      { dashed: !link.use.shows && !link.use.saves }))
+      { dashed: !link.use.shows && !link.use.saves, use: link.use }))
   }
   // Plans that are not built yet.
   const waiting = changes.filter(change => change.state !== 'done' && change.state !== 'matches_code')
@@ -302,9 +338,12 @@ export function areaGraph(view: SystemView, areaId: string, dense: boolean, chan
     const source = op.kind === 'connect_page' ? pageIds.get(op.route) : undefined
     if (op.kind !== 'connect_page' || !source) continue
     addTable(op.table)
-    edges.push(systemWire('plan:' + change.id, source, 'model:' + op.table, op.use === 'shows_and_saves' ? 'shows and saves' : op.use, { dashed: true }))
+    edges.push(systemWire('plan:' + change.id, source, 'model:' + op.table, op.use === 'shows_and_saves' ? 'shows and saves' : op.use,
+      { dashed: true, use: { shows: op.use !== 'saves', saves: op.use !== 'shows', mayShow: false, maySave: false } }))
   }
-  return layout(cards, edges, dense, 'map')
+  const top = cards.filter(card => card.id.startsWith('page:') || card.id.startsWith('plan-page:') || card.id === 'entries').map(card => card.id)
+  const rows = [...chunks(top, 5), ...chunks(cards.filter(card => card.id.startsWith('model:')).map(card => card.id), 5)]
+  return layout(cards, edges, dense, 'system', undefined, undefined, inRows(rows))
 }
 
 function databaseNeighbors(facts: ProjectFacts) {

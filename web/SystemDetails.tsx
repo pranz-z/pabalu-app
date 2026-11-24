@@ -49,6 +49,12 @@ export function SystemDetails({ system, facts, selection, editable, actions, onF
       {area.sharedUnknowns > 0 && <p className="muted">{area.sharedUnknowns} of these belong to features that other areas also use, so they appear there too.</p>}
       {area.outside > 0 && <p className="muted">{countOf(area.outside, 'effect')} outside the database that Pabalu does not follow.</p>}
       <ul>{area.pages.map(item => <li key={item.file}>{item.route}</li>)}</ul>
+      {system.areaLinks.some(link => link.area === area.id) && <><h3>Data this area uses</h3>
+        <ul>{system.areaLinks.filter(link => link.area === area.id).map(link => <li key={link.group}>
+          {system.groups.find(item => item.id === link.group)?.name}: {[
+            link.use.shows && link.use.saves ? 'shows and saves' : link.use.shows ? 'shows' : link.use.saves ? 'saves' : '',
+            [link.use.mayShow && 'may show', link.use.maySave && 'may save'].filter(Boolean).join(', '),
+          ].filter(Boolean).join(', ')}</li>)}</ul></>}
       {editable && <NameForm key={area.id} current={area.name} label="Area name" busy={actions.busy} onSave={name => label({ kind: 'area', area: area.id, name })} />}
     </section>}
     {group && <section className="reading-block">

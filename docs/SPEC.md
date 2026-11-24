@@ -96,7 +96,7 @@ Each diagram has a templated summary: who triggers it, what it reads and writes,
 
 ## Diagrams
 
-1. App map: pages grouped by URL segment, their features, the tables those touch. No helper functions.
+1. System: the whole app in about a dozen boxes. Pages grouped into areas by URL segment, tables grouped by their declared links, and the outside effects Pabalu does not follow. Opening an area shows its pages and the tables each one shows or saves. Effects the database adds are "may" and drawn dashed; unknown effects are counted on every area. Names and page moves are saved labels. No features or helper functions here.
 2. Database: ERD.
 3. One flowchart per feature.
 

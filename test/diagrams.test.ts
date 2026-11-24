@@ -94,11 +94,11 @@ test('focusing an area fades the arrows of the others', () => {
 test('a may-save arrow is labelled, and dashed when nothing is certain', () => {
   const view = systemView(systemFacts())
   const lockGroup = view.groups.find(group => group.tables.includes('Lock'))!
-  const edge = systemGraph(view, '', false).edges.find(item => item.source === '/community' && item.target === 'group:' + lockGroup.id)!
+  const edge = systemGraph(view, '/community', false).edges.find(item => item.source === '/community' && item.target === 'group:' + lockGroup.id)!
   expect(edge.label).toContain('may save')
   const only = systemView({ ...systemFacts(), features: [{ ...feature('x'), id: 'x', writes: [{ model: 'Lock', op: 'create', conditional: false, via: 'cascade' as const }] }],
     pages: [gymPage('/only', ['x'])], models: [gymTable('Lock')], declaredRelations: [] })
-  const dashed = systemGraph(only, '', false).edges.find(item => item.target === 'group:Lock')!
+  const dashed = systemGraph(only, '/only', false).edges.find(item => item.target === 'group:Lock')!
   expect(dashed.label).toBe('may save')
   expect(dashed.style?.strokeDasharray).toBeTruthy()
 })

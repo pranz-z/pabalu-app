@@ -7,7 +7,7 @@ A developer at a laptop, often beside their editor, trying to understand code th
 A well-annotated technical manual: calm, exact, legible. The diagram and the explanation are the product. The chrome recedes.
 
 ## Layout
-- Desktop: narrow navigation (App map, Database, searchable Features, Unknowns), large canvas, explanation and source pane on the right.
+- Desktop: narrow navigation (System, Database, searchable Features, Unknowns), large canvas, explanation and source pane on the right.
 - Under 900px: navigation becomes a drawer and the pane moves below the canvas. Works at 375px without page-level horizontal scroll.
 - Learn gives the explanation room. Design gives the canvas room and shows the change list. Same data, one switch.
 

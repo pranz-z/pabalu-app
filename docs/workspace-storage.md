@@ -22,7 +22,9 @@ library does not store GitHub credentials.
 
 The local workspace keeps one JSON file per decision and change under
 `.pabalu/decisions/` and `.pabalu/changes/`. Dragging boxes or
-using the position form updates `.pabalu/layout.json`. These files
+using the position form updates `.pabalu/layout.json`. Names for areas and
+data groups, and pages placed in another area, are saved in
+`.pabalu/labels.json`. These files
 can be shared in Git. The source scanner skips `.pabalu/`.
 
 The application stores scan baselines, provenance, readiness, approvals,
