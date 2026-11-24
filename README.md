@@ -4,7 +4,7 @@
 
 **Know what your AI built. Let it know what to change.**
 
-Pabalu scans backend code in Next.js App Router and supported Laravel projects. It draws a system flowchart of the whole app, a structure view of the shared code, an infrastructure view of the config the app is set up with, a data flow for each page, a database diagram, and a flowchart for each feature that you can also read as a sequence. Use Learn to follow what the code does, or use Design to sketch changes that you or your agent can implement. Explanations come from static analysis and templates, and the tool never calls an AI model.
+Pabalu scans backend code in Next.js App Router and supported Laravel projects. It draws a system flowchart of the whole app, a structure view of the shared code, an infrastructure view of the config the app is set up with, a pipeline view of its CI and scripts, a data flow for each page, a database diagram, and a flowchart for each feature that you can also read as a sequence. Use Learn to follow what the code does, or use Design to sketch changes that you or your agent can implement. Explanations come from static analysis and templates, and the tool never calls an AI model.
 
 ## Run from source
 

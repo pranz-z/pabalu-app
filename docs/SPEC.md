@@ -100,8 +100,9 @@ Each diagram has a templated summary: who triggers it, what it reads and writes,
 2. Data flow of one page: opened from a page in the System view. The page is one box, with who triggers it, the tables it shows and saves (reads point toward the page, saves away), and the outside calls it makes. Effects the database adds are "may" and dashed. An outside call says only "calls"; Pabalu does not know what is sent or received.
 3. Structure: the whole app in three layers. Areas, the shared files their traced code goes through, and the data those files read and save. An arrow from an area to a file means traced code goes through it, never that it imports it. Above about a dozen files they group by folder. Components and helpers that no traced feature reaches are not shown.
 4. Infrastructure: where the app is set up to run and what it connects to, as config files and code say it. Hosting, the app and its middleware, the database and outside services from a fixed table of known dependencies, and the names of environment variables (listed, read, or both). Every box names its file, and a missing piece reads "not found in config". Pabalu never reads a `.env` file and never keeps a value, and it says nothing about what is deployed.
-5. Database: ERD.
-6. One flowchart per feature, with a sequence view: who does what in code order, only where something crosses between files, the database or the outside. Checks and early stops are notes. It follows the order the scan lists the steps, and says so.
+5. Pipeline: how the app is built and checked, as workflow files, package scripts and schedule settings say it. Triggers, the jobs they start with their runner, time limit and steps in order, and the project's scripts with an arrow wherever a step runs one; scripts no step runs say "not run by CI". A workflow that cannot be read is shown as such, never as empty. GitHub Actions only. Secrets appear by name only, and Pabalu cannot tell whether a run passed.
+6. Database: ERD.
+7. One flowchart per feature, with a sequence view: who does what in code order, only where something crosses between files, the database or the outside. Checks and early stops are notes. It follows the order the scan lists the steps, and says so.
 
 Never a hairball: focus, search and progressive disclosure for large projects.
 
