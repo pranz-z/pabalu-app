@@ -37,6 +37,7 @@ export async function projectTrust(root: string, user = userDirectory()) {
     },
     remember: (hashes: Record<string, string>) => writeJson(scan, hashes),
     mark: (kind: Mark, id: string, hash: string) => writeJson(file(kind, id), hash),
+    unmark: (kind: Mark, id: string) => removeRecord(file(kind, id)),
     clearChange: (id: string) => Promise.all(marks.map(kind => removeRecord(file(kind, id)))),
     async read(kind: 'decisions' | 'changes', id: string, hash: string): Promise<Trust | undefined> {
       if (kind === 'decisions') {

@@ -71,7 +71,8 @@ export async function projectStore(path: string, userDir?: string) {
   function plannedFrom(records: Stored<ChangeRecord>[]) {
     const planned = noPlans()
     for (const { value, trust } of records) {
-      if (!trust?.ready) continue
+      // A plan counts once it is ready, or when a person wrote it: a person drawing both boxes means both.
+      if (!trust?.ready && value.author !== 'human') continue
       const op = value.operation
       if (op.kind === 'add_page') planned.routes.add(op.route)
       else if (op.kind === 'add_table') planned.tables.add(op.table)
@@ -107,8 +108,11 @@ export async function projectStore(path: string, userDir?: string) {
       state = 'conflict'
       detail = 'The base changed. Review the scan and create a new change.'
     } else if (ready) {
-      if (trust?.done) state = 'done'
-      else if (!current.uncertain && !moved && !lostSchema && current.matches) {
+      if (trust?.done) {
+        state = 'done'
+        // The check still runs. Kinds it cannot decide are never reported as disagreeing.
+        if (!current.human && !current.matches) detail = 'Marked done by you. The code does not show it yet.'
+      } else if (!current.uncertain && !moved && !lostSchema && current.matches) {
         state = current.human ? 'needs_human_check' : 'matches_code'
         if (current.human) detail = current.note ?? 'The rename shape is present. A person must verify continuity before confirming it.'
       }
@@ -123,7 +127,7 @@ export async function projectStore(path: string, userDir?: string) {
       else state = checked || trust?.checked || approved ? 'pending' : 'ready'
     }
     return { ...value, version: record.hash, ready, approved, state, before: value.basis.before, after: value.basis.after,
-      location: !changed && current.location ? current.location : value.basis.location, detail }
+      location: !changed && current.location ? current.location : value.basis.location, detail, ...(trust?.done && { markedByHand: true }) }
   }
 
   async function layout(): Promise<Layout> {
@@ -194,7 +198,7 @@ export async function projectStore(path: string, userDir?: string) {
       const hash = await writeJson(file('changes', value.id), value)
       return change({ value, hash }, facts, base)
     },
-    async transition(id: string, action: 'ready' | 'approve' | 'done' | 'delete', facts: ProjectFacts, expectedHash?: string) {
+    async transition(id: string, action: 'ready' | 'unready' | 'approve' | 'done' | 'undone' | 'delete', facts: ProjectFacts, expectedHash?: string) {
       const record = await requireRecord('changes', id, changeRecord)
       if (expectedHash !== undefined && expectedHash !== record.hash) throw new StoreError('This change was edited. Review it before acting.', 409)
       if (action === 'delete') {
@@ -205,16 +209,39 @@ export async function projectStore(path: string, userDir?: string) {
       const base = await evaluate(facts, record.value.operation)
       const current = change(record, facts, base)
       if (action === 'ready') {
-        if (!base.valid || base.baseHash !== record.value.baseHash || record.value.basis.location.file !== base.location?.file ||
-            record.value.basis.before !== safeBefore(base.before) || record.value.basis.after !== safeBefore(base.after)) throw new StoreError('The base changed. Review the scan and create a new change.', 409)
-        await trust.mark('ready', id, record.hash)
+        // The boxes a connection or call depends on are readied first, so an agent never sees one without the other.
+        const records = await all('changes', changeRecord)
+        const op = record.value.operation
+        const route = op.kind === 'connect_page' || op.kind === 'add_outside_call' || op.kind === 'add_shared_file' ? op.route : undefined
+        const dependencies = records.filter(item => !item.trust?.ready && item.value.id !== id && (
+          (route !== undefined && item.value.operation.kind === 'add_page' && item.value.operation.route === route) ||
+          (op.kind === 'connect_page' && item.value.operation.kind === 'add_table' && item.value.operation.table === op.table)))
+          .sort((a, b) => Number(a.value.operation.kind === 'add_table') - Number(b.value.operation.kind === 'add_table'))
+        const planned = plannedFrom(records)
+        const unchanged = async (item: Stored<ChangeRecord>) => {
+          const check = await evaluate(facts, item.value.operation, planned)
+          return check.valid && check.baseHash === item.value.baseHash && item.value.basis.location.file === check.location?.file &&
+            item.value.basis.before === safeBefore(check.before) && item.value.basis.after === safeBefore(check.after)
+        }
+        for (const item of [...dependencies, record]) {
+          if (!await unchanged(item)) throw new StoreError('The base changed. Review the scan and create a new change.', 409)
+        }
+        for (const item of [...dependencies, record]) await trust.mark('ready', item.value.id, item.hash)
+      } else if (action === 'unready') {
+        if (!current.ready) throw new StoreError('Only a ready change can go back to draft.', 409)
+        if (current.approved || current.state === 'done') throw new StoreError('An approved or done change cannot go back to draft.', 409)
+        await trust.unmark('ready', id)
+        await trust.unmark('checked', id)
+      } else if (action === 'undone') {
+        if (current.state !== 'done') throw new StoreError('Only a done change can be marked not done.', 409)
+        await trust.unmark('done', id)
       } else if (action === 'approve') {
         if (current.state !== 'ready' && current.state !== 'pending' && current.state !== 'needs_human_check') {
           throw new StoreError('Ready the change before approving it.', 409)
         }
         await trust.mark('approved', id, record.hash)
       } else {
-        if (current.state !== 'needs_human_check') throw new StoreError('Only changes needing human review can be confirmed done.', 409)
+        if (!['ready', 'pending', 'needs_human_check', 'matches_code'].includes(current.state)) throw new StoreError('Ready the change before marking it done.', 409)
         await trust.mark('done', id, record.hash)
       }
     },

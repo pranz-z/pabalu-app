@@ -359,3 +359,89 @@ test('script and CI step plans reject bad names', async () => {
     await expect(store.createChange({ kind: 'add_ci_step', script: name }, facts, 'agent'), 'step ' + name).rejects.toThrow()
   }
 })
+
+async function handProject(files: Record<string, string> = { [schema]: shelf }) {
+  const root = fixture(files)
+  const store = await projectStore(root, fixture({}))
+  return { root, store, facts: await scanProject(root) }
+}
+const latest = async (store: Awaited<ReturnType<typeof projectStore>>, root: string, id: string, check = false) =>
+  (await store.changes(await scanProject(root), check)).find(change => change.id === id)!
+
+test('done by hand works from ready, pending and needs-human-check, not from a draft', async () => {
+  const { root, store, facts } = await handProject()
+  const ready = await store.createChange({ kind: 'add_table', table: 'Book' }, facts, 'human')
+  await store.transition(ready.id, 'ready', facts)
+  await store.transition(ready.id, 'done', facts)
+  expect(await latest(store, root, ready.id)).toMatchObject({ state: 'done', markedByHand: true })
+  const pending = await store.createChange({ kind: 'add_table', table: 'Chair' }, facts, 'human')
+  await store.transition(pending.id, 'ready', facts)
+  expect((await latest(store, root, pending.id, true)).state).toBe('pending')
+  await store.transition(pending.id, 'done', facts)
+  expect((await latest(store, root, pending.id)).state).toBe('done')
+  const note = await store.createChange({ kind: 'note', target: { kind: 'model', id: 'Shelf' }, text: 'Check the shelf' }, facts, 'human')
+  await store.transition(note.id, 'ready', facts)
+  expect((await latest(store, root, note.id, true)).state).toBe('needs_human_check')
+  await store.transition(note.id, 'done', facts)
+  expect((await latest(store, root, note.id)).state).toBe('done')
+  const draft = await store.createChange({ kind: 'add_table', table: 'Lamp' }, facts, 'human')
+  await expect(store.transition(draft.id, 'done', facts)).rejects.toThrow('Ready')
+})
+
+test('a change marked done whose code is missing says so, and undecidable kinds do not', async () => {
+  const { root, store, facts } = await handProject()
+  const table = await store.createChange({ kind: 'add_table', table: 'Desk' }, facts, 'human')
+  await store.transition(table.id, 'ready', facts)
+  await store.transition(table.id, 'done', facts)
+  expect((await latest(store, root, table.id)).detail).toBe('Marked done by you. The code does not show it yet.')
+  const note = await store.createChange({ kind: 'note', target: { kind: 'model', id: 'Shelf' }, text: 'Look' }, facts, 'human')
+  await store.transition(note.id, 'ready', facts)
+  await store.transition(note.id, 'done', facts)
+  expect((await latest(store, root, note.id)).detail).toBeUndefined()
+  await writeFile(join(root, schema), shelf + 'model Desk {\n id Int @id\n}\n')
+  expect((await latest(store, root, table.id)).detail).toBeUndefined()
+})
+
+test('undone and unready take a change back, unless it is approved', async () => {
+  const { root, store, facts } = await handProject()
+  const change = await store.createChange({ kind: 'add_table', table: 'Desk' }, facts, 'human')
+  await store.transition(change.id, 'ready', facts)
+  await store.transition(change.id, 'unready', facts)
+  expect((await latest(store, root, change.id)).state).toBe('draft')
+  await store.transition(change.id, 'ready', facts)
+  await store.transition(change.id, 'done', facts)
+  await store.transition(change.id, 'undone', facts)
+  expect((await latest(store, root, change.id)).state).toBe('ready')
+  await store.transition(change.id, 'approve', facts)
+  await expect(store.transition(change.id, 'unready', facts)).rejects.toThrow('cannot go back')
+  await expect(store.transition(change.id, 'undone', facts)).rejects.toThrow()
+})
+
+test('a connection to draft boxes is allowed, and ready readies the boxes first', async () => {
+  const { root, store, facts } = await handProject(classesProject())
+  const page = await store.createChange({ kind: 'add_page', route: '/events' }, facts, 'human')
+  const table = await store.createChange({ kind: 'add_table', table: 'Event' }, facts, 'human')
+  const connection = await store.createChange({ kind: 'connect_page', route: '/events', table: 'Event', use: 'saves' }, facts, 'human')
+  const outside = await store.createChange({ kind: 'add_outside_call', route: '/events', service: 'stripe' }, facts, 'human')
+  await store.transition(connection.id, 'ready', facts)
+  const states = Object.fromEntries((await store.changes(facts)).map(change => [change.id, change.state]))
+  expect([states[page.id], states[table.id], states[connection.id]]).toEqual(['ready', 'ready', 'ready'])
+  expect(states[outside.id]).toBe('draft')
+  const agentPage = await store.createChange({ kind: 'add_page', route: '/agent' }, facts, 'agent')
+  expect(agentPage.state).toBe('proposed')
+  await expect(store.createChange({ kind: 'connect_page', route: '/agent', table: 'Class', use: 'shows' }, facts, 'human')).rejects.toThrow('does not apply')
+  void root
+})
+
+test('a dependency that cannot be readied blocks the whole ready, and nothing is half done', async () => {
+  const { root, store, facts } = await handProject(classesProject())
+  const page = await store.createChange({ kind: 'add_page', route: '/events' }, facts, 'human')
+  const connection = await store.createChange({ kind: 'connect_page', route: '/events', table: 'Class', use: 'shows' }, facts, 'human')
+  await mkdir(join(root, 'app/events'), { recursive: true })
+  await writeFile(join(root, 'app/events/page.tsx'), 'export default function Page() { return <p>Events</p> }\n')
+  const later = await scanProject(root)
+  await expect(store.transition(connection.id, 'ready', later)).rejects.toThrow()
+  const states = Object.fromEntries((await store.changes(later)).map(change => [change.id, change.state]))
+  expect(states[page.id]).not.toBe('ready')
+  expect(states[connection.id]).not.toBe('ready')
+})

@@ -9,7 +9,7 @@ import { scanFolder, type Snapshot } from './scan.js'
 
 const versioned = { id, version: digest }
 const confirmation = z.strictObject(versioned)
-const transition = z.strictObject({ ...versioned, action: z.enum(['ready', 'approve', 'done', 'delete']) })
+const transition = z.strictObject({ ...versioned, action: z.enum(['ready', 'unready', 'approve', 'done', 'undone', 'delete']) })
 
 function validated<T>(schema: z.ZodType<T>, value: unknown) {
   const result = schema.safeParse(value)

@@ -35,7 +35,7 @@ const migrations = 'Do not run migrations. For Supabase, add a new migration fil
 function changeView(change: Change) {
   return {
     id: change.id, operation: change.operation, state: change.state, approved: change.approved, ready: change.ready,
-    before: change.before, after: change.after, detail: change.detail, location: change.location,
+    before: change.before, after: change.after, detail: change.detail, markedByHand: change.markedByHand, location: change.location,
     site: change.location && change.location.file + ':' + change.location.line,
   }
 }

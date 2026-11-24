@@ -66,4 +66,6 @@ export interface Change extends ChangeRecord {
   after: string
   location?: { file: string; line: number }
   detail?: string
+  /** A person set this change to done. The code may or may not show it. */
+  markedByHand?: boolean
 }
