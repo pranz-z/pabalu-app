@@ -1,0 +1,68 @@
+import { operation as operationSchema, type Operation } from '../../src/changes/operations.js'
+
+export type EditorView = 'database' | 'area' | 'infrastructure' | 'pipeline'
+export interface BoxRef { id: string; kind: 'table' | 'field' | 'page' | 'service' | 'script'; name: string; route?: string; file?: string; planned: boolean; changeId?: string }
+export type PaletteId = 'table' | 'field' | 'page' | 'outside-call' | 'service' | 'script' | 'ci-step' | 'note' | 'relation' | 'link'
+export interface PaletteItem { id: PaletteId; label: string; kind: 'shape' | 'connector'; onto?: BoxRef['kind'][] }
+
+/** The editor works on these four diagrams; the System one only inside an open area. */
+export function editorView(view: string, openArea: string): EditorView | undefined {
+  if (view === 'database') return 'database'
+  if (view === 'map' && openArea) return 'area'
+  if (view === 'infrastructure') return 'infrastructure'
+  if (view === 'pipeline') return 'pipeline'
+  return undefined
+}
+
+const shape = (id: PaletteId, label: string, onto?: BoxRef['kind'][]): PaletteItem => ({ id, label, kind: 'shape', ...(onto && { onto }) })
+const connector = (id: PaletteId, label: string): PaletteItem => ({ id, label, kind: 'connector' })
+
+export function paletteFor(view: EditorView): PaletteItem[] {
+  switch (view) {
+    case 'database': return [shape('table', 'Table'), shape('field', 'Field', ['table']), shape('note', 'Note', ['table']), connector('relation', 'Relation')]
+    case 'area': return [shape('page', 'Page'), shape('table', 'Table'), shape('outside-call', 'Outside call', ['page']), shape('note', 'Note', ['page']), connector('link', 'Shows or saves')]
+    case 'infrastructure': return [shape('service', 'Service')]
+    case 'pipeline': return [shape('script', 'Script'), shape('ci-step', 'CI step', ['script'])]
+  }
+}
+
+const valid = (candidate: unknown): Operation | undefined => {
+  const parsed = operationSchema.safeParse(candidate)
+  return parsed.success ? parsed.data : undefined
+}
+
+/** The planned change a dropped shape stands for, or nothing when the name or the box it was dropped on does not fit. */
+export function shapeOperation(item: PaletteId, input: { name: string; onto?: BoxRef; type?: string; text?: string }): Operation | undefined {
+  const { name, onto } = input
+  switch (item) {
+    case 'table': return valid({ kind: 'add_table', table: name })
+    case 'field': return onto?.kind === 'table' ? valid({ kind: 'add_field', table: onto.name, field: name, type: input.type ?? 'String', optional: false, list: false }) : undefined
+    case 'page': return valid({ kind: 'add_page', route: name })
+    case 'outside-call': return onto?.kind === 'page' && onto.route ? valid({ kind: 'add_outside_call', route: onto.route, service: name }) : undefined
+    case 'service': return valid({ kind: 'add_service', name })
+    case 'script': return valid({ kind: 'add_script', name })
+    case 'ci-step': return onto?.kind === 'script' ? valid({ kind: 'add_ci_step', script: onto.name }) : undefined
+    case 'note': {
+      const text = input.text ?? name
+      if (onto?.kind === 'table') return valid({ kind: 'note', target: { kind: 'model', id: onto.name }, text })
+      if (onto?.kind === 'page' && onto.file) return valid({ kind: 'note', target: { kind: 'page', id: onto.file }, text })
+      return undefined
+    }
+    default: return undefined
+  }
+}
+
+/** The planned change a line drawn between two boxes stands for. */
+export function connectorOperation(view: EditorView, source: BoxRef, target: BoxRef, input: { use?: 'shows' | 'saves' | 'shows_and_saves'; field?: string }): Operation | undefined {
+  if (view === 'database' && source.kind === 'table' && target.kind === 'table' && input.field) return valid({ kind: 'add_relation', table: source.name, field: input.field, to: target.name })
+  if (view === 'area' && source.kind === 'page' && source.route && target.kind === 'table') return valid({ kind: 'connect_page', route: source.route, table: target.name, use: input.use ?? 'shows' })
+  return undefined
+}
+
+/** A copy of a name that is not taken yet: `Class` becomes `Class2`. */
+export function freeName(base: string, taken: ReadonlySet<string>) {
+  if (!taken.has(base)) return base
+  let number = 2
+  while (taken.has(base + number)) number++
+  return base + number
+}

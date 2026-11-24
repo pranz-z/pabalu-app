@@ -45,7 +45,7 @@ export const operation = z.discriminatedUnion('kind', [
   (value.kind !== 'rename_field' && value.kind !== 'rename_relation' || value.field !== value.to) &&
   (value.kind !== 'reconnect_step' || (value.previous !== value.to && value.from !== value.to)))
 export const changeRecord = z.strictObject({
-  id, author: z.enum(['agent', 'human']), operation, baseHash: digest,
+  id, author: z.enum(['agent', 'human']), operation, baseHash: digest, createdAt: z.iso.datetime().optional(),
   basis: z.strictObject({
     before: z.string().max(4000).refine(safeText),
     after: z.string().max(4000).refine(safeText),

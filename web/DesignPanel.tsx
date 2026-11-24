@@ -3,13 +3,9 @@ import { stepHeadline } from '../src/explain/index.js'
 import type { Change, ChangeState, NoteTarget, Operation } from '../src/changes/operations.js'
 import type { Feature, ProjectFacts } from '../src/shared/index.js'
 import type { WorkspaceActions } from './useWorkspace.js'
+import { kindLabels } from './editor/labels.js'
 
-const kinds = {
-  add_table: 'Add table', remove_table: 'Remove table', rename_table: 'Rename table',
-  add_field: 'Add field', remove_field: 'Remove field', rename_field: 'Rename field',
-  add_relation: 'Add relation', remove_relation: 'Remove relation', rename_relation: 'Rename relation',
-  add_step: 'Add step', remove_step: 'Remove step', reconnect_step: 'Reconnect step', add_page: 'Add page', connect_page: 'Connect page', add_outside_call: 'Add outside call', add_shared_file: 'Add shared file', add_service: 'Add service', add_script: 'Add script', add_ci_step: 'Add CI step', note: 'Note',
-} satisfies Record<Operation['kind'], string>
+const kinds = kindLabels
 const labels: Record<ChangeState, string> = {
   proposed: 'Proposed', draft: 'Draft', ready: 'Ready', pending: 'Pending', matches_code: 'Matches code',
   needs_human_check: 'Needs human check', conflict: 'Conflict', done: 'Done',

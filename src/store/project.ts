@@ -192,7 +192,7 @@ export async function projectStore(path: string, userDir?: string) {
       const op = parse(operation, input)
       const base = await evaluate(facts, op)
       if (!base.valid || !base.location) throw new StoreError('This operation does not apply to the current scan. Check the target and scan diagnostics.', 409)
-      const value = { id: randomUUID(), author, operation: op, baseHash: base.baseHash,
+      const value = { id: randomUUID(), author, operation: op, baseHash: base.baseHash, createdAt: new Date().toISOString(),
         basis: { before: safeBefore(base.before), after: safeBefore(base.after), location: base.location } }
       parse(changeRecord, value)
       const hash = await writeJson(file('changes', value.id), value)

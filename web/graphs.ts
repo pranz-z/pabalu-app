@@ -605,6 +605,21 @@ export function areaGraph(view: SystemView, areaId: string, dense: boolean, chan
   }
   for (const change of waiting) {
     const op = change.operation
+    if (op.kind !== 'add_table' || tables.has(op.table)) continue
+    tables.add(op.table)
+    cards.push({ id: 'model:' + op.table, data: { title: shortened(op.table, 105), detail: 'Planned table', planned: true, selection: { kind: 'plan', id: change.id } } })
+  }
+  const calls: string[] = []
+  for (const change of waiting) {
+    const op = change.operation
+    const from = op.kind === 'add_outside_call' ? pageIds.get(op.route) : undefined
+    if (op.kind !== 'add_outside_call' || !from) continue
+    cards.push({ id: 'plan-call:' + change.id, data: { title: shortened(op.service, 60), detail: 'Planned outside call', planned: true, selection: { kind: 'plan', id: change.id } } })
+    calls.push('plan-call:' + change.id)
+    edges.push(systemWire('plan-call-edge:' + change.id, from, 'plan-call:' + change.id, 'calls', { dashed: true }))
+  }
+  for (const change of waiting) {
+    const op = change.operation
     const source = op.kind === 'connect_page' ? pageIds.get(op.route) : undefined
     if (op.kind !== 'connect_page' || !source) continue
     addTable(op.table)
@@ -612,7 +627,7 @@ export function areaGraph(view: SystemView, areaId: string, dense: boolean, chan
       { dashed: true, use: { shows: op.use !== 'saves', saves: op.use !== 'shows', mayShow: false, maySave: false } }))
   }
   const top = cards.filter(card => card.id.startsWith('page:') || card.id.startsWith('plan-page:') || card.id === 'entries').map(card => card.id)
-  const rows = [...chunks(top, 5), ...chunks(cards.filter(card => card.id.startsWith('model:')).map(card => card.id), 5)]
+  const rows = [...chunks(top, 5), ...chunks(cards.filter(card => card.id.startsWith('model:')).map(card => card.id), 5), ...chunks(calls, 5)]
   return layout(cards, edges, dense, 'system', undefined, undefined, inRows(rows))
 }
 
