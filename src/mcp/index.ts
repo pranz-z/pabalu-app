@@ -48,7 +48,7 @@ function result(data: Record<string, unknown>) {
 
 export async function startMcp(root: string, signal?: AbortSignal) {
   const store = await projectStore(root)
-  const server = new McpServer({ name: 'pabalu', version: '0.11.0' }, { instructions })
+  const server = new McpServer({ name: 'pabalu', version: '0.12.0' }, { instructions })
   const transport = new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: 65_536 })
   let tail = Promise.resolve()
   function run(task: () => Promise<Record<string, unknown>>) {

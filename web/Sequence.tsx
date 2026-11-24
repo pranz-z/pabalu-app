@@ -13,7 +13,7 @@ export function Sequence({ sequence, selected, onSelect }: { sequence: FeatureSe
   }
   return <div className="sequence">
     <div style={{ overflowX: 'auto' }}>
-      <svg viewBox={'0 0 ' + frame.width + ' ' + frame.height} width={frame.width} height={frame.height} role="group" aria-label="Sequence diagram" style={{ maxWidth: '100%', color: 'var(--ink)' }}>
+      <svg viewBox={'0 0 ' + frame.width + ' ' + frame.height} role="group" aria-label="Sequence diagram" style={{ display: 'block', width: frame.width, height: frame.height, maxWidth: 'none', color: 'var(--ink)' }}>
         <defs>
           {(['shows', 'saves', 'plain'] as const).map(tone => <marker key={tone} id={'seq-arrow-' + tone} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" fill={colour[tone]} /></marker>)}
