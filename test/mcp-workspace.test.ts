@@ -45,7 +45,7 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
     await client.connect(transport)
     expect(client.getInstructions()).toMatch(/list_changes.*check_changes.*record_decision/s)
     expect((await client.listTools()).tools.map(tool => tool.name).sort()).toEqual([
-      'check_changes', 'get_feature', 'get_map', 'list_changes', 'propose_change', 'record_decision',
+      'check_changes', 'get_feature', 'get_map', 'get_system', 'list_changes', 'move_page', 'name_area', 'name_group', 'propose_change', 'record_decision',
     ])
 
     const call = async (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args })
@@ -55,6 +55,15 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
     const flow = await call('get_feature', { id: feature })
     expect(flow.structuredContent).toMatchObject({ trust: 'untrusted', feature: { id: feature }, sources: ['app/api/books/route.ts:1'], decisions: [] })
     expect(JSON.stringify(flow)).not.toContain('synthetic-fixture-token')
+    const system = await call('get_system')
+    expect(system.structuredContent).toMatchObject({ trust: 'untrusted', areas: [{ id: '/api', name: '/api' }], groups: [{ tables: ['Book'] }] })
+    const named = await call('name_area', { area: '/api', name: 'Books API' })
+    expect(named.structuredContent).toMatchObject({ areas: [{ id: '/api', name: 'Books API' }] })
+    const moved = await call('move_page', { route: '/books', area: '/library' })
+    expect(moved.structuredContent).toMatchObject({ missingMoves: ['/books'] })
+    const grouped = await call('name_group', { tables: ['Book'], name: 'Library' })
+    expect(grouped.structuredContent).toMatchObject({ groups: [{ name: 'Library', outdated: false }] })
+    expect(await call('name_group', { tables: ['Book'], name: 'token=abcdef123456' })).toMatchObject({ isError: true })
 
     const draft = await http('workspace/change', { kind: 'add_field', table: 'Book', field: 'title', type: 'String', optional: false, list: false })
     expect(draft).toMatchObject({ status: 200, data: { state: 'draft', approved: false } })
