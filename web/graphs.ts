@@ -15,7 +15,9 @@ export type Selection =
   | { kind: 'step'; ids: string[] } | { kind: 'step-summary'; id: string }
   | { kind: 'feature' | 'model' | 'group' | 'page' | 'plan' | 'data-group' | 'outside' | 'file' | 'folder' | 'infra' | 'pipeline'; id: string }
 
-type Card = { title: string; planned?: boolean; connectable?: boolean; movable?: boolean; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void }
+type Card = { title: string; planned?: boolean; connectable?: boolean; movable?: boolean; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void
+  /** Set by the editor canvas. */
+  freeDrag?: boolean; renaming?: boolean; beginRename?: () => void; rename?: (name: string) => void; cancelRename?: () => void }
 export type DiagramNode = Node<Card, 'card'>
 export type DiagramEdge = Edge<{ points: Point[]; x?: number; y?: number }, 'routed'>
 export type Graph = { nodes: DiagramNode[]; edges: DiagramEdge[]; initial(width: number, height?: number): Viewport; scrollHeight?(width: number): number; steps?: TeachingStep[] }
