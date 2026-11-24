@@ -9,6 +9,7 @@ import { discoverEntries } from './entries/index.js'
 import { compiler, location } from './project/compiler.js'
 import { discover, sourceExtension } from './project/files.js'
 import { readInfrastructure } from './infrastructure/index.js'
+import { readPipeline } from './pipeline/index.js'
 import { accessedKey, importSite } from './project/syntax.js'
 import { readSchema } from './schema/index.js'
 import { readSupabase } from './supabase/catalog.js'
@@ -50,6 +51,7 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
 /** Config files never reach the feature analysis. The reader runs once, after it, in this thread. */
 function withInfrastructure(facts: ProjectFacts, files: ReadonlyMap<string, string>, config: ReadonlyMap<string, string>) {
   facts.infrastructure = readInfrastructure(files, config, facts.stack)
+  facts.pipeline = readPipeline(files, config)
   return facts
 }
 

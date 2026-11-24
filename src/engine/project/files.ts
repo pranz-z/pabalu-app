@@ -12,6 +12,8 @@ const configName = /^(?:wrangler\.(?:jsonc?|toml)|vercel\.json|netlify\.toml|fly
 /** The only `.env` files that are read, and only for the names in them. */
 const envExample = /^\.env\.(?:example|sample|template|dist)$/i
 const configLimit = 200_000
+/** Workflow files, only at this exact place. */
+const workflowFile = /^\.github\/workflows\/[^/]+\.ya?ml$/i
 const skip = new Set(['.git', 'node_modules', '.next', '.output', '.nuxt', '.turbo', '.vercel', '.pabalu', 'dist', 'build', 'out', 'coverage'])
 
 export function inside(root: string, target: string) {
@@ -77,7 +79,7 @@ export async function discover(root: string, diagnostics: Diagnostic[], fixedRoo
         else if (entry.isFile() && (sourceExtension.test(path) || path.endsWith('.prisma') || supabaseSql(path) || postgresMigration.test(path) || /(?:^|\/)supabase\/migrations\/[^/]+\.sql$/i.test(path) || path === 'tsconfig.json' || path === 'jsconfig.json' || path === 'package.json' || path === 'composer.json' || laravelSource.test(path))) {
           const content = await read(path)
           if (content !== undefined) files.set(path, content)
-        } else if (entry.isFile() && ((prefix.split('/').length <= 2 && (configName.test(lower) || envExample.test(lower))) || path === 'supabase/config.toml')) {
+        } else if (entry.isFile() && ((prefix.split('/').length <= 2 && (configName.test(lower) || envExample.test(lower))) || path === 'supabase/config.toml' || workflowFile.test(path))) {
           const content = await read(path)
           if (content !== undefined) config.set(path, content.slice(0, configLimit))
         }
