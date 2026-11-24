@@ -269,7 +269,8 @@ function inRows(rows: string[][]) {
       const shift = (together.indexOf(edge) - (together.length - 1) / 2) * 16
       const start = { x: from.position.x + from.width! / 2 + shift, y: from.position.y + from.height! }, end = { x: to.position.x + to.width! / 2 + shift, y: to.position.y }
       // Labels sit nearer the table, where lines from different pages are apart.
-      edge.data = { points: [start, end], x: start.x + (end.x - start.x) * 0.72, y: start.y + (end.y - start.y) * 0.72 }
+      const at = start.y > end.y ? 0.28 : 0.72 // upward arrows start at the lower box, so the label stays by it
+      edge.data = { points: [start, end], x: start.x + (end.x - start.x) * at, y: start.y + (end.y - start.y) * at }
     }
   }
 }

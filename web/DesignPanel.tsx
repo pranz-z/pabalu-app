@@ -176,7 +176,7 @@ function EditForm({ view, facts, feature, table: selected, route: openRoute, tar
     {(chosen === 'add_page' || chosen === 'connect_page' || chosen === 'add_outside_call') && <label>Page address <input name="route" required maxLength={512} pattern="/[^\s]*"
       placeholder="/classes" defaultValue={chosen === 'connect_page' && connection ? pageRoute(connection.from, facts) : chosen === 'add_page' ? '' : openRoute ?? ''} list="known-routes" />
       <datalist id="known-routes">{[...new Set(facts.pages.map(page => page.route))].map(route => <option key={route} value={route} />)}</datalist></label>}
-    {chosen === 'add_outside_call' && <label>Service name <input name="service" required maxLength={60} pattern="[\w@./ -]+" placeholder="stripe" /></label>}
+    {chosen === 'add_outside_call' && <label>Service name <input name="service" required maxLength={60} placeholder="stripe" /></label>}
     {chosen === 'connect_page' && <>
       <label>Table <select name="tableName" required defaultValue={connection?.to.startsWith('model:') ? connection.to.slice('model:'.length) : ''}>
         <option value="">Choose a table</option>{tables.map(model => <option key={model.name}>{model.name}</option>)}</select></label>

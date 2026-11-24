@@ -4,7 +4,7 @@
 
 **Know what your AI built. Let it know what to change.**
 
-Pabalu scans backend code in Next.js App Router and supported Laravel projects. It draws a system flowchart of the whole app, a database diagram, and a flowchart for each feature. Use Learn to follow what the code does, or use Design to sketch changes that you or your agent can implement. Explanations come from static analysis and templates, and the tool never calls an AI model.
+Pabalu scans backend code in Next.js App Router and supported Laravel projects. It draws a system flowchart of the whole app, a data flow for each page, a database diagram, and a flowchart for each feature. Use Learn to follow what the code does, or use Design to sketch changes that you or your agent can implement. Explanations come from static analysis and templates, and the tool never calls an AI model.
 
 ## Run from source
 
@@ -51,7 +51,7 @@ Pabalu opens in its own window when Chrome or Edge is installed, and closing tha
 
 ## Learn and Design
 
-- **Learn** shows what happens, the ordered steps and their source locations, then recorded decisions. Use System to see the areas of the app and which data each one shows or saves, then open an area to see its pages and tables, Database to inspect relations, and Unknowns to see effects the scanner could not resolve. Expand a folded helper to see its supporting steps.
+- **Learn** shows what happens, the ordered steps and their source locations, then recorded decisions. Use System to see the areas of the app and which data each one shows or saves, then open an area to see its pages and tables, and open a page to see its data flow, Database to inspect relations, and Unknowns to see effects the scanner could not resolve. Expand a folded helper to see its supporting steps.
 - **Design** lets you draft schema and flow changes and attach notes. Moving a box saves its position. Review drafts and agent proposals in the local app, then mark the changes you want an agent to see as ready. Rescan after editing the project to check the result.
 
 ## Connect your agent
