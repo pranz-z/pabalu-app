@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest'
 import type { Feature, FlowNode, ProjectFacts } from '../src/shared/index.js'
-import { areaGraph, databaseGraph, flowGraph, systemGraph } from '../web/graphs.js'
+import { areaGraph, databaseGraph, flowGraph, pageFlowGraph, systemGraph } from '../web/graphs.js'
+import { pageFlow } from '../src/explain/pageflow.js'
 import { systemView } from '../src/shared/system.js'
 import type { Change } from '../src/changes/operations.js'
-import { gymPage, gymTable, systemFacts } from './system-fixtures.js'
+import { facts, feature as fixtureFeature, gymPage, gymTable, page, systemFacts, table, write } from './system-fixtures.js'
 
 const file = 'app/studio/actions.ts'
 const location = { file, line: 1 }
@@ -97,4 +98,51 @@ test('an area shows every page and table it touches, and planned pages with thei
   expect(planned.nodes.find(node => node.id === 'plan-page:/community/classes')?.data).toMatchObject({ planned: true, detail: 'Planned page' })
   expect(planned.edges).toContainEqual(expect.objectContaining({ source: 'plan-page:/community/classes', target: 'model:Report', label: 'saves' }))
   expect(areaGraph(view, '/events', false, [plan({ kind: 'add_page', route: '/community/classes' }, 'a')]).nodes.some(node => node.id.startsWith('plan-page:'))).toBe(false)
+})
+
+const flowFor = (input: ProjectFacts, route: string) => pageFlow(input, input.pages.find(item => item.route === route)!.file)!
+const planCall = (id: string, state: string, route: string, service: string) =>
+  ({ id, state, operation: { kind: 'add_outside_call', route, service } } as unknown as Change)
+
+test('the page flow draws the page, its tables and its outside calls', () => {
+  const flow = flowFor(systemFacts(), '/checkout')
+  const graph = pageFlowGraph(flow, false)
+  const ids = graph.nodes.map(node => node.id)
+  expect(ids).toEqual(expect.arrayContaining(['person', 'page:' + flow.page.file, 'model:Order', 'model:Payment', 'outside:' + flow.outside[0].id]))
+  expect(graph.nodes.find(node => node.id === 'page:' + flow.page.file)!.data.title).toBe('/checkout')
+  expect(graph.edges).toContainEqual(expect.objectContaining({ source: 'page:' + flow.page.file, target: 'outside:' + flow.outside[0].id, label: 'calls' }))
+})
+
+test('reads and saves of one table are separate, offset arrows', () => {
+  const flow = flowFor(systemFacts(), '/checkout')
+  const key = 'page:' + flow.page.file
+  const read = pageFlowGraph(flow, false).edges.find(edge => edge.source === 'model:Order' && edge.target === key)!
+  const saves = pageFlowGraph(flow, false).edges.find(edge => edge.source === key && edge.target === 'model:Order')!
+  expect(read.label).toContain('read when')
+  expect(saves.label).toContain('saves')
+  expect(read.data!.points[0].x).not.toBe(saves.data!.points[1].x)
+})
+
+test('page flow may arrows are dashed and labelled', () => {
+  const input = facts({
+    models: [table('Lock')], features: [fixtureFeature('f', { writes: [write('Lock', { via: 'cascade' })] })], pages: [page('/p', ['f'])],
+  })
+  const edge = pageFlowGraph(flowFor(input, '/p'), false).edges.find(item => item.target === 'model:Lock')!
+  expect(edge.label).toBe('may save')
+  expect(edge.style?.strokeDasharray).toBeTruthy()
+})
+
+test('a planned outside call is a dashed box with a calls arrow, once, until it is built', () => {
+  const flow = flowFor(systemFacts(), '/checkout')
+  const planned = pageFlowGraph(flow, false, [planCall('c1', 'ready', '/checkout', 'stripe'), planCall('c2', 'ready', '/events', 'other')])
+  expect(planned.nodes.find(node => node.id === 'plan-call:c1')?.data).toMatchObject({ planned: true, title: 'stripe', detail: 'Planned outside call' })
+  expect(planned.nodes.some(node => node.id === 'plan-call:c2')).toBe(false)
+  expect(planned.edges).toContainEqual(expect.objectContaining({ target: 'plan-call:c1', label: 'calls' }))
+  expect(pageFlowGraph(flow, false, [planCall('c3', 'matches_code', '/checkout', 'stripe')]).nodes.some(node => node.id === 'plan-call:c3')).toBe(false)
+})
+
+test('a page with no features is just the page', () => {
+  const graph = pageFlowGraph(flowFor(facts({ pages: [page('/empty')] }), '/empty'), false)
+  expect(graph.nodes.map(node => node.id)).toEqual(['person', 'page:app/empty/page.tsx'])
+  expect(graph.edges).toEqual([])
 })

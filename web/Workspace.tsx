@@ -13,9 +13,10 @@ import { DesignPanel, type Connection } from './DesignPanel.js'
 import { designFlowGraph, withPlans } from './designGraph.js'
 import { useWorkspace } from './useWorkspace.js'
 import { Canvas } from './Canvas.js'
-import { areaGraph, databaseGraph, databaseHub, flowGraph, systemGraph, type Selection } from './graphs.js'
+import { areaGraph, databaseGraph, databaseHub, flowGraph, pageFlowGraph, systemGraph, type Selection } from './graphs.js'
 import { systemView } from '../src/shared/system.js'
 import { SystemDetails } from './SystemDetails.js'
+import { pageFlow } from '../src/explain/pageflow.js'
 import { api } from './api.js'
 import { PreferenceFields } from './Onboarding.js'
 import { Guess, ModelDetails, Source, StepExplanation } from './Reading.js'
@@ -53,6 +54,9 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const [openGroup, setGroup] = useState(resume?.group ?? '')
   // A saved area that no longer exists falls back to the overview.
   const group = system.areas.some(item => item.id === openGroup) ? openGroup : ''
+  const [flowFile, setFlowFile] = useState('')
+  const flow = useMemo(() => view === 'map' && group && flowFile ? pageFlow(facts, flowFile, actions.data?.labels) : undefined,
+    [view, group, flowFile, facts, labelsKey])
   const hub = useMemo(() => databaseHub(facts), [facts])
   const [modelFocus, setModelFocus] = useState(resume?.model && facts.models.some(item => item.name === resume.model) ? resume.model : hub)
   const [expandedModels, setExpandedModels] = useState(new Set<string>())
@@ -62,14 +66,14 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const feature = facts.features.find(feature => feature.id === featureId) ?? preferred
   const dense = mode === 'design'
   const editable = dense && !!project.workspaceId
-  const graphKey = view === 'feature' ? 'feature:' + (feature?.id ?? '') : view === 'database' ? 'database' : 'map:' + group
+  const graphKey = view === 'feature' ? 'feature:' + (feature?.id ?? '') : view === 'database' ? 'database' : flow ? 'flow:' + flow.page.file : 'map:' + group
   const focusArea = view === 'map' && selection?.kind === 'group' ? selection.id : ''
   const planChanges = view === 'map' && group ? actions.data?.changes : undefined
   const baseGraph = useMemo(() => {
     if (view === 'feature' && feature) return editable ? designFlowGraph(feature) : flowGraph(feature, settings.preferences.detail === 'main', dense, expanded)
-    if (view === 'map') return group ? areaGraph(system, group, dense, planChanges) : systemGraph(system, focusArea, dense)
+    if (view === 'map') return flow ? pageFlowGraph(flow, dense, planChanges) : group ? areaGraph(system, group, dense, planChanges) : systemGraph(system, focusArea, dense)
     if (view === 'database') return databaseGraph(facts, dense, expandedModels, modelFocus)
-  }, [view, feature, settings.preferences.detail, dense, expanded, facts, system, group, focusArea, planChanges, expandedModels, modelFocus, editable])
+  }, [view, feature, settings.preferences.detail, dense, expanded, facts, system, group, flow, focusArea, planChanges, expandedModels, modelFocus, editable])
   const graph = useMemo(() => baseGraph && editable ? withPlans(baseGraph, view, feature?.id,
     actions.data?.changes ?? [], actions.data?.layout[graphKey]) : baseGraph,
   [baseGraph, editable, view, feature?.id, actions.data, graphKey])
@@ -116,6 +120,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
     setConnection(undefined)
     setDiagnostic(undefined)
     setSupportingId('')
+    setFlowFile('')
     setDrawer(false)
     if (next === 'database') setModelFocus(hub)
   }
@@ -133,6 +138,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
 
   function focusGroup(id: string) {
     setGroup(id)
+    setFlowFile('')
     setSelection(undefined)
     setConnection(undefined)
   }
@@ -311,7 +317,9 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
                 </select></label>
                 {group && <nav aria-label="Breadcrumb" className="button-row">
                   <button className="text-button" onClick={() => focusGroup('')}>App</button><span aria-hidden>▸</span>
-                  <span aria-current="page">{system.areas.find(item => item.id === group)?.name}</span></nav>}
+                  {flow ? <button className="text-button" onClick={() => setFlowFile('')}>{system.areas.find(item => item.id === group)?.name}</button>
+                    : <span aria-current="page">{system.areas.find(item => item.id === group)?.name}</span>}
+                  {flow && <><span aria-hidden>▸</span><span aria-current="page">{flow.page.route}</span></>}</nav>}
                 <span className="muted"><b style={{ color: '#2f6fed' }}>━</b> shows <b style={{ color: '#d9480f' }}>━</b> saves <b style={{ color: '#7048e8' }}>━</b> shows and saves; dashed means may</span>
                 {editable && !group && selection?.kind === 'group' && <button onClick={() => focusGroup(selection.id)}>Open {system.areas.find(item => item.id === selection.id)?.name ?? selection.id}</button>}
               </div>}
@@ -335,7 +343,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
                 label={view === 'map' ? 'System flowchart canvas' : view === 'database' ? 'Database diagram' : 'Feature flowchart'} onSelect={select} />}
             </div>
             <aside className="inspector" aria-label="Explanation and source">
-              {editable && <DesignPanel view={view} facts={facts} feature={feature} table={selectedModel?.name}
+              {editable && <DesignPanel view={view} facts={facts} feature={feature} table={selectedModel?.name} route={flow?.page.route}
                 target={noteTarget} actions={actions} connection={connection} selectedPlan={selection?.kind === 'plan' ? selection.id : undefined} />}
               {editable && actions.data && selectedId && position && <details className="reading-block">
                 <summary>Move selected box</summary>
@@ -372,7 +380,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
                     <p>Writes {list(facts.features.flatMap(feature => feature.writes.map(write => write.model))) || 'none'}.</p>
                   </details>
                 </section>}
-                {view === 'map' && <SystemDetails system={system} facts={facts} selection={selection} editable={editable} actions={actions} onFeature={openFeature} />}
+                {view === 'map' && <SystemDetails system={system} facts={facts} selection={selection} editable={editable} actions={actions} onFeature={openFeature} flow={flow} onFlow={file => { setFlowFile(file); setSelection(undefined) }} />}
                 {selectedModel && <section className="reading-block"><h2>Model details</h2>{view === 'database' && selectedModel.fields.length > 4 && <button onClick={() => {
                     setExpandedModels(previous => { const next = new Set(previous); if (!next.delete(selectedModel.name)) next.add(selectedModel.name); return next })
                   }}>{expandedModels.has(selectedModel.name) ? 'Show fewer fields on diagram' : 'Show all fields on diagram'} ({countOf(selectedModel.fields.length, 'field')})</button>}<ModelDetails model={selectedModel} facts={facts} onFeature={openFeature} />

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { countOf, featureName } from '../src/explain/index.js'
 import type { ProjectFacts } from '../src/shared/index.js'
 import { areaIdOf, type SystemView } from '../src/shared/system.js'
+import type { PageFlow } from '../src/explain/pageflow.js'
 import type { Selection } from './graphs.js'
 import type { WorkspaceActions } from './useWorkspace.js'
 
@@ -18,8 +19,9 @@ function NameForm({ current, label, onSave, busy }: { current: string; label: st
 }
 
 /** What the system view says about the selected area, data group, outside effect or page, and the edits for it. */
-export function SystemDetails({ system, facts, selection, editable, actions, onFeature }: {
+export function SystemDetails({ system, facts, selection, editable, actions, onFeature, flow, onFlow }: {
   system: SystemView; facts: ProjectFacts; selection?: Selection; editable: boolean; actions: WorkspaceActions; onFeature: (id: string) => void
+  flow?: PageFlow; onFlow: (file: string) => void
 }) {
   const [newArea, setNewArea] = useState(false)
   const label = (body: unknown) => actions.act('label', body)
@@ -70,8 +72,20 @@ export function SystemDetails({ system, facts, selection, editable, actions, onF
       <ul>{outside.featureIds.map(id => facts.features.find(item => item.id === id)).flatMap(item => item ? [item] : []).map(item =>
         <li key={item.id}><button className="text-button" onClick={() => onFeature(item.id)}>{featureName(item)}</button></li>)}</ul>
     </section>}
+    {flow && <section className="reading-block">
+      <h2>What happens on {flow.page.route}</h2>
+      {flow.unknowns > 0 && <p className="warning">{countOf(flow.unknowns, 'unknown effect')} on this page.</p>}
+      <ul>{flow.page.featureIds.map(id => facts.features.find(item => item.id === id)).flatMap(item => item ? [item] : []).map(item => {
+        const lines = flow.arrows.filter(arrow => arrow.featureIds.includes(item.id)).map(arrow =>
+          arrow.label + ': ' + (flow.stores.find(store => store.id === arrow.store)?.tables.join(', ') ?? arrow.store))
+        return <li key={item.id}><button className="text-button" onClick={() => onFeature(item.id)}>{featureName(item)}</button>
+          {lines.length > 0 ? <ul>{lines.map(line => <li key={line}>{line}</li>)}</ul> : <span className="muted"> shows or saves no tables</span>}</li>
+      })}</ul>
+      {flow.outside.length > 0 && <p>Outside the database: {flow.outside.map(item => item.label).join(', ')}. Pabalu does not know what is sent or received.</p>}
+    </section>}
     {page && <section className="reading-block">
       <h2>Features on this page</h2>
+      {!flow && <button onClick={() => onFlow(page.file)}>Open data flow</button>}
       {page.featureIds.length ? <ul>{page.featureIds.map(id => facts.features.find(item => item.id === id)).flatMap(item => item ? [item] : []).map(item =>
         <li key={item.id}><button className="text-button" onClick={() => onFeature(item.id)}>{featureName(item)}</button></li>)}</ul> : <p className="muted">No features were found for this page.</p>}
       {editable && <form className="workspace-form" key={page.file + (pageArea?.id ?? '')} onSubmit={move}>

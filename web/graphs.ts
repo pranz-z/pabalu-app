@@ -6,6 +6,7 @@ import { teachingFlow, type TeachingStep } from '../src/explain/steps.js'
 import type { Feature, ProjectFacts } from '../src/shared/index.js'
 import type { Change } from '../src/changes/operations.js'
 import { areaIdOf, type LinkUse, type SystemView } from '../src/shared/system.js'
+import type { FlowKind, PageFlow } from '../src/explain/pageflow.js'
 
 export type Selection =
   | { kind: 'step'; ids: string[] } | { kind: 'step-summary'; id: string }
@@ -256,9 +257,17 @@ function inRows(rows: string[][]) {
       for (const id of row) { const node = byId.get(id)!; node.position = { x, y }; x += node.width! + gapX }
       y += Math.max(...row.map(id => byId.get(id)!.height!)) + gapY
     }
+    const pairs = new Map<string, DiagramEdge[]>()
+    for (const edge of edges) {
+      const key = [edge.source, edge.target].sort().join('\0')
+      pairs.set(key, [...(pairs.get(key) ?? []), edge])
+    }
     for (const edge of edges) {
       const from = byId.get(edge.source)!, to = byId.get(edge.target)!
-      const start = { x: from.position.x + from.width! / 2, y: from.position.y + from.height! }, end = { x: to.position.x + to.width! / 2, y: to.position.y }
+      const together = pairs.get([edge.source, edge.target].sort().join('\0'))!
+      // Arrows that join the same two boxes, in either direction, are drawn side by side.
+      const shift = (together.indexOf(edge) - (together.length - 1) / 2) * 16
+      const start = { x: from.position.x + from.width! / 2 + shift, y: from.position.y + from.height! }, end = { x: to.position.x + to.width! / 2 + shift, y: to.position.y }
       // Labels sit nearer the table, where lines from different pages are apart.
       edge.data = { points: [start, end], x: start.x + (end.x - start.x) * 0.72, y: start.y + (end.y - start.y) * 0.72 }
     }
@@ -295,6 +304,58 @@ export function systemGraph(view: SystemView, focus: string, dense: boolean) {
   const areaIds = view.areas.map(area => area.id)
   const rows = [['people'], ...chunks(areaIds, 5), ...chunks(view.groups.map(group => 'group:' + group.id), 5), ...chunks(view.outside.map(item => 'outside:' + item.id), 5)]
   return layout(cards, edges, dense, 'system', undefined, undefined, inRows(rows))
+}
+
+const kindUse = (kind: FlowKind): LinkUse => ({
+  shows: kind === 'shown' || kind === 'read', saves: kind === 'saves', mayShow: kind === 'mayShow', maySave: kind === 'maySave',
+})
+
+/** One page: who triggers it, the data it shows and saves, and what it calls outside. */
+export function pageFlowGraph(flow: PageFlow, dense: boolean, changes: Change[] = []) {
+  const key = 'page:' + flow.page.file
+  const cards: { id: string; data: Card }[] = [
+    { id: 'person', data: { title: 'Person', terminal: true, selection: { kind: 'outside', id: 'people' } } },
+    { id: key, data: { title: shortened(flow.page.route, 105), hasUnknown: flow.unknowns > 0,
+      detail: flow.unknowns ? 'Page · ' + countOf(flow.unknowns, 'unknown effect') : 'Page', selection: { kind: 'page', id: flow.page.file } } },
+  ]
+  const edges: DiagramEdge[] = []
+  const lower: string[] = []
+  const storeId = (id: string) => (flow.grouped ? 'group:' : 'model:') + id
+  for (const store of flow.stores) {
+    cards.push({ id: storeId(store.id), data: flow.grouped
+      ? { title: shortened(store.label, 60), detail: shortened(store.tables.join(', '), 70), selection: { kind: 'data-group', id: store.id } }
+      : { title: shortened(store.label, 105), detail: 'Data', selection: { kind: 'model', id: store.id } } })
+    lower.push(storeId(store.id))
+  }
+  for (const item of flow.outside) {
+    cards.push({ id: 'outside:' + item.id, data: { title: shortened(item.label, 60),
+      detail: item.kind === 'package' ? 'Package Pabalu cannot see inside' : 'Not followed by Pabalu', selection: { kind: 'outside', id: item.id } } })
+    lower.push('outside:' + item.id)
+    edges.push(systemWire('call:' + item.id, key, 'outside:' + item.id, 'calls', { dashed: true }))
+  }
+  for (const entry of flow.entries) edges.push(systemWire('entry:' + entry.featureId, 'person', key, 'submits ' + entry.name))
+  if (flow.arrows.some(arrow => arrow.kind === 'shown')) edges.push(systemWire('shown', key, 'person', 'shown to the person'))
+  for (const arrow of flow.arrows) {
+    const toPage = arrow.kind !== 'saves' && arrow.kind !== 'maySave'
+    edges.push(systemWire('arrow:' + arrow.store + ':' + arrow.kind + ':' + arrow.featureIds.join(','), toPage ? storeId(arrow.store) : key, toPage ? key : storeId(arrow.store), arrow.label,
+      { dashed: arrow.kind === 'maySave' || arrow.kind === 'mayShow', use: kindUse(arrow.kind) }))
+  }
+  // Plans that are not built yet.
+  for (const change of changes.filter(item => item.state !== 'done' && item.state !== 'matches_code')) {
+    const op = change.operation
+    if (op.kind === 'add_outside_call' && op.route === flow.page.route) {
+      cards.push({ id: 'plan-call:' + change.id, data: { title: shortened(op.service, 60), detail: 'Planned outside call', planned: true, selection: { kind: 'plan', id: change.id } } })
+      lower.push('plan-call:' + change.id)
+      edges.push(systemWire('plan:' + change.id, key, 'plan-call:' + change.id, 'calls', { dashed: true }))
+    } else if (op.kind === 'connect_page' && op.route === flow.page.route && !flow.grouped) {
+      if (!cards.some(card => card.id === 'model:' + op.table)) {
+        cards.push({ id: 'model:' + op.table, data: { title: shortened(op.table, 105), detail: 'Data', selection: { kind: 'model', id: op.table } } })
+        lower.push('model:' + op.table)
+      }
+      edges.push(systemWire('plan:' + change.id, key, 'model:' + op.table, op.use === 'shows_and_saves' ? 'shows and saves' : op.use, { dashed: true }))
+    }
+  }
+  return layout(cards, edges, dense, 'system', undefined, undefined, inRows([['person'], [key], ...chunks(lower, 5)]))
 }
 
 /** One area opened up: its pages, the tables they show or save, and planned pages. */
