@@ -217,3 +217,49 @@ test('add_outside_call needs an existing or planned page', async () => {
   await store.transition(page.id, 'ready', facts)
   await expect(store.createChange(call, facts, 'agent')).resolves.toBeTruthy()
 })
+
+const usesEmails = "import { send } from '../../lib/emails'\nasync function go() { 'use server'; await send() }\n" + form('go')
+const emailsFile = "import { db } from './db'\nexport async function send() { return db.booking.count() }\n"
+
+test('a planned shared file matches once the page code goes through it', async () => {
+  const root = fixture(classesProject(plainPage))
+  const store = await projectStore(root, fixture({}))
+  const facts = await scanProject(root)
+  const change = await store.createChange({ kind: 'add_shared_file', route: '/classes', file: 'lib/emails.ts' }, facts, 'agent')
+  await store.transition(change.id, 'ready', facts)
+  expect((await store.changes(await scanProject(root)))[0].state).toBe('ready')
+  await writeFile(join(root, 'lib/emails.ts'), emailsFile)
+  await writeFile(join(root, 'app/classes/page.tsx'), usesEmails)
+  expect((await store.changes(await scanProject(root)))[0].state).toBe('matches_code')
+})
+
+test('the page entry file does not count, and an unused file stays pending', async () => {
+  const entry = fixture(classesProject(plainPage))
+  const store = await projectStore(entry, fixture({}))
+  const facts = await scanProject(entry)
+  const own = await store.createChange({ kind: 'add_shared_file', route: '/classes', file: 'app/classes/page.tsx' }, facts, 'agent')
+  await store.transition(own.id, 'ready', facts)
+  await writeFile(join(entry, 'app/classes/page.tsx'), usesEmails)
+  await writeFile(join(entry, 'lib/emails.ts'), emailsFile)
+  expect((await store.changes(await scanProject(entry), true))[0].state).toBe('pending')
+  const other = fixture({ ...classesProject(plainPage), 'lib/other.ts': emailsFile })
+  const second = await projectStore(other, fixture({}))
+  const base = await scanProject(other)
+  const unused = await second.createChange({ kind: 'add_shared_file', route: '/classes', file: 'lib/other.ts' }, base, 'agent')
+  await second.transition(unused.id, 'ready', base)
+  expect((await second.changes(await scanProject(other), true))[0].state).toBe('pending')
+})
+
+test('add_shared_file rejects bad paths and unknown pages, and accepts a planned page', async () => {
+  const root = fixture(classesProject(plainPage))
+  const store = await projectStore(root, fixture({}))
+  const facts = await scanProject(root)
+  for (const file of ['/etc/x.ts', '..\\x.ts', 'lib/../x.ts', 'lib/x.txt', 'C:/x.ts']) {
+    await expect(store.createChange({ kind: 'add_shared_file', route: '/classes', file }, facts, 'agent'), file).rejects.toThrow()
+  }
+  const call = { kind: 'add_shared_file' as const, route: '/missing', file: 'lib/emails.ts' }
+  await expect(store.createChange(call, facts, 'agent')).rejects.toThrow('does not apply')
+  const page = await store.createChange({ kind: 'add_page', route: '/missing' }, facts, 'agent')
+  await store.transition(page.id, 'ready', facts)
+  await expect(store.createChange(call, facts, 'agent')).resolves.toBeTruthy()
+})

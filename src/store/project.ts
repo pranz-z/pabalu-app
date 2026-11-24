@@ -85,7 +85,7 @@ export async function projectStore(path: string, userDir?: string) {
   }
 
   async function evaluate(facts: ProjectFacts, op: Operation, planned?: Planned) {
-    if (op.kind === 'add_page' || op.kind === 'connect_page' || op.kind === 'add_outside_call') {
+    if (op.kind === 'add_page' || op.kind === 'connect_page' || op.kind === 'add_outside_call' || op.kind === 'add_shared_file') {
       return inspect(facts, op, undefined, planned ?? plannedFrom(await all('changes', changeRecord)))
     }
     if (op.kind !== 'note' || op.target.kind !== 'plan') return inspect(facts, op)

@@ -2,6 +2,7 @@ import type { Field, Location, ProjectFacts } from '../shared/index.js'
 import { hash } from '../store/files.js'
 import { normalType } from '../engine/supabase/ast.js'
 import { packageName, pageFlow } from '../explain/pageflow.js'
+import { featureFiles } from '../explain/structure.js'
 import type { NoteTarget, Operation } from './operations.js'
 
 const found = (name: string) => 'Present: ' + name
@@ -67,7 +68,7 @@ const packageMatches = (service: string, name: string) => {
   return full === wanted || (full.startsWith('@') && full.split('/').at(-1) === wanted)
 }
 
-function pageChange(facts: ProjectFacts, op: Extract<Operation, { kind: 'add_page' | 'connect_page' | 'add_outside_call' }>, planned: Planned): Inspection {
+function pageChange(facts: ProjectFacts, op: Extract<Operation, { kind: 'add_page' | 'connect_page' | 'add_outside_call' | 'add_shared_file' }>, planned: Planned): Inspection {
   // The place never depends on whether the page exists, so a plan does not read as moved once it is built.
   const site = { file: facts.pages.some(item => item.file.startsWith('src/app/')) ? 'src/app' : 'app', line: 1 }
   const page = facts.pages.find(item => item.route === op.route)
@@ -80,7 +81,7 @@ function pageChange(facts: ProjectFacts, op: Extract<Operation, { kind: 'add_pag
   const services = new Set(planned.calls.get(op.route) ?? [])
   const plannedSaves = new Set([...(planned.connections.get(op.route) ?? [])].filter(([, use]) => use !== 'shows').map(([table]) => table))
   if (op.kind === 'add_outside_call') services.add(op.service.trim().toLowerCase())
-  else if (op.use !== 'shows') plannedSaves.add(op.table)
+  else if (op.kind === 'connect_page' && op.use !== 'shows') plannedSaves.add(op.table)
   const direct = new Set(features.flatMap(feature => feature.writes.filter(write => !write.via).map(write => write.model)))
   const added = new Set(features.flatMap(feature => feature.writes.filter(write => write.via).map(write => write.model)))
   // A package a plan names is expected, so its own unknown effect is not an extra.
@@ -93,6 +94,11 @@ function pageChange(facts: ProjectFacts, op: Extract<Operation, { kind: 'add_pag
     ...[...added].sort().map(table => 'The database may also change ' + table + ' (a cascade, trigger or function).'),
     ...(unknowns ? ['The page has ' + unknowns + ' effect' + (unknowns === 1 ? '' : 's') + ' Pabalu could not confirm.'] : []),
   ] : []
+
+  if (op.kind === 'add_shared_file') {
+    const through = features.some(feature => featureFiles(feature).includes(op.file))
+    return describe(['add_shared_file', op.route, op.file], site, op.route + ' does not go through ' + op.file, op.route + ' goes through ' + op.file, pageKnown, through)
+  }
 
   if (op.kind === 'add_outside_call') {
     const named = !!flow?.outside.some(item => item.kind === 'package' && item.name && packageMatches(op.service, item.name))
@@ -121,7 +127,7 @@ function describe(base: unknown, site: Location | undefined, before: string, aft
 }
 
 export function inspect(facts: ProjectFacts, op: Operation, plan?: { location: Location; hash: string }, planned = noPlans()): Inspection {
-  if (op.kind === 'add_page' || op.kind === 'connect_page' || op.kind === 'add_outside_call') return pageChange(facts, op, planned)
+  if (op.kind === 'add_page' || op.kind === 'connect_page' || op.kind === 'add_outside_call' || op.kind === 'add_shared_file') return pageChange(facts, op, planned)
   if (op.kind === 'note') {
     if (op.target.kind === 'plan') return describe(plan?.hash, plan?.location, 'Note on a planned change', op.text, !!plan, false, true)
     const site = noteSite(facts, op.target)
