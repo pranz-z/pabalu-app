@@ -6,6 +6,7 @@ const table = { table: name }
 const field = { ...table, field: name }
 const relation = { ...table, field: name }
 const flow = { feature: symbol }
+const route = symbol.refine(value => value.startsWith('/') && !/\s/.test(value) && !value.split('/').includes('..'))
 export const noteTarget = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('feature'), id: symbol }),
   z.strictObject({ kind: z.literal('step'), id: symbol, feature: symbol }),
@@ -28,6 +29,8 @@ export const operation = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('add_step'), ...flow, after: symbol.optional(), text: prose }),
   z.strictObject({ kind: z.literal('remove_step'), ...flow, step: symbol }),
   z.strictObject({ kind: z.literal('reconnect_step'), ...flow, from: symbol, previous: symbol, to: symbol }),
+  z.strictObject({ kind: z.literal('add_page'), route }),
+  z.strictObject({ kind: z.literal('connect_page'), route, ...table, use: z.enum(['shows', 'saves', 'shows_and_saves']) }),
   z.strictObject({ kind: z.literal('note'), target: noteTarget, text: prose }),
 ]).refine(value => (value.kind !== 'add_field' || !value.list || !value.optional) &&
   (value.kind !== 'rename_table' || value.table !== value.to) &&

@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path'
 import type { z } from 'zod'
 import type { ProjectFacts } from '../shared/index.js'
 import { projectSymbols } from '../shared/workspace.js'
-import { inspect, type Inspection } from '../changes/inspect.js'
+import { inspect, noPlans, type Inspection, type Planned } from '../changes/inspect.js'
 import { changeRecord, operation, type Change, type ChangeRecord, type Operation } from '../changes/operations.js'
 import { areaIdOf, noLabels, type LabelAuthor, type SystemLabels } from '../shared/system.js'
 import { canonical, jsonFiles, readJson, removeRecord, writeJson } from './files.js'
@@ -68,7 +68,25 @@ export async function projectStore(path: string, userDir?: string) {
     return { ...input, label, version: record.hash }
   }
 
-  async function evaluate(facts: ProjectFacts, op: Operation) {
+  function plannedFrom(records: Stored<ChangeRecord>[]) {
+    const planned = noPlans()
+    for (const { value, trust } of records) {
+      if (!trust?.ready) continue
+      const op = value.operation
+      if (op.kind === 'add_page') planned.routes.add(op.route)
+      else if (op.kind === 'add_table') planned.tables.add(op.table)
+      else if (op.kind === 'connect_page') {
+        const uses = planned.connections.get(op.route) ?? planned.connections.set(op.route, new Map()).get(op.route)!
+        uses.set(op.table, uses.get(op.table) && uses.get(op.table) !== op.use ? 'shows_and_saves' : op.use)
+      }
+    }
+    return planned
+  }
+
+  async function evaluate(facts: ProjectFacts, op: Operation, planned?: Planned) {
+    if (op.kind === 'add_page' || op.kind === 'connect_page') {
+      return inspect(facts, op, undefined, planned ?? plannedFrom(await all('changes', changeRecord)))
+    }
     if (op.kind !== 'note' || op.target.kind !== 'plan') return inspect(facts, op)
     const target = await read('changes', op.target.id, changeRecord)
     return inspect(facts, op, target && { location: target.value.basis.location, hash: target.hash })
@@ -91,7 +109,7 @@ export async function projectStore(path: string, userDir?: string) {
       if (trust?.done) state = 'done'
       else if (!current.uncertain && !moved && !lostSchema && current.matches) {
         state = current.human ? 'needs_human_check' : 'matches_code'
-        if (current.human) detail = 'The rename shape is present. A person must verify continuity before confirming it.'
+        if (current.human) detail = current.note ?? 'The rename shape is present. A person must verify continuity before confirming it.'
       }
       else if (current.uncertain || moved || lostSchema || (changed && !current.human) ||
           (changed && 'table' in value.operation)) {
@@ -161,7 +179,8 @@ export async function projectStore(path: string, userDir?: string) {
         for (const record of records) if (record.trust?.ready) await trust.mark('checked', record.value.id, record.hash)
       }
       const views: Change[] = []
-      for (const record of records) views.push(change(record, facts, await evaluate(facts, record.value.operation), check))
+      const planned = plannedFrom(records)
+      for (const record of records) views.push(change(record, facts, await evaluate(facts, record.value.operation, planned), check))
       return views
     },
     async createChange(input: unknown, facts: ProjectFacts, author: ChangeRecord['author']) {

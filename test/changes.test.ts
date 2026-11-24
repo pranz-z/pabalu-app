@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { databaseGraph } from '../web/graphs.js'
@@ -101,4 +101,60 @@ test('the canvas depicts planned changes and their notes with dashed lines and s
   ])
   expect(base.nodes).toHaveLength(1)
   expect(base.edges).toEqual([])
+})
+
+const classesProject = (page = '') => ({
+  [schema]: 'model Class {\n id String @id\n name String\n}\nmodel Booking {\n id String @id\n}\n',
+  'lib/db.ts': "import { PrismaClient } from '@prisma/client'\nexport const db = new PrismaClient()\n",
+  'app/page.tsx': 'export default function Home() { return <p>Home</p> }\n',
+  ...(page && { 'app/classes/page.tsx': page }),
+})
+const classesPage = (extra = '') => "import { db } from '../../lib/db'\n" +
+  "async function add(form: FormData) { 'use server'; await db.class.create({ data: { id: 'x', name: String(form.get('name')) } })" + extra + ' }\n' +
+  'export default function Page() { return <form action={add}><button>Add</button></form> }\n'
+
+test('planning a new page and connecting it to a table matches once the page is built', async () => {
+  const root = fixture(classesProject())
+  const store = await projectStore(root, fixture({}))
+  const facts = await scanProject(root)
+  const page = await store.createChange({ kind: 'add_page', route: '/classes' }, facts, 'agent')
+  await store.transition(page.id, 'ready', facts)
+  const connection = await store.createChange({ kind: 'connect_page', route: '/classes', table: 'Class', use: 'saves' }, facts, 'agent')
+  await store.transition(connection.id, 'ready', facts)
+  const states = async () => Object.fromEntries((await store.changes(await scanProject(root))).map(change => [change.operation.kind, change.state]))
+  expect(await states()).toEqual({ add_page: 'ready', connect_page: 'ready' })
+  await mkdir(join(root, 'app/classes'), { recursive: true })
+  await writeFile(join(root, 'app/classes/page.tsx'), classesPage())
+  expect(await states()).toEqual({ add_page: 'matches_code', connect_page: 'matches_code' })
+})
+
+test('a built page that does more than planned needs a person and says what', async () => {
+  const root = fixture(classesProject(classesPage(", await db.booking.deleteMany({})")))
+  const store = await projectStore(root, fixture({}))
+  const before = await scanProject(root)
+  await expect(store.createChange({ kind: 'connect_page', route: '/classes', table: 'Class', use: 'saves' }, before, 'agent')).resolves.toBeTruthy()
+  const [change] = await store.changes(before)
+  await store.transition(change.id, 'ready', before)
+  const [checked] = await store.changes(await scanProject(root), true)
+  expect(checked.state).toBe('needs_human_check')
+  expect(checked.detail).toContain('Booking')
+})
+
+test('connect_page may target a planned page and a planned table, and is rejected otherwise', async () => {
+  const root = fixture(classesProject())
+  const store = await projectStore(root, fixture({}))
+  const facts = await scanProject(root)
+  const connect = { kind: 'connect_page' as const, route: '/events', table: 'Event', use: 'shows' as const }
+  await expect(store.createChange(connect, facts, 'agent')).rejects.toThrow('does not apply')
+  const table = await store.createChange({ kind: 'add_table', table: 'Event' }, facts, 'agent')
+  await store.transition(table.id, 'ready', facts)
+  const page = await store.createChange({ kind: 'add_page', route: '/events' }, facts, 'agent')
+  await store.transition(page.id, 'ready', facts)
+  await expect(store.createChange(connect, facts, 'agent')).resolves.toBeTruthy()
+})
+
+test('add_page is rejected for a route that already exists', async () => {
+  const root = fixture(classesProject(classesPage()))
+  const store = await projectStore(root, fixture({}))
+  await expect(store.createChange({ kind: 'add_page', route: '/classes' }, await scanProject(root), 'agent')).rejects.toThrow('does not apply')
 })
