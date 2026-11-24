@@ -26,7 +26,7 @@ export type ProjectSource =
   | { kind: 'github'; owner: string; repo: string; ref?: string; signIn: boolean }
 
 export interface ProjectResume {
-  view: 'feature' | 'map' | 'database' | 'unknowns'
+  view: 'feature' | 'map' | 'database' | 'unknowns' | 'structure'
   mode: 'learn' | 'design'
   featureId?: string
   group?: string
