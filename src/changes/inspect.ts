@@ -68,6 +68,19 @@ const packageMatches = (service: string, name: string) => {
   return full === wanted || (full.startsWith('@') && full.split('/').at(-1) === wanted)
 }
 
+/** A service plan matches what the config and dependencies say. A variable name alone only asks a person. */
+function serviceChange(facts: ProjectFacts, op: Extract<Operation, { kind: 'add_service' }>): Inspection {
+  const wanted = op.name.trim().toLowerCase()
+  const infra = facts.infrastructure
+  const items = [...(infra?.hosting ?? []), ...(infra?.database ?? []), ...(infra?.services ?? [])]
+  const matches = items.some(item => item.id.toLowerCase() === wanted || item.label.toLowerCase() === wanted || item.label.toLowerCase().startsWith(wanted + ' '))
+    || (infra?.services ?? []).some(service => service.packages.some(name => packageMatches(wanted, name)))
+  const key = op.name.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_')
+  const mentioned = !matches && !!key && (infra?.variables ?? []).some(variable => variable.name.includes(key))
+  return { ...describe(['add_service', wanted], { file: 'package.json', line: 1 }, op.name + ' is not in the infrastructure', op.name + ' is in the infrastructure', true, matches, mentioned),
+    ...(mentioned && { note: "Only a variable name mentions it. Pabalu can't tell whether it is used." }) }
+}
+
 function pageChange(facts: ProjectFacts, op: Extract<Operation, { kind: 'add_page' | 'connect_page' | 'add_outside_call' | 'add_shared_file' }>, planned: Planned): Inspection {
   // The place never depends on whether the page exists, so a plan does not read as moved once it is built.
   const site = { file: facts.pages.some(item => item.file.startsWith('src/app/')) ? 'src/app' : 'app', line: 1 }
@@ -127,6 +140,7 @@ function describe(base: unknown, site: Location | undefined, before: string, aft
 }
 
 export function inspect(facts: ProjectFacts, op: Operation, plan?: { location: Location; hash: string }, planned = noPlans()): Inspection {
+  if (op.kind === 'add_service') return serviceChange(facts, op)
   if (op.kind === 'add_page' || op.kind === 'connect_page' || op.kind === 'add_outside_call' || op.kind === 'add_shared_file') return pageChange(facts, op, planned)
   if (op.kind === 'note') {
     if (op.target.kind === 'plan') return describe(plan?.hash, plan?.location, 'Note on a planned change', op.text, !!plan, false, true)

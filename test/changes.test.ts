@@ -263,3 +263,47 @@ test('add_shared_file rejects bad paths and unknown pages, and accepts a planned
   await store.transition(page.id, 'ready', facts)
   await expect(store.createChange(call, facts, 'agent')).resolves.toBeTruthy()
 })
+
+const serviceProject = (extra: Record<string, string> = {}) => ({
+  'package.json': JSON.stringify({ dependencies: { next: '15' } }), 'wrangler.jsonc': '{}', '.env.example': 'RESEND_API_KEY=\n',
+  'app/page.tsx': 'export default function Page() { return <p>Hi</p> }\n', ...extra,
+})
+async function plannedService(name: string, files: Record<string, string> = {}, check = false) {
+  const root = fixture(serviceProject())
+  const store = await projectStore(root, fixture({}))
+  const facts = await scanProject(root)
+  const change = await store.createChange({ kind: 'add_service', name }, facts, 'agent')
+  await store.transition(change.id, 'ready', facts)
+  for (const [file, text] of Object.entries(files)) await writeFile(join(root, file), text)
+  return (await store.changes(await scanProject(root), check))[0]
+}
+
+test('a planned service matches once a dependency names it', async () => {
+  expect((await plannedService('stripe')).state).toBe('ready')
+  expect((await plannedService('stripe', { 'package.json': JSON.stringify({ dependencies: { next: '15', stripe: '1' } }) })).state).toBe('matches_code')
+})
+
+test('a service matches by its config, and by a database label', async () => {
+  expect((await plannedService('Cloudflare')).state).toBe('matches_code')
+})
+
+test('a variable alone goes to a person, and nothing found stays pending', async () => {
+  const mentioned = await plannedService('resend', {}, true)
+  expect(mentioned.state).toBe('needs_human_check')
+  expect(mentioned.detail).toContain('Only a variable name mentions it')
+  expect((await plannedService('twilio', {}, true)).state).toBe('pending')
+})
+
+test('a scoped package matches by its last segment and a shorter name does not', async () => {
+  const files = { 'package.json': JSON.stringify({ dependencies: { next: '15', '@aws-sdk/client-s3': '3' } }) }
+  expect((await plannedService('client-s3', files)).state).toBe('matches_code')
+  expect((await plannedService('s3', files, true)).state).toBe('pending')
+  expect((await plannedService('aws', files)).state).toBe('matches_code')
+})
+
+test('add_service rejects bad names', async () => {
+  const root = fixture(serviceProject())
+  const store = await projectStore(root, fixture({}))
+  const facts = await scanProject(root)
+  for (const name of ['', 'a'.repeat(61), 'a;b']) await expect(store.createChange({ kind: 'add_service', name }, facts, 'agent'), name).rejects.toThrow()
+})

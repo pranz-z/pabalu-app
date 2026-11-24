@@ -35,6 +35,7 @@ export const operation = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('connect_page'), route, ...table, use: z.enum(['shows', 'saves', 'shows_and_saves']) }),
   z.strictObject({ kind: z.literal('add_outside_call'), route, service }),
   z.strictObject({ kind: z.literal('add_shared_file'), route, file: sourcePath }),
+  z.strictObject({ kind: z.literal('add_service'), name: service }),
   z.strictObject({ kind: z.literal('note'), target: noteTarget, text: prose }),
 ]).refine(value => (value.kind !== 'add_field' || !value.list || !value.optional) &&
   (value.kind !== 'rename_table' || value.table !== value.to) &&
