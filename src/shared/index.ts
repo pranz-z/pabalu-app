@@ -140,8 +140,24 @@ export interface StackDetection {
   evidence: (Location & { kind: 'dependency' | 'import' | 'schema' | 'config'; detail: string })[]
 }
 
+export interface InfraEvidence { file: string; line: number }
+export interface InfraItem { id: string; label: string; evidence: InfraEvidence[] }
+export type ServiceKind = 'payments' | 'email' | 'sms' | 'ai' | 'storage' | 'cloud' | 'database' | 'other'
+export interface InfraService extends InfraItem { kind: ServiceKind; packages: string[] }
+/** A variable name seen in an example file or in code. Values are never read. */
+export interface InfraVariable { name: string; listed: boolean; read: boolean; files: string[]; public: boolean; service?: string }
+/** What config files and code say about where the app is set up to run. It says nothing about what is deployed. */
+export interface Infrastructure {
+  hosting: InfraItem[]
+  middleware?: { file: string; line: number; matcher?: string[] }
+  database: InfraItem[]
+  services: InfraService[]
+  variables: InfraVariable[]
+}
+
 export interface ProjectFacts {
   stack?: StackDetection[]
+  infrastructure?: Infrastructure
   features: Feature[]
   models: Model[]
   declaredRelations: Relation[]
