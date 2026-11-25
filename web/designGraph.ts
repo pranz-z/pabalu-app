@@ -55,6 +55,7 @@ export function withPlans(graph: Graph, view: string, feature: string | undefine
       else if (node.kind === 'step' && view === 'feature' && node.feature === feature) source = node.id
       else if (node.kind === 'feature' && view === 'feature' && node.id === feature) source = graph.nodes[0]?.id
       else if (node.kind === 'model' && view === 'database') source = node.id
+      else if (view === 'structure') { if (node.kind === 'group') source = node.id }
       else if (view === 'map' && node.kind !== 'step') source = node.kind === 'group' ? node.id : node.kind + ':' + node.id
       if (source === undefined) continue
     } else continue

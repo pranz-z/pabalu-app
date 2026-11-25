@@ -24,7 +24,7 @@ export interface MenuChoice { label: string; use?: 'shows' | 'saves' | 'shows_an
 /** What a line drawn between two boxes can mean. */
 export function connectionMenu(view: EditorView, source: BoxRef, target: BoxRef): MenuChoice[] {
   const pair = (a: BoxRef['kind'], b: BoxRef['kind']) => (source.kind === a && target.kind === b) || (source.kind === b && target.kind === a)
-  if (view === 'area' && pair('page', 'table')) return [{ label: 'shows', use: 'shows' }, { label: 'saves', use: 'saves' }, { label: 'shows and saves', use: 'shows_and_saves' }]
+  if ((view === 'area' || view === 'flow') && pair('page', 'table')) return [{ label: 'shows', use: 'shows' }, { label: 'saves', use: 'saves' }, { label: 'shows and saves', use: 'shows_and_saves' }]
   if (view === 'database' && source.kind === 'table' && target.kind === 'table') return [{ label: 'Field name', ask: 'field' }]
   return []
 }
@@ -33,6 +33,8 @@ export function connectionMenu(view: EditorView, source: BoxRef, target: BoxRef)
 export function renameOperation(op: Operation, name: string): Operation | undefined {
   const probe = (item: Parameters<typeof shapeOperation>[0], extra: Record<string, unknown>) => shapeOperation(item, { name, ...extra } as Parameters<typeof shapeOperation>[1])
   switch (op.kind) {
+    case 'note': { const next = operationSchema.safeParse({ ...op, text: name }); return next.success ? next.data : undefined }
+    case 'add_shared_file': return shapeOperation('shared-file', { name, route: op.route, onto: { id: '', kind: 'area', name: '', planned: false } })
     case 'add_step': { const next = operationSchema.safeParse({ ...op, text: name }); return next.success ? next.data : undefined }
     case 'add_table': return probe('table', {})
     case 'add_page': return probe('page', {})
@@ -49,6 +51,19 @@ export function boxOfNode(view: EditorView, node: Pick<DiagramNode, 'id' | 'data
   const { id, data } = node
   const selection = data.selection
   const planOf = (changeId: string) => changes.find(change => change.id === changeId)
+  if (view === 'flow' || view === 'structure') {
+    const plan = (prefix: string) => planOf(id.slice(prefix.length))
+    if (id.startsWith('plan:')) { const change = plan('plan:'); return change && { id, kind: 'note', name: change.after, planned: true, changeId: change.id } }
+    if (view === 'structure') {
+      if (id.startsWith('plan-file:')) { const change = plan('plan-file:'); return change && { id, kind: 'file', name: data.title, planned: true, changeId: change.id } }
+      return selection.kind === 'group' ? { id, kind: 'area', name: data.title, planned: false } : undefined
+    }
+    if (id.startsWith('plan-call:')) { const change = plan('plan-call:'); return change && { id, kind: 'service', name: data.title, planned: true, changeId: change.id } }
+    if (id.startsWith('page:') && selection.kind === 'page') return { id, kind: 'page', name: data.title, route: data.title, file: selection.id, planned: false }
+    if (id.startsWith('model:')) return data.planned && selection.kind === 'plan'
+      ? { id, kind: 'table', name: id.slice('model:'.length), planned: true, changeId: selection.id } : { id, kind: 'table', name: id.slice('model:'.length), planned: false }
+    return undefined
+  }
   if (view === 'feature') {
     if (!feature) return undefined
     if (id.startsWith('plan:')) {

@@ -15,7 +15,7 @@ test('the editor view follows the workspace view and an open area', () => {
   expect(editorView('map', '')).toBeUndefined()
   expect(editorView('infrastructure', '')).toBe('infrastructure')
   expect(editorView('pipeline', '')).toBe('pipeline')
-  expect(editorView('structure', '')).toBeUndefined()
+  expect(editorView('structure', '')).toBe('structure')
   expect(editorView('unknowns', '')).toBeUndefined()
 })
 
@@ -98,4 +98,20 @@ test('steps: a step or note dropped on a step, and a line between steps', () => 
   expect(connectorOperation('feature', step('n2'), step('n5'), { previous: 'n3' })).toEqual({ kind: 'reconnect_step', feature: 'f1', from: 'n2', previous: 'n3', to: 'n5' })
   expect(connectorOperation('feature', step('n2'), step('n5'), {})).toBeUndefined()
   expect(connectorOperation('feature', step('n2'), step('n3'), { previous: 'n3' })).toBeUndefined()
+})
+
+test('page flow and structure: palettes, shared files and notes on an area', () => {
+  const area: BoxRef = { id: '/community', kind: 'area', name: 'Community', planned: false }
+  const page: BoxRef = { id: 'page:app/c/page.tsx', kind: 'page', name: '/community', route: '/community', file: 'app/c/page.tsx', planned: false }
+  expect(editorView('map', '', true)).toBe('flow')
+  expect(editorView('map', '/community')).toBe('area')
+  expect(editorView('structure', '')).toBe('structure')
+  expect(paletteFor('flow').map(item => item.id)).toEqual(['outside-call', 'table', 'note', 'link'])
+  expect(paletteFor('structure').map(item => item.id)).toEqual(['shared-file', 'note'])
+  expect(shapeOperation('shared-file', { name: 'src/lib/audit.ts', onto: area, route: '/community' })).toEqual({ kind: 'add_shared_file', route: '/community', file: 'src/lib/audit.ts' })
+  expect(shapeOperation('shared-file', { name: 'src/lib/audit.ts', onto: area })).toBeUndefined()
+  expect(shapeOperation('shared-file', { name: 'not a path', onto: area, route: '/community' })).toBeUndefined()
+  expect(shapeOperation('note', { name: 'x', text: 'Why', onto: area })).toEqual({ kind: 'note', target: { kind: 'group', id: '/community' }, text: 'Why' })
+  expect(shapeOperation('outside-call', { name: 'stripe', onto: page })).toEqual({ kind: 'add_outside_call', route: '/community', service: 'stripe' })
+  expect(connectorOperation('flow', page, { id: 'model:Post', kind: 'table', name: 'Post', planned: false }, { use: 'saves' })).toEqual({ kind: 'connect_page', route: '/community', table: 'Post', use: 'saves' })
 })

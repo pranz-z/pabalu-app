@@ -12,6 +12,11 @@ export function planNodeId(view: EditorView, change: Change): string | undefined
       if (op.kind === 'add_outside_call') return 'plan-call:' + change.id
       if (op.kind === 'note' && (op.target.kind === 'page' || op.target.kind === 'group')) return 'plan:' + change.id
       return undefined
+    case 'flow':
+      if (op.kind === 'add_outside_call') return 'plan-call:' + change.id
+      if (op.kind === 'add_table') return 'model:' + op.table
+      return op.kind === 'note' ? 'plan:' + change.id : undefined
+    case 'structure': return op.kind === 'add_shared_file' ? 'plan-file:' + change.id : op.kind === 'note' ? 'plan:' + change.id : undefined
     case 'feature': return 'feature' in op || op.kind === 'note' ? 'plan:' + change.id : undefined
     case 'infrastructure': return op.kind === 'add_service' ? 'plan-service:' + change.id : undefined
     case 'pipeline': return op.kind === 'add_script' ? 'plan-script:' + change.id : op.kind === 'add_ci_step' ? 'plan-ci:' + change.id : undefined

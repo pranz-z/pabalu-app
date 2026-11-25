@@ -563,7 +563,10 @@ export function pageFlowGraph(flow: PageFlow, dense: boolean, changes: Change[] 
       edges.push(systemWire('plan:' + change.id, key, 'plan-call:' + change.id, 'calls', { dashed: true }))
     } else if (op.kind === 'connect_page' && op.route === flow.page.route && !flow.grouped) {
       if (!cards.some(card => card.id === 'model:' + op.table)) {
-        cards.push({ id: 'model:' + op.table, data: { title: shortened(op.table, 105), detail: 'Data', selection: { kind: 'model', id: op.table } } })
+        const made = changes.find(item => drawn(item) && item.operation.kind === 'add_table' && item.operation.table === op.table)
+        cards.push({ id: 'model:' + op.table, data: made
+          ? { title: shortened(op.table, 105), detail: 'Planned table', planned: true, connectable: true, selection: { kind: 'plan', id: made.id } }
+          : { title: shortened(op.table, 105), detail: 'Data', selection: { kind: 'model', id: op.table } } })
         lower.push('model:' + op.table)
       }
       edges.push(systemWire('plan:' + change.id, key, 'model:' + op.table, op.use === 'shows_and_saves' ? 'shows and saves' : op.use, { dashed: true }))

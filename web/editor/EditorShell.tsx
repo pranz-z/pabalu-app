@@ -24,12 +24,13 @@ const agentPrompt = 'apply my design changes'
 const plannedTableLimit = 'Fields and relations can be planned on tables already in the code. Build the new table first, then add to it.'
 const message = (error: unknown) => error instanceof Error ? error.message : 'That did not work.'
 
-interface Ghost { item: PaletteItem; position: Position; onto?: BoxRef; client: { x: number; y: number }; value: string }
+interface Ghost { item: PaletteItem; position: Position; onto?: BoxRef; client: { x: number; y: number }; value: string; routes?: string[]; route?: string }
+interface TablePick { position: Position; client: { x: number; y: number }; value: string; use: 'shows' | 'saves' | 'shows_and_saves' }
 interface Menu { source: BoxRef; target: BoxRef; client: { x: number; y: number }; choices: MenuChoice[]; asking?: boolean; value: string }
 
 /** The draw.io-style editor around one diagram: toolbar, shapes, canvas and properties. */
-export function EditorShell({ view, graph, graphKey, label, workspaceId, actions, areaPrefix, feature, onInspect }: {
-  view: EditorView; feature?: Feature; graph: Graph; graphKey: string; label: string; workspaceId: string
+export function EditorShell({ view, graph, graphKey, label, workspaceId, actions, areaPrefix, feature, tables = [], pagesOf, onInspect }: {
+  view: EditorView; feature?: Feature; tables?: string[]; pagesOf?: (area: string) => string[]; graph: Graph; graphKey: string; label: string; workspaceId: string
   actions: WorkspaceActions; areaPrefix: string; onInspect(selection: Selection): void
 }) {
   const changes = actions.data?.changes ?? []
@@ -45,6 +46,7 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
   const [renaming, setRenaming] = useState<string>()
   const [ghost, setGhost] = useState<Ghost>()
   const [menu, setMenu] = useState<Menu>()
+  const [tablePick, setTablePick] = useState<TablePick>()
   const [confirm, setConfirm] = useState<Change[]>()
   const [checklist, setChecklist] = useState(false)
   const [target, setTarget] = useState<HTMLElement | null>(null)
@@ -111,17 +113,36 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
     start(entry, snap ? snapPoint(position) : position, onto && boxes.get(onto) || undefined, client)
   }
   function start(item: PaletteItem, position: Position, onto: BoxRef | undefined, client: { x: number; y: number }) {
+    // On one page's diagram the page is the only box a shape can belong to.
+    if (view === 'flow' && !onto && item.onto?.includes('page')) onto = [...boxes.values()].find(box => box.kind === 'page')
+    if (view === 'flow' && item.id === 'table') { setTablePick({ position, client, value: '', use: 'shows' }); return }
     if (item.onto && !(onto && item.onto.includes(onto.kind))) { setNotice('Drop a ' + item.label.toLowerCase() + ' onto a ' + item.onto.join(' or ') + '.'); return }
     if (view === 'database' && item.id === 'field' && onto?.planned) { setNotice(plannedTableLimit); return }
     if (item.id === 'ci-step') { void add(item, position, onto, ''); return }
     const base = item.id === 'page' && areaPrefix ? areaPrefix.replace(/\/$/, '') + '/' : ''
-    setGhost({ item, position, ...(onto && { onto }), client, value: base })
+    const routes = item.id === 'shared-file' && onto ? pagesOf?.(onto.id) ?? [] : undefined
+    if (routes && !routes.length) { setNotice('This area has no page to plan a shared file for.'); return }
+    setGhost({ item, position, ...(onto && { onto }), client, value: base, ...(routes && { routes, route: routes[0] }) })
   }
-  async function add(item: PaletteItem, position: Position, onto: BoxRef | undefined, name: string) {
-    const operation = shapeOperation(item.id, { name: name.trim(), ...(onto && { onto }), text: name.trim() })
+  async function add(item: PaletteItem, position: Position, onto: BoxRef | undefined, name: string, route?: string) {
+    const operation = shapeOperation(item.id, { name: name.trim(), ...(onto && { onto }), text: name.trim(), ...(route && { route }) })
     if (!operation) { setNotice('That name does not fit. Try letters and numbers, and no spaces.'); return }
     setGhost(undefined)
     await perform(async () => { await editor.run('Add ' + item.label.toLowerCase(), [steps.create(operation, place(position))]); setSelected(new Set()) })
+  }
+
+  /** A table dropped on a page's diagram: an existing or a new table, joined to the page. */
+  async function addTable(pick: TablePick) {
+    const name = pick.value.trim()
+    const page = [...boxes.values()].find(box => box.kind === 'page')
+    if (!page) return
+    const planned = known().some(change => change.operation.kind === 'add_table' && change.operation.table === name)
+    const exists = tables.includes(name) || planned
+    const make = exists ? undefined : shapeOperation('table', { name })
+    const join = connectorOperation('flow', page, { id: '', kind: 'table', name, planned: false }, { use: pick.use })
+    if ((!exists && !make) || !join) { setNotice('That table name does not fit. Try letters and numbers, and no spaces.'); return }
+    setTablePick(undefined)
+    await perform(() => editor.run('Add a table', [...(make ? [steps.create(make, place(pick.position))] : []), steps.create(join)]))
   }
 
   function connectBoxes(source: string, target: string, at: { x: number; y: number }) {
@@ -133,7 +154,7 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
     let choices = connectionMenu(view, a, b)
     if (!choices.length) { choices = connectionMenu(view, to, from); if (choices.length) { a = to; b = from } }
     if (!choices.length) { setNotice('These two boxes cannot be joined in this diagram.'); return }
-    if (view === 'area' && a.kind === 'table') { [a, b] = [b, a] }
+    if ((view === 'area' || view === 'flow') && a.kind === 'table') { [a, b] = [b, a] }
     setMenu({ source: a, target: b, client: at, choices, value: '' })
   }
   /** A line from one step to another replaces one of the lines that leave the first step. */
@@ -298,9 +319,19 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
       <ShapePalette items={paletteFor(view)} tool={tool} onAdd={addFromPalette} onConnect={() => setTool('connect')} />
       <div className="editor-canvas">
         <Canvas graph={graph} label={label} editor={canvas} onSelect={() => undefined} />
+        {tablePick && <form className="editor-ghost" style={{ left: tablePick.client.x, top: tablePick.client.y }}
+          onSubmit={event => { event.preventDefault(); void addTable(tablePick) }}>
+          <label>Table<input autoFocus list="editor-tables" value={tablePick.value} onChange={event => setTablePick({ ...tablePick, value: event.target.value })} onKeyDown={event => { if (event.key === 'Escape') setTablePick(undefined) }} /></label>
+          <datalist id="editor-tables">{[...new Set([...tables, ...known().flatMap(change => change.operation.kind === 'add_table' ? [change.operation.table] : [])])].map(name => <option key={name} value={name} />)}</datalist>
+          <label>The page <select value={tablePick.use} onChange={event => setTablePick({ ...tablePick, use: event.target.value as TablePick['use'] })}>
+            <option value="shows">shows it</option><option value="saves">saves to it</option><option value="shows_and_saves">shows and saves it</option></select></label>
+          <p className="muted">Pick a table, or type a new name to plan one.</p>
+          <button className="primary">Add</button><button type="button" onClick={() => setTablePick(undefined)}>Cancel</button>
+        </form>}
         {ghost && <form className="editor-ghost" style={{ left: ghost.client.x, top: ghost.client.y }}
-          onSubmit={event => { event.preventDefault(); void add(ghost.item, ghost.position, ghost.onto, ghost.value) }}>
-          <label>{ghost.item.id === 'note' ? 'Note' : ghost.item.id === 'step' ? 'What the step does' : ghost.item.label + ' name'}
+          onSubmit={event => { event.preventDefault(); void add(ghost.item, ghost.position, ghost.onto, ghost.value, ghost.route) }}>
+          {ghost.routes && <label>For the page <select value={ghost.route} onChange={event => setGhost({ ...ghost, route: event.target.value })}>{ghost.routes.map(route => <option key={route}>{route}</option>)}</select></label>}
+          <label>{ghost.item.id === 'note' ? 'Note' : ghost.item.id === 'step' ? 'What the step does' : ghost.item.id === 'shared-file' ? 'File path' : ghost.item.label + ' name'}
             <input autoFocus value={ghost.value} onChange={event => setGhost({ ...ghost, value: event.target.value })} onKeyDown={event => { if (event.key === 'Escape') setGhost(undefined) }} /></label>
           <button className="primary">Add</button><button type="button" onClick={() => setGhost(undefined)}>Cancel</button>
         </form>}

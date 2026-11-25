@@ -67,3 +67,17 @@ test('steps: boxes for code steps and planned steps, and a planned step can be r
   expect(boxOfNode('feature', node('plan:c9', sel), [plan], feature)).toMatchObject({ kind: 'step', name: 'Log it', planned: true, changeId: 'c9' })
   expect(renameOperation(plan.operation, 'Log it twice')).toEqual({ kind: 'add_step', feature: 'f1', after: 'n2', text: 'Log it twice' })
 })
+
+test('page flow and structure: boxes for the page, tables, planned calls, files and areas', () => {
+  const page = { kind: 'page', id: 'app/c/page.tsx' } as DiagramNode['data']['selection']
+  expect(boxOfNode('flow', node('page:app/c/page.tsx', page, '/community'), [])).toMatchObject({ kind: 'page', route: '/community', planned: false })
+  const model = { kind: 'model', id: 'Post' } as DiagramNode['data']['selection']
+  expect(boxOfNode('flow', node('model:Post', model, 'Post'), [])).toMatchObject({ kind: 'table', name: 'Post', planned: false })
+  const call = change('draft', { id: 'c2', operation: { kind: 'add_outside_call', route: '/community', service: 'stripe' } as never })
+  expect(boxOfNode('flow', node('plan-call:c2', { kind: 'plan', id: 'c2' }, 'stripe'), [call])).toMatchObject({ kind: 'service', planned: true, changeId: 'c2' })
+  const group = { kind: 'group', id: '/community' } as DiagramNode['data']['selection']
+  expect(boxOfNode('structure', node('/community', group, 'Community'), [])).toMatchObject({ kind: 'area', planned: false })
+  const file = change('draft', { id: 'c3', operation: { kind: 'add_shared_file', route: '/community', file: 'src/lib/audit.ts' } as never })
+  expect(boxOfNode('structure', node('plan-file:c3', { kind: 'plan', id: 'c3' }, 'audit.ts'), [file])).toMatchObject({ kind: 'file', planned: true })
+  expect(renameOperation(file.operation, 'src/lib/log.ts')).toEqual({ kind: 'add_shared_file', route: '/community', file: 'src/lib/log.ts' })
+})
