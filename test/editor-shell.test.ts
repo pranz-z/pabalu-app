@@ -57,3 +57,13 @@ test('a diagram node becomes a box the editor can plan from', () => {
   expect(boxOfNode('pipeline', node('script:lint', { kind: 'pipeline', id: 'script:lint' }, 'lint'), [])).toMatchObject({ kind: 'script', name: 'lint' })
   expect(boxOfNode('pipeline', node('job:x', { kind: 'pipeline', id: 'job:x' }, 'Verify'), [])).toBeUndefined()
 })
+
+test('steps: boxes for code steps and planned steps, and a planned step can be reworded', () => {
+  const feature = { id: 'f1', nodes: [{ id: 'n1', kind: 'entry' }, { id: 'n2', kind: 'check' }] } as unknown as import('../src/shared/index.js').Feature
+  const sel = { kind: 'step', ids: ['n2'] } as DiagramNode['data']['selection']
+  expect(boxOfNode('feature', node('n1', sel, 'Start'), [], feature)).toMatchObject({ kind: 'step', entry: true, planned: false, feature: 'f1' })
+  expect(boxOfNode('feature', node('n2', sel, 'Check'), [], feature)).toMatchObject({ kind: 'step', entry: false })
+  const plan = change('draft', { id: 'c9', operation: { kind: 'add_step', feature: 'f1', after: 'n2', text: 'Log it' } as never })
+  expect(boxOfNode('feature', node('plan:c9', sel), [plan], feature)).toMatchObject({ kind: 'step', name: 'Log it', planned: true, changeId: 'c9' })
+  expect(renameOperation(plan.operation, 'Log it twice')).toEqual({ kind: 'add_step', feature: 'f1', after: 'n2', text: 'Log it twice' })
+})

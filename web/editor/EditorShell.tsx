@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { getNodesBounds, type ReactFlowInstance } from '@xyflow/react'
+import { stepHeadline } from '../../src/explain/index.js'
+import type { Feature } from '../../src/shared/index.js'
 import type { Change, Operation } from '../../src/changes/operations.js'
 import type { WorkspaceData } from '../../src/shared/workspace.js'
 import type { Position } from '../../src/store/records.js'
@@ -26,13 +28,13 @@ interface Ghost { item: PaletteItem; position: Position; onto?: BoxRef; client: 
 interface Menu { source: BoxRef; target: BoxRef; client: { x: number; y: number }; choices: MenuChoice[]; asking?: boolean; value: string }
 
 /** The draw.io-style editor around one diagram: toolbar, shapes, canvas and properties. */
-export function EditorShell({ view, graph, graphKey, label, workspaceId, actions, areaPrefix, onInspect }: {
-  view: EditorView; graph: Graph; graphKey: string; label: string; workspaceId: string
+export function EditorShell({ view, graph, graphKey, label, workspaceId, actions, areaPrefix, feature, onInspect }: {
+  view: EditorView; feature?: Feature; graph: Graph; graphKey: string; label: string; workspaceId: string
   actions: WorkspaceActions; areaPrefix: string; onInspect(selection: Selection): void
 }) {
   const changes = actions.data?.changes ?? []
-  const live = useRef({ changes, graph, actions, graphKey })
-  live.current = { changes, graph, actions, graphKey }
+  const live = useRef({ changes, graph, actions, graphKey, feature })
+  live.current = { changes, graph, actions, graphKey, feature }
   const overlay = useRef({ made: new Map<string, Change>(), gone: new Set<string>() })
   const [, setTick] = useState(0)
   const redraw = () => setTick(value => value + 1)
@@ -97,8 +99,8 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
 
   const boxes = useMemo(() => {
     const all = known()
-    return new Map(live.current.graph.nodes.flatMap(node => { const box = boxOfNode(view, node, all); return box ? [[node.id, box] as const] : [] }))
-  }, [graph, changes, view, known])
+    return new Map(live.current.graph.nodes.flatMap(node => { const box = boxOfNode(view, node, all, live.current.feature); return box ? [[node.id, box] as const] : [] }))
+  }, [graph, changes, view, known, feature])
   const chosen = [...selected].flatMap(id => boxes.get(id) ?? [])
   const nodeFor = (change: Change) => planNodeId(view, change)
   const place = (position: Position) => ({ graph: graphKey, node: nodeFor, position })
@@ -126,6 +128,7 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
     const from = boxes.get(source), to = boxes.get(target)
     if (!from || !to || from.id === to.id) { setNotice('A line needs a box at each end.'); return }
     if (view === 'database' && (from.planned || to.planned)) { setNotice(plannedTableLimit); return }
+    if (view === 'feature') { reconnect(from, to, at); return }
     let a = from, b = to
     let choices = connectionMenu(view, a, b)
     if (!choices.length) { choices = connectionMenu(view, to, from); if (choices.length) { a = to; b = from } }
@@ -133,8 +136,19 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
     if (view === 'area' && a.kind === 'table') { [a, b] = [b, a] }
     setMenu({ source: a, target: b, client: at, choices, value: '' })
   }
+  /** A line from one step to another replaces one of the lines that leave the first step. */
+  function reconnect(from: BoxRef, to: BoxRef, at: { x: number; y: number }) {
+    const flow = live.current.feature
+    if (!flow || from.kind !== 'step' || to.kind !== 'step' || from.planned || to.planned) { setNotice('Lines can be redrawn between steps that are already in the code.'); return }
+    const outgoing = flow.edges.filter(edge => edge.from === from.id)
+    if (!outgoing.length) { setNotice('This step does not lead anywhere yet, so there is no line to replace.'); return }
+    if (outgoing.some(edge => edge.to === to.id)) { setNotice('This step already leads there.'); return }
+    const title = (id: string) => { const step = flow.nodes.find(node => node.id === id); return step ? stepHeadline(flow, step) : id }
+    setMenu({ source: from, target: to, client: at, value: '',
+      choices: outgoing.map(edge => ({ label: 'Replace the line to ' + title(edge.to), previous: edge.to })) })
+  }
   async function chooseConnection(menuNow: Menu, choice: MenuChoice, field?: string) {
-    const operation = connectorOperation(view, menuNow.source, menuNow.target, { ...(choice.use && { use: choice.use }), ...(field && { field }) })
+    const operation = connectorOperation(view, menuNow.source, menuNow.target, { ...(choice.use && { use: choice.use }), ...(field && { field }), ...(choice.previous && { previous: choice.previous }) })
     if (!operation) { setNotice('That connection does not fit.'); return }
     setMenu(undefined)
     await perform(() => editor.run('Connect', [steps.create(operation)]))
@@ -169,7 +183,13 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
       await perform(() => editor.run('Plan a rename', [steps.create({ kind: 'rename_table', table: box.name, to: value })]))
     } else setNotice('Only planned boxes and tables can be renamed here.')
   }
-  const planRemoval = (box: BoxRef) => perform(() => editor.run('Plan a removal', [steps.create({ kind: 'remove_table', table: box.name })]))
+  const planRemoval = (box: BoxRef) => {
+    if (box.kind === 'step') {
+      if (box.entry || !box.feature) { setNotice('The first step cannot be removed.'); return Promise.resolve() }
+      return perform(() => editor.run('Plan a removal', [steps.create({ kind: 'remove_step', feature: box.feature!, step: box.id })]))
+    }
+    return perform(() => editor.run('Plan a removal', [steps.create({ kind: 'remove_table', table: box.name })]))
+  }
   const planRename = (box: BoxRef) => { setRenaming(box.id) }
   const addNote = (box: BoxRef) => {
     const item = paletteFor(view).find(candidate => candidate.id === 'note')
@@ -181,7 +201,11 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
     const planned = chosen.flatMap(box => known().find(change => change.id === box.changeId) ?? [])
     if (planned.length) { await act(planned, 'delete'); return }
     const [only] = chosen
-    if (chosen.length === 1 && only.kind === 'table' && view === 'database') await planRemoval(only)
+    if (view === 'feature' && chosen.length && chosen.every(box => box.kind === 'step' && box.feature)) {
+      const removable = chosen.filter(box => !box.entry)
+      if (removable.length < chosen.length) setNotice('The first step cannot be removed.')
+      if (removable.length) await perform(() => editor.run('Plan removals', removable.map(box => steps.create({ kind: 'remove_step', feature: box.feature!, step: box.id }))))
+    } else if (chosen.length === 1 && only.kind === 'table' && view === 'database') await planRemoval(only)
     else if (chosen.length) setNotice('Only planned boxes can be deleted. A table in the code can have its removal planned.')
   }
   function copy() {
@@ -276,7 +300,7 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
         <Canvas graph={graph} label={label} editor={canvas} onSelect={() => undefined} />
         {ghost && <form className="editor-ghost" style={{ left: ghost.client.x, top: ghost.client.y }}
           onSubmit={event => { event.preventDefault(); void add(ghost.item, ghost.position, ghost.onto, ghost.value) }}>
-          <label>{ghost.item.id === 'note' ? 'Note' : ghost.item.label + ' name'}
+          <label>{ghost.item.id === 'note' ? 'Note' : ghost.item.id === 'step' ? 'What the step does' : ghost.item.label + ' name'}
             <input autoFocus value={ghost.value} onChange={event => setGhost({ ...ghost, value: event.target.value })} onKeyDown={event => { if (event.key === 'Escape') setGhost(undefined) }} /></label>
           <button className="primary">Add</button><button type="button" onClick={() => setGhost(undefined)}>Cancel</button>
         </form>}

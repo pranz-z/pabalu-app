@@ -1,5 +1,7 @@
 import type { Change, Operation } from '../../src/changes/operations.js'
 import type { DiagramNode } from '../graphs.js'
+import { operation as operationSchema } from '../../src/changes/operations.js'
+import type { Feature } from '../../src/shared/index.js'
 import { shapeOperation, type BoxRef, type EditorView } from './palette.js'
 
 const notShown = 'Marked done by you. The code does not show it yet.'
@@ -17,7 +19,7 @@ export function checkedAgainst(change: Change): 'not yet' | 'matches' | 'does no
   return 'not yet'
 }
 
-export interface MenuChoice { label: string; use?: 'shows' | 'saves' | 'shows_and_saves'; ask?: 'field' }
+export interface MenuChoice { label: string; use?: 'shows' | 'saves' | 'shows_and_saves'; ask?: 'field'; previous?: string }
 
 /** What a line drawn between two boxes can mean. */
 export function connectionMenu(view: EditorView, source: BoxRef, target: BoxRef): MenuChoice[] {
@@ -31,6 +33,7 @@ export function connectionMenu(view: EditorView, source: BoxRef, target: BoxRef)
 export function renameOperation(op: Operation, name: string): Operation | undefined {
   const probe = (item: Parameters<typeof shapeOperation>[0], extra: Record<string, unknown>) => shapeOperation(item, { name, ...extra } as Parameters<typeof shapeOperation>[1])
   switch (op.kind) {
+    case 'add_step': { const next = operationSchema.safeParse({ ...op, text: name }); return next.success ? next.data : undefined }
     case 'add_table': return probe('table', {})
     case 'add_page': return probe('page', {})
     case 'add_service': return probe('service', {})
@@ -42,10 +45,21 @@ export function renameOperation(op: Operation, name: string): Operation | undefi
 }
 
 /** The box the editor plans from, for a node of the diagram. Nodes it cannot plan from give nothing. */
-export function boxOfNode(view: EditorView, node: Pick<DiagramNode, 'id' | 'data'>, changes: Change[]): BoxRef | undefined {
+export function boxOfNode(view: EditorView, node: Pick<DiagramNode, 'id' | 'data'>, changes: Change[], feature?: Feature): BoxRef | undefined {
   const { id, data } = node
   const selection = data.selection
   const planOf = (changeId: string) => changes.find(change => change.id === changeId)
+  if (view === 'feature') {
+    if (!feature) return undefined
+    if (id.startsWith('plan:')) {
+      const change = planOf(id.slice('plan:'.length))
+      if (!change) return undefined
+      const op = change.operation
+      return { id, kind: 'step', name: op.kind === 'add_step' ? op.text : change.after, planned: true, changeId: change.id, feature: feature.id }
+    }
+    const step = feature.nodes.find(item => item.id === id)
+    return step ? { id, kind: 'step', name: data.title, planned: false, feature: feature.id, entry: step.kind === 'entry' } : undefined
+  }
   if (view === 'database') {
     if (id.startsWith('plan:')) {
       const change = planOf(id.slice('plan:'.length))

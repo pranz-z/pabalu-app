@@ -35,7 +35,8 @@ export function Properties({ boxes, changes, busy, onAct, onRename, onPlanRename
     return <section className="reading-block editor-properties"><h2>{box.name}</h2><p className="muted">In the code: {box.kind}.</p>
       <div className="button-row">
         {box.kind === 'table' && <><button type="button" onClick={() => onPlanRename(box)}>Plan a rename</button><button type="button" onClick={() => onPlanRemoval(box)}>Plan a removal</button></>}
-        {(box.kind === 'table' || box.kind === 'page') && <button type="button" onClick={() => onNote(box)}>Add a note</button>}
+        {box.kind === 'step' && !box.entry && <button type="button" onClick={() => onPlanRemoval(box)}>Plan a removal</button>}
+        {(box.kind === 'table' || box.kind === 'page' || box.kind === 'step') && <button type="button" onClick={() => onNote(box)}>Add a note</button>}
       </div></section>
   }
   return <section className="reading-block editor-properties" aria-label="Planned change">

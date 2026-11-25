@@ -96,7 +96,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const graph = useMemo(() => baseGraph && editable ? withPlans(baseGraph, view, feature?.id,
     actions.data?.changes ?? [], actions.data?.layout[graphKey]) : baseGraph,
   [baseGraph, editable, view, feature?.id, actions.data, graphKey])
-  const editorKind = editorView(view, flow ? '' : group)
+  const editorKind = view === 'feature' && featureMode === 'sequence' ? undefined : editorView(view, flow ? '' : group)
   // A new page dropped in an open area starts with that area's address, so the plan shows up in the area it was dropped on.
   const areaPrefix = useMemo(() => {
     const first = system.areas.find(item => item.id === group)?.pages[0]?.route.split('/')[1]
@@ -392,8 +392,8 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
               {view === 'pipeline' && !facts.pipeline && <p className="banner">Rescan to read configuration. This scan was saved before Pabalu read workflow files.</p>}
               {view === 'infrastructure' && !facts.infrastructure && <p className="banner">Rescan to read configuration. This scan was saved before Pabalu read config files.</p>}
               {!guessing && graph && !sequence && editable && editorKind && project.workspaceId && <EditorShell key={graphKey + ':' + mode} view={editorKind} graph={graph} graphKey={graphKey}
-                workspaceId={project.workspaceId} actions={actions} areaPrefix={view === 'map' ? areaPrefix : ''} onInspect={select}
-                label={view === 'pipeline' ? 'Pipeline diagram' : view === 'infrastructure' ? 'Infrastructure diagram' : view === 'map' ? 'System flowchart canvas' : 'Database diagram'} />}
+                workspaceId={project.workspaceId} actions={actions} areaPrefix={view === 'map' ? areaPrefix : ''} feature={feature} onInspect={select}
+                label={view === 'pipeline' ? 'Pipeline diagram' : view === 'infrastructure' ? 'Infrastructure diagram' : view === 'map' ? 'System flowchart canvas' : view === 'feature' ? 'Feature flowchart' : 'Database diagram'} />}
               {!guessing && graph && !sequence && !(editable && editorKind && project.workspaceId) && <Canvas key={graphKey + ':' + mode} graph={graph} selected={selectedId}
                 onConnect={editable && !actions.busy && (view === 'database' || view === 'feature' || (view === 'map' && !!group)) ? connect : undefined}
                 onMove={editable && actions.data ? (node, position) => actions.act('layout', { graph: graphKey, node, position }) : undefined}

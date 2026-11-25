@@ -16,7 +16,7 @@ test('the editor view follows the workspace view and an open area', () => {
   expect(editorView('infrastructure', '')).toBe('infrastructure')
   expect(editorView('pipeline', '')).toBe('pipeline')
   expect(editorView('structure', '')).toBeUndefined()
-  expect(editorView('feature', '')).toBeUndefined()
+  expect(editorView('unknowns', '')).toBeUndefined()
 })
 
 test('each diagram offers exactly the shapes and connectors it can plan', () => {
@@ -84,4 +84,18 @@ test('the area view draws a planned table and a planned outside call as dashed b
   expect(graph.nodes.find(node => node.id === 'plan-call:o1')?.data).toMatchObject({ planned: true, title: 'stripe', detail: 'Planned outside call' })
   expect(graph.edges).toContainEqual(expect.objectContaining({ target: 'plan-call:o1', label: 'calls' }))
   expect(graph.edges).toContainEqual(expect.objectContaining({ target: 'model:Event2', label: 'saves' }))
+})
+
+test('steps: a step or note dropped on a step, and a line between steps', () => {
+  const step = (id: string, extra: Partial<BoxRef> = {}): BoxRef => ({ id, kind: 'step', name: id, planned: false, feature: 'f1', ...extra })
+  expect(editorView('feature', '')).toBe('feature')
+  expect(paletteFor('feature').map(item => item.id)).toEqual(['step', 'note', 'link'])
+  expect(shapeOperation('step', { name: 'Check the role', onto: step('n2') })).toEqual({ kind: 'add_step', feature: 'f1', after: 'n2', text: 'Check the role' })
+  expect(shapeOperation('step', { name: 'Check the role' })).toBeUndefined()
+  expect(shapeOperation('step', { name: '', onto: step('n2') })).toBeUndefined()
+  expect(shapeOperation('step', { name: 'x', onto: step('plan:1', { planned: true }) })).toBeUndefined()
+  expect(shapeOperation('note', { name: 'x', text: 'Why', onto: step('n2') })).toEqual({ kind: 'note', target: { kind: 'step', id: 'n2', feature: 'f1' }, text: 'Why' })
+  expect(connectorOperation('feature', step('n2'), step('n5'), { previous: 'n3' })).toEqual({ kind: 'reconnect_step', feature: 'f1', from: 'n2', previous: 'n3', to: 'n5' })
+  expect(connectorOperation('feature', step('n2'), step('n5'), {})).toBeUndefined()
+  expect(connectorOperation('feature', step('n2'), step('n3'), { previous: 'n3' })).toBeUndefined()
 })
