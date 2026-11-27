@@ -231,7 +231,7 @@ function EditForm({ view, facts, feature, table: selected, route: openRoute, aft
       <label>Connect to <select key={from} name="to" required defaultValue={connection?.to ?? ''}>
         <option value="">Choose the new step</option>{stepOptions(nodes.filter(node => node.id !== from && !outgoing.includes(node.id)).map(node => node.id))}</select></label>
     </>}
-    {chosen === 'note' && target && <p className="muted">Note on {target.kind === 'step' ? stepHeadline(feature!, nodes.find(node => node.id === target.id)!) : target.kind === 'plan' ? 'selected change' : target.id}</p>}
+    {chosen === 'note' && target && <p className="muted">Note on {target.kind === 'step' ? stepHeadline(feature!, nodes.find(node => node.id === target.id)!) : target.kind === 'plan' ? 'selected change' : target.kind === 'ai_fact' ? 'the selected AI-read fact' : target.id}</p>}
     {(chosen === 'add_step' || chosen === 'note') && <label>{chosen === 'note' ? 'Note' : 'Step description'} <textarea name="text" maxLength={2000} required /></label>}
     <button disabled={actions.busy || Boolean(schema && chosen !== 'add_table' && !hasTable)}>Save draft</button>
   </form>

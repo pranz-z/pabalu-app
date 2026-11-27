@@ -14,7 +14,7 @@ import type { Infrastructure, Pipeline } from '../src/shared/index.js'
 import type { DiagramSelection } from '../src/shared/local.js'
 export type Selection = DiagramSelection
 
-type Card = { title: string; planned?: boolean; connectable?: boolean; movable?: boolean; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void
+type Card = { title: string; ai?: 'checked' | 'outdated'; planned?: boolean; connectable?: boolean; movable?: boolean; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void
   fields?: { name: string; type: string; key?: boolean }[]
   moreFields?: number
   drafts?: { id: string; name: string; type: string; state: Change['state'] }[]
@@ -30,6 +30,29 @@ export const drawn = (change: Change) => change.state !== 'matches_code' && !(ch
 export type DiagramNode = Node<Card, 'card'>
 export type DiagramEdge = Edge<{ points: Point[]; x?: number; y?: number; cardinality?: [string, string]; answer?: 'Yes' | 'No' }, 'routed'>
 export type Graph = { nodes: DiagramNode[]; edges: DiagramEdge[]; initial(width: number, height?: number): Viewport; scrollHeight?(width: number): number; steps?: TeachingStep[]; focus?: string }
+
+/**
+ * Marks every card that shows an AI-read fact, and every line that touches one, so no AI claim looks like a parser fact.
+ * A card that groups steps is marked when any of them is AI-read. There is no setting that turns this off.
+ */
+export function markAiCards<G extends Graph>(graph: G, facts: ProjectFacts): G {
+  const steps = new Map(facts.features.flatMap(feature => feature.nodes.flatMap(node => node.ai ? [[node.id, node.ai.state] as const] : [])))
+  const models = new Map(facts.models.flatMap(model => model.ai ? [[model.name, model.ai.state] as const] : []))
+  const pages = new Map(facts.pages.flatMap(page => page.ai ? [[page.file, page.ai.state] as const] : []))
+  function state(selection: Selection): Card['ai'] {
+    if (selection.kind === 'step') return selection.ids.map(id => steps.get(id)).find(Boolean)
+    if (selection.kind === 'model') return models.get(selection.id)
+    if (selection.kind === 'page') return pages.get(selection.id)
+  }
+  const nodes = graph.nodes.map(node => {
+    const ai = state(node.data.selection)
+    return ai ? { ...node, className: [node.className, 'node-ai', ai === 'outdated' && 'ai-outdated'].filter(Boolean).join(' '), data: { ...node.data, ai } } : node
+  })
+  const marked = new Set(nodes.filter(node => node.data.ai).map(node => node.id))
+  const edges = graph.edges.map(edge => marked.has(edge.source) || marked.has(edge.target)
+    ? { ...edge, className: [edge.className, 'edge-ai'].filter(Boolean).join(' '), style: { ...edge.style, strokeDasharray: '2 4' } } : edge)
+  return { ...graph, nodes, edges }
+}
 
 let measure: CanvasRenderingContext2D | null | undefined
 

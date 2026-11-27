@@ -43,7 +43,8 @@ function Card({ data }: NodeProps<DiagramNode>) {
   const Icon = data.tone === 'unknown' || data.hasUnknown ? TriangleAlert : data.tone === 'entry' ? Flag : data.tone === 'check' ? Merge :
     data.tone === 'stop' ? OctagonMinus : data.tone === 'transaction' ? Layers : data.tone === 'finish' ? ArrowRight :
     ['model', 'read', 'write'].includes(data.tone ?? '') ? Database : undefined
-  return <div data-tone={data.tone} className={'node-card ' + (data.tone === 'unknown' || data.hasUnknown ? 'node-unknown' : data.terminal ? 'node-terminal' : data.planned ? 'node-planned' : '')}>
+  return <div data-tone={data.tone} data-ai={data.ai} className={'node-card ' + (data.tone === 'unknown' || data.hasUnknown ? 'node-unknown' : data.terminal ? 'node-terminal' : data.planned ? 'node-planned' : '') +
+    (data.ai ? ' node-ai' + (data.ai === 'outdated' ? ' ai-outdated' : '') : '')}>
     {data.movable && <span className="node-grip" aria-hidden="true">&#8942;</span>}
     <Handle type="target" position={Position.Top} isConnectable={!!data.connectable} />
     {data.renaming
@@ -55,6 +56,8 @@ function Card({ data }: NodeProps<DiagramNode>) {
           if (!data.freeDrag || (!event.shiftKey && !event.ctrlKey && !event.metaKey)) data.activate?.(data.selection)
         }}>
         <strong>{Icon ? <Icon aria-hidden /> : data.number !== undefined && <span className="step-number">{data.number}</span>}{data.compactTitle ?? data.title}</strong>
+        {data.ai && <span className="ai-chip" title={data.ai === 'outdated' ? 'AI-read: code changed since your agent read it' : 'AI-read: your agent says this; Pabalu checked only the cited code'}>
+          AI-read{data.ai === 'outdated' ? ' · outdated' : ''}</span>}
         {data.fields ? <span className="schema-fields">{data.fields.map(field => <span key={field.name}><span>{field.key && <span className="sr-only">Key </span>}{field.name}</span><span>{field.type}</span></span>)}
           {!!data.moreFields && <small>+{data.moreFields} more fields</small>}</span>
           : data.detail && <span className="diagram-detail">{data.detail}</span>}

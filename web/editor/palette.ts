@@ -3,7 +3,15 @@ import { operation as operationSchema, type Operation } from '../../src/changes/
 export type EditorView = 'database' | 'area' | 'infrastructure' | 'pipeline' | 'feature' | 'flow' | 'structure'
 export interface BoxRef { id: string; kind: 'table' | 'field' | 'page' | 'service' | 'script' | 'step' | 'area' | 'file' | 'note'; name: string; route?: string; file?: string; planned: boolean; changeId?: string
   /** For a step: the feature it belongs to, and whether it is the entry step, which cannot be removed. */
-  feature?: string; entry?: boolean }
+  feature?: string; entry?: boolean
+  /** Drawn from an AI-read fact. Nothing can be planned on it, only a note from the inspector. */
+  ai?: boolean }
+
+export const aiPlanRefusal = 'Plans need code Pabalu reads. Add a note instead.'
+/** Why an edit touching these boxes is refused, or undefined when none of them is AI-read. */
+export function aiRefusal(boxes: (BoxRef | undefined)[]): string | undefined {
+  return boxes.some(box => box?.ai) ? aiPlanRefusal : undefined
+}
 export type PaletteId = 'table' | 'field' | 'page' | 'outside-call' | 'service' | 'script' | 'ci-step' | 'note' | 'relation' | 'link' | 'step' | 'shared-file'
 export interface PaletteItem { id: PaletteId; label: string; kind: 'shape' | 'connector'; onto?: BoxRef['kind'][] }
 

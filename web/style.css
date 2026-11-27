@@ -149,6 +149,13 @@ input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; m
 .node-card span { font-size: 12px; line-height: 18px; color: var(--muted); }
 .node-card.node-unknown { border-color: var(--warning); background: var(--warning-bg); }
 .node-card.node-unknown strong { color: var(--warning); }
+/* AI-read: never solid, in every theme. No setting removes it. */
+.node-card.node-ai { border-style: dotted !important; border-width: 2px; border-color: var(--accent); }
+.node-card.node-ai.ai-outdated { opacity: .62; }
+.ai-chip { display: inline-block; margin-top: 4px; padding: 0 6px; border: 1px dotted var(--accent); border-radius: 999px;
+  font-size: 11px; line-height: 16px; font-weight: 600; color: var(--accent); }
+.react-flow__edge.edge-ai path { stroke-dasharray: 2 4; }
+.ai-fill { margin: 6px 0 0; padding: 6px 8px; border: 1px dotted var(--accent); border-radius: 6px; }
 .react-flow__node.selected .node-card, .react-flow__node:focus-visible .node-card { outline: 2px solid var(--accent); outline-offset: 2px; }
 .react-flow__edge-text { pointer-events: none; }
 
@@ -381,3 +388,6 @@ button, input:not([type=checkbox], [type=color], [type=range]), select { min-hei
   .editor-notice { max-width: 100%; }
 }
 .editor-working { color: var(--muted); }
+/* On a card the chip sits on the top border, so it never changes the card's measured height. */
+.node-card { position: relative; }
+.node-card .ai-chip { position: absolute; top: -9px; right: 10px; margin: 0; background: var(--surface); }

@@ -18,7 +18,9 @@ import { useWorkspace } from './useWorkspace.js'
 import { Canvas, CanvasSession } from './Canvas.js'
 import { EditorShell } from './editor/EditorShell.js'
 import { editorView } from './editor/palette.js'
-import { areaGraph, databaseGraph, databaseHub, flowGraph, infrastructureGraph, pageFlowGraph, pipelineGraph, structureGraph, systemGraph, type Selection } from './graphs.js'
+import { areaGraph, databaseGraph, databaseHub, flowGraph, infrastructureGraph, markAiCards, pageFlowGraph, pipelineGraph, structureGraph, systemGraph, type Selection } from './graphs.js'
+import { withAiFacts } from '../src/shared/ai-merge.js'
+import { AiFactDetails } from './AiFactDetails.js'
 import { PipelineDetails } from './PipelineDetails.js'
 import { InfrastructureDetails } from './InfrastructureDetails.js'
 import { structureView } from '../src/explain/structure.js'
@@ -48,7 +50,8 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   project: ProjectView; settings: Settings; save: (settings: Settings) => void; onOpenProject?: () => void; onExport?: () => void; onRefresh?: (id: string) => void; saving: boolean; onRescan?: (project: ProjectView) => void
 }) {
   const actions = useWorkspace(project, onRescan)
-  const facts = project.facts
+  // Views draw AI-read facts too, each marked. Every plan still goes to the server, which checks it against parser facts alone.
+  const facts = useMemo(() => withAiFacts(project.facts, project.aiFacts ?? []), [project.facts, project.aiFacts])
   const appearance = useAppearance()
   const resume = project.library?.resume
   const modular = !!onOpenProject
@@ -180,9 +183,10 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
     if (view === 'structure' && structure) return structureGraph(structure, focusArea, dense, openFolder, planChanges)
     if (view === 'database') return databaseGraph(facts, dense, expandedModels, modelFocus)
   }, [view, feature, settings.preferences.detail, dense, expanded, facts, system, group, flow, structure, openFolder, focusArea, planChanges, expandedModels, modelFocus, editable])
-  const graph = useMemo(() => baseGraph && editable ? withPlans(baseGraph, view, feature?.id,
-    actions.data?.changes ?? [], actions.data?.layout[graphKey], modular) : baseGraph,
-  [baseGraph, editable, view, feature?.id, actions.data, graphKey])
+  const graph = useMemo(() => {
+    const planned = baseGraph && editable ? withPlans(baseGraph, view, feature?.id, actions.data?.changes ?? [], actions.data?.layout[graphKey], modular) : baseGraph
+    return planned && markAiCards(planned, facts)
+  }, [baseGraph, editable, view, feature?.id, actions.data, graphKey, facts])
   const editorKind = view === 'feature' && featureMode !== 'steps' ? undefined : editorView(view, flow ? '' : group, !!flow)
   // A new page dropped in an open area starts with that area's address, so the plan shows up in the area it was dropped on.
   const areaPrefix = useMemo(() => {
@@ -201,7 +205,8 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const allOutside = facts.features.flatMap(feature => (feature.outside ?? []).map(site => ({ site, feature })))
   const findings = facts.features.filter(feature => feature.unknowns.length)
   const unknownCount = findings.reduce((total, feature) => total + feature.unknowns.length, 0)
-  const guess = view === 'feature' && feature && mode === 'learn' && settings.preferences.guessFirst
+  // The quiz is graded against parser facts only: an agent's claim is never an answer key.
+  const guess = view === 'feature' && feature && !feature.ai && mode === 'learn' && settings.preferences.guessFirst
   const answer = feature ? answers[feature.id] : undefined
   const guessing = guess && !answer
   const currentTitle = view === 'feature' && feature ? featureName(feature)
@@ -354,7 +359,12 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
     : view === 'database' ? selectedModel?.name
     : selectedModel ? 'model:' + selectedModel.name : selectedPage ? 'page:' + selectedPage.file : undefined
   const noteStep = selection?.kind === 'step' && feature?.nodes.find(node => node.id === selection.ids[0])
-  const noteTarget: NoteTarget | undefined = selection?.kind === 'plan' ? { kind: 'plan', id: selection.id }
+  // A note on anything AI-read is a note on that fact: the server never treats it as a parser step, table or page.
+  const aiNoteMark = selection?.kind === 'model' ? facts.models.find(model => model.name === selection.id)?.ai
+    : selection?.kind === 'page' ? facts.pages.find(page => page.file === selection.id)?.ai
+    : view === 'feature' ? (noteStep || undefined)?.ai ?? (!noteStep ? feature?.ai : undefined) : undefined
+  const noteTarget: NoteTarget | undefined = aiNoteMark ? { kind: 'ai_fact', id: aiNoteMark.factId }
+    : selection?.kind === 'plan' ? { kind: 'plan', id: selection.id }
     : selection?.kind === 'feature' || selection?.kind === 'group' || selection?.kind === 'page' || selection?.kind === 'model'
     ? { kind: selection.kind, id: selection.id }
     : feature && view === 'feature' ? noteStep
@@ -364,6 +374,8 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const sourceSite = view === 'feature'
     ? sequenceItem && feature ? { file: sequenceItem.file ?? feature.file, line: sequenceItem.line ?? feature.line } : step ?? active?.site
     : selectedModel ?? selectedPage
+  const stepFill = step?.kind === 'unknown' && feature
+    ? [...feature.unknowns, ...(feature.outside ?? [])].find(item => item.file === step.file && item.line === step.line && item.fill)?.fill : undefined
   const stepModel = step?.model && facts.models.find(model => model.name === step.model)
   const transaction = feature && step && framesFor(feature, step).findLast(frame => frame.boundary === 'transaction')
   const transactionWrites = transaction && feature ? [...new Set(feature.nodes.filter(node => node.kind === 'write' && !node.attempt && !node.via &&
@@ -478,8 +490,11 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
         }}>Expand {active.title}</button>}
       </div>}
       <StepExplanation data={explanation} node={step} preferences={settings.preferences} focused={modular} title={selectedTitle}
-        badge={<span className={'provenance' + (step?.kind === 'unknown' || active.hasUnknown ? ' warning' : '')}>
+        badge={step?.ai ? <span className="ai-chip">AI-read</span> : <span className={'provenance' + (step?.kind === 'unknown' || active.hasUnknown ? ' warning' : '')}>
           <CodeXml aria-hidden />{step?.kind === 'unknown' || active.hasUnknown ? 'Unknown' : 'From code'}</span>} />
+      {stepFill && <div className="ai-fill"><span className="ai-chip">AI-read</span> <strong>Your agent says:</strong> {stepFill.text}
+        <AiFactDetails views={project.aiFacts ?? []} mark={stepFill} /></div>}
+      <AiFactDetails views={project.aiFacts ?? []} mark={step?.ai} />
       {!compact && databaseEffect}
     </section> : null,
     source: sourceSite ? <section className="reading-block">{modular
@@ -496,6 +511,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
       <h3>{featureName(feature)} <span className="count">{feature.unknowns.length}</span></h3>
       <ul className="findings">{feature.unknowns.map((unknown, index) => <li key={index}>
         <p>{unknown.reason}</p>
+        {unknown.fill && <p className="ai-fill"><span className="ai-chip">AI-read{unknown.fill.state === 'outdated' ? ' · outdated' : ''}</span> Your agent says: {unknown.fill.text}</p>}
         <button className="text-button location" onClick={() => setDiagnostic(unknown)}>{unknown.file}:{unknown.line}</button>
         <button className="text-button" onClick={() => { openFinding(feature, unknown); setTool(undefined) }}>Open step in {featureName(feature)}</button>
       </li>)}</ul>
@@ -504,6 +520,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
       <p>Pabalu does not follow these, so data could be read or changed there without showing in the diagrams.</p>
       <ul className="findings">{allOutside.map(({ site, feature }, index) => <li key={index}>
         <p>{featureName(feature)}: {site.reason}</p>
+        {site.fill && <p className="ai-fill"><span className="ai-chip">AI-read</span> Your agent says: {site.fill.text}</p>}
         <button className="text-button location" onClick={() => setDiagnostic(site)}>{site.file}:{site.line}</button>
       </li>)}</ul></>}
     <h2>Scan diagnostics</h2>
@@ -713,6 +730,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
       {selectedModel && <section className="reading-block"><h2>Model details</h2>{view === 'database' && selectedModel.fields.length > 4 && <button onClick={() => {
           setExpandedModels(previous => { const next = new Set(previous); if (!next.delete(selectedModel.name)) next.add(selectedModel.name); return next })
         }}>{expandedModels.has(selectedModel.name) ? 'Show fewer fields on diagram' : 'Show all fields on diagram'} ({countOf(selectedModel.fields.length, 'field')})</button>}<ModelDetails model={selectedModel} facts={facts} onFeature={openFeature} />
+        <AiFactDetails views={project.aiFacts ?? []} mark={selectedModel.ai} />
         {modular ? <button onClick={openSource}>View source</button> : <Source project={project} site={selectedModel} />}
       </section>}
       {selectedPage && <section className="reading-block"><h2>Page details</h2><p>{selectedPage.route}</p><Source project={project} site={selectedPage} /></section>}
@@ -798,7 +816,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
       {(view === 'settings' || view === 'unknowns') && documentHeader}
       {view === 'settings' ? <><SettingsPanel settings={settings} save={save} saving={saving} />
           {appearance.update && <section className="full-panel"><h2>Appearance</h2><button onClick={() => appearance.setOpen(true)}><Palette aria-hidden /> Customize</button></section>}
-          {onExport && <section className="full-panel"><h2>Export</h2><p>The HTML file contains code from this project and works offline.</p>
+          {onExport && <section className="full-panel"><h2>Export</h2><p>The HTML file contains code from this project and works offline.{project.aiFacts?.length ? ' This export also contains AI-read claims, labelled as such.' : ''}</p>
             <button disabled={saving} onClick={onExport}>Download HTML</button></section>}</> :
         view === 'unknowns' ? findingsPanel :
           <div className={'workspace-document-area' + (split ? ' has-comparison' : '')}>

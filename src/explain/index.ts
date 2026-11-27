@@ -232,6 +232,8 @@ function transactionTitle(feature: Feature, node: FlowNode) {
 }
 
 export function stepHeadline(feature: Feature, node: FlowNode, facts = flowFacts(feature)): string {
+  // An AI-read step is shown in the agent's own words, never as a template that reads like a parser fact.
+  if (node.ai && node.kind !== 'entry') return node.text
   switch (node.kind) {
     case 'entry': return entryHeadline(feature)
     case 'check': {
@@ -267,6 +269,7 @@ function stepConcept(feature: Feature, node: FlowNode): Concept {
 
 export function explainStep(feature: Feature, node: FlowNode) {
   const title = stepHeadline(feature, node)
+  if (node.ai) return { title, what: 'Your agent says: ' + sentence(node.text), rules: '', why: [] as string[], concept: stepConcept(feature, node) }
   const facts = flowFacts(feature)
   let what = '', rules = ''
   if (node.kind === 'entry') {
@@ -368,7 +371,32 @@ export function outsideSummary(feature: Feature) {
   return 'It also uses ' + list(uses) + ", which Pabalu doesn't follow. Data could be read or changed there."
 }
 
+export const aiReadNotice = 'Your agent read this. Pabalu checked that the cited code exists, not that this is right.'
+
+/** A feature only the user's agent read. Nothing here is phrased as something the scan found. */
+function aiFeatureSummary(feature: Feature) {
+  const writes = [...new Set(feature.writes.map(write => write.model))]
+  return [aiReadNotice,
+    feature.reads.length ? 'Your agent says it reads ' + list(feature.reads) + '.' : 'Your agent named no reads.',
+    writes.length ? 'Your agent says it writes ' + list(writes) + '.' : 'Your agent named no writes.']
+}
+
+/** AI-read additions to a parser feature, counted apart from what the scan found. */
+function aiAdditions(feature: Feature) {
+  const steps = feature.nodes.filter(node => node.ai).length
+  const filled = [...feature.unknowns, ...(feature.outside ?? [])].filter(item => item.fill).length
+  return [
+    ...(steps ? ['Your agent added ' + countOf(steps, 'step') + ' here, labelled AI-read.'] : []),
+    ...(filled ? ['Your agent explained ' + countOf(filled, 'unknown effect') + '. The unknowns stay until Pabalu can read that code.'] : []),
+  ]
+}
+
 export function featureSummary(feature: Feature) {
+  if (feature.ai) return aiFeatureSummary(feature)
+  return [...parserSummary(feature), ...aiAdditions(feature)]
+}
+
+function parserSummary(feature: Feature) {
   const outside = outsideSummary(feature)
   const indirect = feature.mayRead?.length ? feature.mayRead : undefined
   const writes = feature.writes.map(write => {
@@ -393,6 +421,11 @@ export function featureSummary(feature: Feature) {
 }
 
 export function featureStory(feature: Feature) {
+  if (feature.ai) {
+    const steps = feature.nodes.filter(node => node.kind !== 'entry').map(node => node.text)
+    const when = feature.method && feature.route ? ' on ' + feature.method + ' ' + feature.route : ''
+    return 'Your agent says this feature runs' + when + (steps.length ? ': ' + steps.join(', then ') : '') + '. Pabalu checked only that the cited code exists.'
+  }
   const facts = flowFacts(feature)
   const guards = feature.nodes.flatMap((node, index) => {
     const guard = guardFor(feature, node, facts)
