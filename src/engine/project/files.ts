@@ -22,27 +22,62 @@ export function inside(root: string, target: string) {
   return path.split(sep).join('/')
 }
 
+/** Reads a regular file inside root without following links, checking it is the same file before and after opening. */
+async function readExact(root: string, path: string) {
+  const absolute = join(root, path)
+  const before = await lstat(absolute)
+  if (!before.isFile() || await realpath(absolute) !== absolute) return
+  const handle = await open(absolute, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  try {
+    const actual = await handle.stat()
+    const after = await lstat(absolute)
+    if (!actual.isFile() || !after.isFile() || actual.dev !== after.dev || actual.ino !== after.ino ||
+        actual.dev !== before.dev || actual.ino !== before.ino || await realpath(absolute) !== absolute) return
+    return await handle.readFile('utf8')
+  } finally {
+    await handle.close()
+  }
+}
+
+const citedFileLimit = 1024 * 1024
+
+/** A file an AI fact cites. Undefined unless it is a readable text file of at most 1 MiB. */
+export async function readProjectFile(root: string, path: string): Promise<string | undefined> {
+  const normal = normalizeCitedPath(path)
+  if (!normal) return
+  try {
+    const canonicalRoot = await realpath(resolve(root))
+    const info = await lstat(join(canonicalRoot, normal))
+    if (!info.isFile() || info.size > citedFileLimit) return
+    const content = await readExact(canonicalRoot, normal)
+    if (content === undefined || content.length > citedFileLimit || content.includes('\u0000')) return
+    return content
+  } catch {
+    return undefined
+  }
+}
+
+/** A project-relative path with forward slashes, or undefined for anything that could leave the root. */
+export function normalizeCitedPath(path: string): string | undefined {
+  const slashed = path.trim().replace(/\\/g, '/')
+  if (!slashed || slashed.startsWith('/') || /^[A-Za-z]:/.test(slashed)) return
+  const parts = slashed.split('/').filter(part => part && part !== '.')
+  if (!parts.length || parts.includes('..')) return
+  return parts.join('/')
+}
+
+const unparsedLimit = 20_000
+
 export async function discover(root: string, diagnostics: Diagnostic[], fixedRoot = false) {
   const files = new Map<string, string>()
   const config = new Map<string, string>()
+  const others: string[] = []
   const canonicalRoot = await realpath(resolve(root))
   if (fixedRoot && canonicalRoot !== root) throw new Error('The project root changed.')
   root = canonicalRoot
   async function read(path: string) {
-    const absolute = join(root, path)
     try {
-      const before = await lstat(absolute)
-      if (!before.isFile() || await realpath(absolute) !== absolute) return
-      const handle = await open(absolute, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-      try {
-        const actual = await handle.stat()
-        const after = await lstat(absolute)
-        if (!actual.isFile() || !after.isFile() || actual.dev !== after.dev || actual.ino !== after.ino ||
-            actual.dev !== before.dev || actual.ino !== before.ino || await realpath(absolute) !== absolute) return
-        return await handle.readFile('utf8')
-      } finally {
-        await handle.close()
-      }
+      return await readExact(root, path)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         diagnostics.push({ file: path, line: 1, message: 'Unable to read project file' })
@@ -82,11 +117,13 @@ export async function discover(root: string, diagnostics: Diagnostic[], fixedRoo
         } else if (entry.isFile() && ((prefix.split('/').length <= 2 && (configName.test(lower) || envExample.test(lower))) || path === 'supabase/config.toml' || workflowFile.test(path))) {
           const content = await read(path)
           if (content !== undefined) config.set(path, content.slice(0, configLimit))
+        } else if (entry.isFile() && !lower.startsWith('.') && others.length < unparsedLimit) {
+          others.push(path)
         }
       }
     } catch {
       diagnostics.push({ file: directory || '.', line: 1, message: 'Unable to list project directory' })
     }
   }
-  return { root, files: new Map([...files].sort(([a], [b]) => a.localeCompare(b))), config: new Map([...config].sort(([a], [b]) => a.localeCompare(b))) }
+  return { root, others: others.sort((a, b) => a.localeCompare(b)), files: new Map([...files].sort(([a], [b]) => a.localeCompare(b))), config: new Map([...config].sort(([a], [b]) => a.localeCompare(b))) }
 }
