@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { glossary } from '../src/explain/glossary.js'
 import { explainStep, featureName, outsideSummary, unknownSummary } from '../src/explain/index.js'
 import type { Feature, FlowNode, Location, Model, ProjectFacts } from '../src/shared/index.js'
@@ -6,9 +6,25 @@ import type { ProjectView, Snippet } from '../src/shared/local.js'
 import type { Preferences } from '../src/shared/preferences.js'
 import { api, bootstrap } from './api.js'
 
-export function StepExplanation({ data, node, preferences }: {
-  data: ReturnType<typeof explainStep>; node?: FlowNode; preferences: Preferences
+type ExplanationProps = { data: ReturnType<typeof explainStep>; node?: FlowNode; preferences: Preferences }
+
+export function StepContext({ data, node, preferences }: ExplanationProps) {
+  if (preferences.explanations === 'off' && node?.kind !== 'unknown') return null
+  return <details className="step-context"><summary>Step details</summary>
+    {data.rules && <p>{data.rules}</p>}
+    {preferences.explanations === 'full' && data.why.map((comment, i) => <blockquote key={i}>{comment}</blockquote>)}
+    {preferences.glossary && <p><strong>{data.concept}</strong> {glossary[data.concept]}</p>}
+    {node && node.kind !== 'entry' && <code>{node.text}</code>}
+  </details>
+}
+
+export function StepExplanation({ data, node, preferences, focused, title, badge }: ExplanationProps & {
+  focused?: boolean; title?: string; badge?: ReactNode
 }) {
+  if (focused) return <div className="step-explanation">
+    <h2>{title ?? data.title}</h2>{badge}
+    {(preferences.explanations !== 'off' || node?.kind === 'unknown') && <p>{data.what}</p>}
+  </div>
   return <div className="step-explanation">
     <h3>{data.title}</h3>
     {(preferences.explanations !== 'off' || node?.kind === 'unknown') && <dl>

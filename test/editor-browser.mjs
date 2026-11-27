@@ -35,25 +35,31 @@ let failed = 0
 const check = (name, ok, extra = '') => { if (!ok) failed++; console.log((ok ? 'ok   ' : 'FAIL ') + name + (extra ? ' - ' + extra : '')) }
 const settle = async () => { await page.waitForFunction(() => new Promise(r => requestAnimationFrame(() => setTimeout(() => r(true), 60)))); await page.waitForTimeout(500) }
 const shot = name => page.screenshot({ path: join(out, name + '.png') })
+
+const closeMenus = () => page.evaluate(() => document.querySelectorAll('details.panel-menu[open]').forEach(d => { d.open = false }))
+const openAdd = async () => { await closeMenus(); await page.locator('.editor-palette summary').click() }
+const more = async () => { await closeMenus(); await page.locator('.editor-more summary').click() }
+const paletteTexts = async () => { await openAdd(); const t = (await page.locator('.editor-palette-item').allInnerTexts()).map(x => x.trim().replace(/\s+/g, ' ')); await closeMenus(); return t }
+const dragShape = async (label, target, position) => { await openAdd(); await page.locator('.editor-palette-item', { hasText: label }).first().dragTo(target, { targetPosition: position }); await closeMenus() }
 const nodes = () => page.locator('.react-flow__node')
 const named = text => nodes().filter({ hasText: text })
-const canvas = page.locator('.editor-canvas .diagram-canvas')
+const canvas = page.locator('.editor-canvas .diagram-canvas:visible')
 const appears = async (text, ms = 15000) => { try { await named(text).first().waitFor({ timeout: ms }); return true } catch { return false } }
 const notice = async () => (await page.locator('.editor-notice').allInnerTexts()).join(' ')
 
 await page.goto(url)
 await nodes().first().waitFor({ timeout: 300000 })
-await page.getByRole('button', { name: /^Database/ }).click()
+await page.getByRole('button', { name: /^Database/ }).first().click()
 await settle()
 check('editor toolbar shows on Database', await page.getByRole('toolbar', { name: 'Diagram editor' }).count() === 1)
-check('shapes palette lists Table, Field, Note', await page.locator('.editor-palette-item').count() >= 3)
+check('shapes palette lists Table, Field, Note', (await paletteTexts()).length >= 4)
 await shot('1-database')
 
 // Drag a Table from the palette onto the canvas and name it.
 const before = await nodes().count()
 const box = await canvas.boundingBox()
 async function dropShape(label, x, y) {
-  await page.locator('.editor-palette-item', { hasText: label }).dragTo(canvas, { targetPosition: { x, y } })
+  await dragShape(label, canvas, { x, y })
 }
 await dropShape('Table', 120, box.height - 120)
 await page.locator('.editor-ghost input').fill('Course')
@@ -66,6 +72,7 @@ check('undo is now available', await page.getByRole('button', { name: 'Undo' }).
 // Undo and redo.
 await page.getByRole('button', { name: 'Undo' }).click(); await settle()
 check('undo removes the table', await named('Course').count() === 0)
+await more()
 await page.getByRole('button', { name: 'Redo' }).click(); await settle()
 check('redo brings it back', await named('Course').count() === 1)
 
@@ -89,6 +96,7 @@ check('marked done by hand shows the code does not show it', /does not show it y
 await shot('4-done')
 
 // Export checklist.
+await more()
 await page.getByRole('button', { name: 'Export checklist' }).click()
 const text = await page.getByLabel('Checklist text').inputValue()
 check('checklist lists the table', /Lesson/.test(text) && /marked done by you/.test(text), text.replace(/\n/g, ' / ').slice(0, 200))
@@ -101,7 +109,7 @@ await page.getByRole('button', { name: 'Close', exact: true }).click()
 
 // Undo of a change that is no longer a draft is refused with a message.
 await page.getByRole('button', { name: 'Mark not done' }).click(); await page.locator('#editor-properties').getByText('Mark done by hand').waitFor({ timeout: 60000 }); await settle()
-await page.locator('.editor-canvas .diagram-canvas').focus()
+await page.locator('.editor-canvas .diagram-canvas:visible').focus()
 
 // A second table, a connector, then delete with the keyboard.
 await dropShape('Table', 380, box.height - 120)
@@ -114,7 +122,8 @@ check('Delete on a draft removes it at once', await named('Teacher').count() ===
 await canvas.press('Control+z'); await settle()
 check('Ctrl+Z brings it back', await named('Teacher').count() === 1)
 
-// Copy and paste.
+// Copy and paste. An undone delete comes back at its automatic place, so fit the view first.
+await more(); await page.getByRole('button', { name: 'Fit', exact: true }).click(); await page.waitForTimeout(600); await closeMenus()
 await named('Teacher').locator('button').first().click()
 await canvas.press('Control+c'); await canvas.press('Control+v'); await settle()
 check('Ctrl+C and Ctrl+V make Teacher2', await named('Teacher2').count() === 1, await notice())
@@ -128,11 +137,13 @@ await canvas.press('ArrowRight'); await settle()
 check('arrow key moves the selection one grid step', (await pos()) > x0, x0 + ' -> ' + await pos())
 
 // Connectors on the database view. A line between two planned tables is refused with a reason; between two tables in the code it plans a relation.
+await more()
 await page.getByRole('button', { name: 'Fit', exact: true }).click(); await page.waitForTimeout(800)
 async function drag(from, to) {
   await from.scrollIntoViewIfNeeded()
   const h = await from.locator('.react-flow__handle.source').boundingBox(), t = await to.locator('.react-flow__handle.target').boundingBox()
-  await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2)
+  await closeMenus()
+await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2)
   await page.mouse.down()
   await page.mouse.move(t.x + t.width / 2, t.y + t.height / 2, { steps: 8 })
   await page.mouse.up(); await settle()
@@ -153,13 +164,15 @@ if (await page.locator('.editor-menu').count()) {
 }
 
 // Zoom bar and fit.
+await more()
 await page.locator('select[aria-label="Zoom"]').selectOption('50'); await page.waitForTimeout(400)
 check('zoom 50% changes the view', /scale\(0\.5\)/.test(await page.evaluate(() => document.querySelector('.react-flow__viewport').style.transform)))
+await more()
 await page.getByRole('button', { name: 'Fit', exact: true }).click(); await page.waitForTimeout(400)
 await shot('6-zoomed')
 
 // Keyboard-only add: the palette button adds the shape in the middle.
-await page.locator('.editor-palette-item', { hasText: 'Table' }).focus()
+await openAdd(); await page.locator('.editor-palette-item', { hasText: 'Table' }).focus()
 await page.keyboard.press('Enter')
 check('keyboard add opens the name box', await page.locator('.editor-ghost input').count() === 1)
 await page.locator('.editor-ghost input').fill('Room'); await page.keyboard.press('Enter'); await settle()
@@ -167,18 +180,18 @@ check('keyboard-added table drawn', await named('Room').count() === 1)
 
 // Page reload keeps the plan.
 await page.reload(); await nodes().first().waitFor({ timeout: 300000 })
-await page.getByRole('button', { name: /^Database/ }).click(); await settle()
+await page.getByRole('button', { name: /^Database/ }).first().click(); await settle()
 check('plan survives a reload', await named('Room').count() === 1)
 
 // Infrastructure and Pipeline have editors.
 for (const [name, shape, label] of [['Infrastructure', 'Service', 'Redis'], ['Pipeline', 'Script', 'seed']]) {
-  await page.getByRole('button', { name: new RegExp('^' + name) }).click(); await settle()
+  await page.getByRole('button', { name: new RegExp('^' + name) }).first().click(); await settle()
   const view = await canvas.count()
   check(name + ' has the editor', view === 1 && await page.getByRole('toolbar').count() === 1)
   if (view) {
     const size = await canvas.boundingBox()
     await shot('7a-' + name.toLowerCase() + '-before')
-    await page.locator('.editor-palette-item', { hasText: shape }).dragTo(canvas, { targetPosition: { x: 200, y: size.height - 100 } })
+    await dragShape(shape, canvas, { x: 200, y: size.height - 100 })
     await page.locator('.editor-ghost input').waitFor({ timeout: 5000 }).catch(() => undefined)
     console.log('  after drop: notice=' + await notice() + ' errors=' + errors.join(' | ').slice(0, 300))
     await shot('7b-' + name.toLowerCase() + '-after')
@@ -189,7 +202,7 @@ for (const [name, shape, label] of [['Infrastructure', 'Service', 'Redis'], ['Pi
 }
 
 // System: needs an open area.
-await page.getByRole('button', { name: /^System/ }).click(); await settle()
+await page.getByRole('button', { name: /^System/ }).first().click(); await settle()
 check('System overview has no editor yet', await page.getByRole('toolbar', { name: 'Diagram editor' }).count() === 0)
 const area = page.locator('.diagram-toolbar select').first()
 const options = await area.locator('option').allInnerTexts()
@@ -197,7 +210,7 @@ if (options.length > 1) {
   await area.selectOption({ index: 1 }); await settle()
   check('an open area has the editor', await page.getByRole('toolbar', { name: 'Diagram editor' }).count() === 1)
   const size = await canvas.boundingBox()
-  await page.locator('.editor-palette-item', { hasText: 'Page' }).dragTo(canvas, { targetPosition: { x: 200, y: size.height - 100 } })
+  await dragShape('Page', canvas, { x: 200, y: size.height - 100 })
   const prefilled = await page.locator('.editor-ghost input').inputValue()
   await page.locator('.editor-ghost input').fill(prefilled + 'newpage'); await page.keyboard.press('Enter'); await settle()
   check('dropped page shows in this area', await named('newpage').count() === 1, 'prefill ' + prefilled)
@@ -207,9 +220,11 @@ if (options.length > 1) {
   const tableNode = page.locator('.react-flow__node[data-id^="model:"]').first()
   check('the area shows a table to connect to', await tableNode.count() > 0)
   if (await tableNode.count()) {
+await more()
     await page.getByRole('button', { name: 'Fit', exact: true }).click(); await page.waitForTimeout(800)
     const h = await planned.locator('.react-flow__handle.source').boundingBox(), t = await tableNode.locator('.react-flow__handle.target').boundingBox()
-    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2); await page.mouse.down()
+    await closeMenus()
+await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2); await page.mouse.down()
     await page.mouse.move(t.x + t.width / 2, t.y + t.height / 2, { steps: 8 }); await page.mouse.up(); await settle()
     const items = await page.locator('.editor-menu [role=menuitem]').allInnerTexts()
     check('page to table offers shows, saves, shows and saves', items.join('|') === 'shows|saves|shows and saves', items.join('|') + ' ' + await notice())

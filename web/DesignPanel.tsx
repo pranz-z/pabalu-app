@@ -4,6 +4,8 @@ import type { Change, ChangeState, NoteTarget, Operation } from '../src/changes/
 import type { Feature, ProjectFacts } from '../src/shared/index.js'
 import type { WorkspaceActions } from './useWorkspace.js'
 import { kindLabels } from './editor/labels.js'
+import { ChecklistDialog } from './editor/ChecklistDialog.js'
+import { summary } from './editor/checklist.js'
 
 const kinds = kindLabels
 const labels: Record<ChangeState, string> = {
@@ -39,14 +41,41 @@ type Editing = {
   connection?: Connection
 }
 
-export function DesignPanel({ actions, selectedPlan, ...props }: Editing & { actions: WorkspaceActions; selectedPlan?: string }) {
+export function DesignPanel({ actions, selectedPlan, recordsOnly, readOnly, ...props }: Editing & {
+  actions: WorkspaceActions; selectedPlan?: string; recordsOnly?: boolean; readOnly?: boolean
+}) {
   const { data, busy, act } = actions
   const [confirmDelete, setConfirmDelete] = useState('')
   const [copyStatus, setCopyStatus] = useState('')
-  const hasReady = data?.changes.some(change => change.ready && ['ready', 'pending', 'needs_human_check'].includes(change.state))
+  const [checklistOpen, setChecklistOpen] = useState(false)
+  const ready = data?.changes.filter(change => change.ready && ['ready', 'pending', 'needs_human_check'].includes(change.state)) ?? []
   function transition(change: Change, action: string) {
     void act('change-action', { id: change.id, version: change.version, action })
   }
+  if (recordsOnly) return <section className="reading-block changes-list">
+    <header><h2>Changes in this project</h2>{!!data?.changes.length && <button onClick={() => setChecklistOpen(true)}>Export checklist</button>}</header>
+    {!data ? <p role="status">{readOnly ? 'No project changes are available.' : 'Loading changes…'}</p> : data.changes.length === 0 ? <p className="muted">No changes yet.</p>
+      : data.changes.map(change => {
+        const op = change.operation
+        return <details key={change.id} className={'change-row' + (selectedPlan === change.id ? ' is-selected' : '')}>
+          <summary><strong>{op.kind === 'add_field' ? 'Add ' + op.table + '.' + op.field : summary(op)}</strong>
+            <span>{op.kind === 'add_field' ? (op.optional ? 'Optional ' : '') + op.type + (op.list ? '[]' : '') : kinds[op.kind]}</span>
+            <span>{change.author === 'human' ? 'You' : 'Agent'}</span><span className="record-label">{labels[change.state]}</span></summary>
+          <div><p><strong>Before</strong> {change.before}</p><p><strong>After</strong> {change.after}</p>
+            {change.location && <p className="location">{change.location.file}:{change.location.line}</p>}
+            {change.detail && <p>{change.detail}</p>}
+            {!readOnly && ['draft', 'proposed'].includes(change.state) && <button disabled={busy} onClick={() => transition(change, 'ready')}>Mark ready</button>}
+          </div>
+        </details>
+      })}
+    {!!ready.length && !readOnly && <div className="button-row"><button onClick={async () => {
+      const text = ready.map(change => [summary(change.operation), change.after,
+        change.location && change.location.file + ':' + change.location.line].filter(Boolean).join('\n')).join('\n\n')
+      try { await navigator.clipboard.writeText(text); setCopyStatus('Ready changes copied.') }
+      catch { setChecklistOpen(true); setCopyStatus('Select the ready changes in the checklist to copy them.') }
+    }}>Copy ready changes</button><span role="status">{copyStatus}</span></div>}
+    {checklistOpen && data && <ChecklistDialog changes={data.changes} onClose={() => setChecklistOpen(false)} />}
+  </section>
   return <section className="reading-block">
     <h2>Changes</h2>
     {data ? <>
@@ -54,7 +83,7 @@ export function DesignPanel({ actions, selectedPlan, ...props }: Editing & { act
         <summary>Create a change</summary>
         <EditForm key={JSON.stringify([props.view, props.feature?.id, props.table, props.route, props.after?.key, props.connection?.key])} {...props} actions={actions} />
       </details>
-      {hasReady && <div className="agent-handoff">
+      {!!ready.length && !readOnly && <div className="agent-handoff">
         <p>Send this prompt to your connected agent to apply the ready changes.</p>
         <div className="button-row"><code>apply my design changes</code>
           <button type="button" onClick={() => void (async () => {
@@ -67,19 +96,19 @@ export function DesignPanel({ actions, selectedPlan, ...props }: Editing & { act
       </div>}
       {!data.changes.length && <p className="muted">No changes yet.</p>}
       <ul className="workspace-records">{data.changes.map(change => <li key={change.id} className={selectedPlan === change.id ? 'chosen-record' : undefined}>
-        <strong>{kinds[change.operation.kind]}</strong> <span className="record-label">{labels[change.state]}</span>
+        <strong>{change.operation.kind === 'add_field' ? 'Add ' + change.operation.table + '.' + change.operation.field : kinds[change.operation.kind]}</strong> <span className="record-label">{labels[change.state]}</span>
         {change.approved && <span className="record-label">Approved</span>}
         <p><strong>Before</strong> {change.before}</p><p><strong>After</strong> {change.after}</p>
         {change.location && <p className="location">{change.location.file}:{change.location.line}</p>}
         {change.detail && <p className="warning">{change.detail}</p>}
-        <div className="button-row">
+        {!readOnly && <div className="button-row">
           {(change.state === 'draft' || change.state === 'proposed') &&
             <button disabled={busy} onClick={() => transition(change, 'ready')}>Mark ready</button>}
           {change.ready && !change.approved && ['ready', 'pending', 'needs_human_check'].includes(change.state) &&
             <button disabled={busy} onClick={() => transition(change, 'approve')}>Approve</button>}
           {change.state === 'needs_human_check' && <button disabled={busy} onClick={() => transition(change, 'done')}>Confirm done</button>}
           {confirmDelete !== change.id && <button disabled={busy} onClick={() => setConfirmDelete(change.id)}>Delete</button>}
-        </div>
+        </div>}
         {confirmDelete === change.id && <div className="project-remove">
           <p>Delete this change from the plan?</p>
           <div className="button-row">
@@ -92,7 +121,7 @@ export function DesignPanel({ actions, selectedPlan, ...props }: Editing & { act
           </div>
         </div>}
       </li>)}</ul>
-    </> : <p role="status">Loading changes...</p>}
+    </> : <p role="status">{readOnly ? 'No project changes are available.' : 'Loading changes...'}</p>}
   </section>
 }
 

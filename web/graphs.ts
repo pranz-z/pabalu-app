@@ -1,9 +1,9 @@
 import dagre, { type Point } from '@dagrejs/dagre'
 import type { Edge, Node, Viewport } from '@xyflow/react'
 import { MarkerType, Position } from '@xyflow/react'
-import { branchCondition, countOf, featureName, stopConsequence } from '../src/explain/index.js'
+import { branchCondition, countOf, featureName, list, stopConsequence } from '../src/explain/index.js'
 import { teachingFlow, type TeachingStep } from '../src/explain/steps.js'
-import type { Feature, ProjectFacts } from '../src/shared/index.js'
+import { framesFor, type Feature, type ProjectFacts } from '../src/shared/index.js'
 import type { Change } from '../src/changes/operations.js'
 import { areaIdOf, type LinkUse, type SystemView } from '../src/shared/system.js'
 import type { FlowKind, PageFlow } from '../src/explain/pageflow.js'
@@ -11,19 +11,25 @@ import type { StructureView } from '../src/explain/structure.js'
 import { variablesFor } from '../src/engine/infrastructure/index.js'
 import type { Infrastructure, Pipeline } from '../src/shared/index.js'
 
-export type Selection =
-  | { kind: 'step'; ids: string[] } | { kind: 'step-summary'; id: string }
-  | { kind: 'feature' | 'model' | 'group' | 'page' | 'plan' | 'data-group' | 'outside' | 'file' | 'folder' | 'infra' | 'pipeline'; id: string }
+import type { DiagramSelection } from '../src/shared/local.js'
+export type Selection = DiagramSelection
 
 type Card = { title: string; planned?: boolean; connectable?: boolean; movable?: boolean; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void
+  fields?: { name: string; type: string; key?: boolean }[]
+  moreFields?: number
+  drafts?: { id: string; name: string; type: string; state: Change['state'] }[]
+  selectedField?: string
+  transaction?: string
+  compactTitle?: string
+  frameTitleOffset?: { left: number; top: number }
   /** Set by the editor canvas. */
   freeDrag?: boolean; renaming?: boolean; beginRename?: () => void; rename?: (name: string) => void; cancelRename?: () => void }
 /** A planned change stays on the diagram until the code shows it. One marked done by hand that the code does not show stays too, so it is never dropped quietly. */
 export const drawn = (change: Change) => change.state !== 'matches_code' && !(change.state === 'done' && !change.detail)
 
 export type DiagramNode = Node<Card, 'card'>
-export type DiagramEdge = Edge<{ points: Point[]; x?: number; y?: number }, 'routed'>
-export type Graph = { nodes: DiagramNode[]; edges: DiagramEdge[]; initial(width: number, height?: number): Viewport; scrollHeight?(width: number): number; steps?: TeachingStep[] }
+export type DiagramEdge = Edge<{ points: Point[]; x?: number; y?: number; cardinality?: [string, string]; answer?: 'Yes' | 'No' }, 'routed'>
+export type Graph = { nodes: DiagramNode[]; edges: DiagramEdge[]; initial(width: number, height?: number): Viewport; scrollHeight?(width: number): number; steps?: TeachingStep[]; focus?: string }
 
 let measure: CanvasRenderingContext2D | null | undefined
 
@@ -55,16 +61,19 @@ export function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[]
   arrange?: (nodes: DiagramNode[], edges: DiagramEdge[]) => void): Graph {
   const graph = new dagre.graphlib.Graph({ multigraph: true })
   const nodeGap = dense ? 28 : 40
-  const rowGap = place === 'flow' || place === 'database' ? 40 : 55
-  graph.setGraph({ rankdir: 'TB', nodesep: nodeGap, ranksep: rowGap, marginx: 0, marginy: 0 })
+  const rowGap = place === 'flow' ? 25 : place === 'database' ? 52 : 55
+  graph.setGraph({ rankdir: place === 'database' ? 'LR' : 'TB', nodesep: nodeGap, ranksep: rowGap, marginx: 0, marginy: 0 })
   const nodes: DiagramNode[] = cards.map(({ id, data }) => {
-    const width = data.terminal ? 132 : place === 'database' ? 194 : place === 'map' || place === 'system' ? 170 : dense ? 208 : 232
+    const width = data.terminal ? 220 : place === 'database' ? (id === focus ? 250 : 215) : place === 'map' || place === 'system' ? 170 : data.tone === 'write' || data.tone === 'finish' ? 200 : 218
     const inner = width - 30
     const titleFont = '700 14px system-ui'
     const detailFont = data.tone === 'model' ? '12px monospace' : '12px system-ui'
     const titleWidth = inner - (data.tone === 'unknown' ? 20 : 0) - (data.number ? 20 : 0)
-    const height = (dense ? 24 : 28) + wrappedLines(data.title, titleWidth, titleFont) * 22 +
-      (data.detail ? 4 + data.detail.split('\n').reduce((sum, line) => sum + wrappedLines(line, inner, detailFont), 0) * 18 : 0)
+    const padding = place === 'flow' ? (data.terminal ? 8 : 18) : dense ? 24 : 28
+    const minimum = place === 'flow' && data.tone === 'read' ? 46 : place === 'flow' && data.tone === 'check' ? 44 : 0
+    const height = data.fields ? 48 + (data.fields.length + Number(!!data.moreFields)) * 26 + (data.drafts?.length ?? 0) * 36 :
+      Math.max(minimum, padding + wrappedLines(data.compactTitle ?? data.title, titleWidth, titleFont) * 22 +
+        (data.detail ? 4 + data.detail.split('\n').reduce((sum, line) => sum + wrappedLines(line, inner, detailFont), 0) * 18 : 0))
     graph.setNode(id, { width, height })
     // Controlled node updates must carry their handle geometry into React Flow.
     return { id, type: 'card', width, height, position: { x: 0, y: 0 }, data, handles: [
@@ -88,7 +97,7 @@ export function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[]
       const [from, to] = routeEnds(edge)
       graph.setEdge(from, to, {
         weight: focus && (from === focus || to === focus) ? 8 : 1,
-        ...(edge.label && { width: Math.max(24, String(edge.label).length * 7 + 12), height: 18 }),
+        ...(edge.label && { width: edge.data?.cardinality ? 40 : Math.max(24, String(edge.label).length * 7 + 12), height: 18 }),
       }, edge.id)
     })
     dagre.layout(graph)
@@ -99,7 +108,7 @@ export function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[]
     edges.forEach(edge => {
       const [from, to] = routeEnds(edge)
       const route = graph.edge(from, to, edge.id) as { points: Point[]; x?: number; y?: number }
-      edge.data = { points: from === edge.source ? route.points : route.points.toReversed(), x: route.x, y: route.y }
+      edge.data = { ...edge.data, points: from === edge.source ? route.points : route.points.toReversed(), x: route.x, y: route.y }
     })
   } else {
     const columns = Math.min(4, Math.ceil(Math.sqrt(nodes.length)))
@@ -128,7 +137,7 @@ export function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[]
           ? Math.max(12 - left * zoom, Math.min(width / 2 - hubX * zoom, width - 12 - right * zoom))
           : width / 2 - hubX * zoom
         const y = bottom <= (height - 32) / zoom
-          ? Math.max(16, Math.min(height / 2 - hubY * zoom, height - 16 - bottom * zoom))
+          ? Math.max(16, Math.min(height / 2 - hubY * zoom - (place === 'database' ? 20 : 0), height - 16 - bottom * zoom))
           : height / 2 - hubY * zoom
         return { x, y, zoom }
       }
@@ -170,30 +179,61 @@ function layOutSpine(nodes: DiagramNode[], edges: DiagramEdge[], gap: number) {
     spine.push(index.get(next[0].target)!)
   }
   if (spine.length + side.size !== nodes.length) return false
-  let y = 0
+  const rows: DiagramNode[][] = []
   for (const node of spine) {
-    const width = node.width!, height = node.height!
-    node.position = { x: 0, y }
-    let rowHeight = height
-    let sideY = y
-    for (const edge of branches.get(node.id) ?? []) {
-      const target = index.get(edge.target)!
-      const center = width / 2
-      if (side.has(target.id)) {
-        target.position = { x: width + 48, y: sideY }
-        const centerY = sideY + target.height! / 2
-        const startY = y + height / 2
-        edge.data = { points: [{ x: width, y: startY }, { x: width + 24, y: startY }, { x: width + 24, y: centerY }, { x: target.position.x, y: centerY }],
-          x: width + 24, y: Math.min(startY, centerY) - 13 }
-        sideY += target.height! + 12
-        rowHeight = Math.max(rowHeight, sideY - y - 12)
-      } else {
-        edge.data = { points: [{ x: center, y: y + height }, { x: center, y: 0 }], x: center + 20, y: y + height + 18 }
-      }
-    }
-    y += rowHeight + gap
+    const previous = rows.at(-1)
+    if (node.data.tone === 'write' && node.data.transaction && previous && previous.length < 3 &&
+      previous.every(item => item.data.tone === 'write' && item.data.transaction === node.data.transaction) &&
+      branches.get(previous.at(-1)!.id)?.length === 1) previous.push(node)
+    else rows.push([node])
   }
-  for (const edge of edges) if (!side.has(edge.target)) edge.data!.points[1].y = index.get(edge.target)!.position.y
+  let y = 0
+  let previousRow: DiagramNode[] = []
+  for (const [rowIndex, row] of rows.entries()) {
+    const columnGap = 48
+    const rowWidth = row.reduce((sum, node) => sum + node.width! + columnGap, -columnGap)
+    let x = (first.width! - rowWidth) / 2
+    if (row.length > 1 && side.size) x += first.width! / 3
+    if (row.length > 1) y += 34
+    if (row[0].data.tone === 'transaction' && previousRow.length) y += 18
+    if (previousRow.length > 1 && row[0].data.tone === 'finish') {
+      const lastWrite = previousRow.at(-1)!
+      x = lastWrite.position.x + (lastWrite.width! - row[0].width!) / 2
+      y += 37
+    }
+    let rowHeight = 0
+    for (const node of row) {
+      node.position = { x, y }
+      const outgoing = branches.get(node.id) ?? []
+      const exits = outgoing.filter(edge => side.has(edge.target))
+      let sideY = exits.length ? y + (node.height! - index.get(exits[0].target)!.height!) / 2 : y
+      for (const edge of exits) {
+        const target = index.get(edge.target)!
+        target.position = { x: x + node.width! + 122, y: sideY }
+        sideY += target.height! + 12
+      }
+      rowHeight = Math.max(rowHeight, node.height!, sideY - y - 12)
+      x += node.width! + columnGap
+    }
+    const current = row[0], next = rows[rowIndex + 1]?.[0]
+    // The transaction title occupies the frame margin above its first member.
+    const groupTitle = current.data.tone === 'transaction' && current.data.transaction && current.data.transaction === next?.data.transaction
+    y += rowHeight + (groupTitle ? 0 : current.data.tone === 'entry' ? 19 : current.data.tone === 'read' ? 23 : gap)
+    previousRow = row
+  }
+  for (const edge of edges) {
+    const from = index.get(edge.source)!, to = index.get(edge.target)!
+    const fx = from.position.x, fy = from.position.y, tx = to.position.x, ty = to.position.y
+    if (side.has(to.id) || fy === ty) {
+      const start = { x: fx + from.width!, y: fy + from.height! / 2 }, end = { x: tx, y: ty + to.height! / 2 }
+      const mid = (start.x + end.x) / 2
+      edge.data = { ...edge.data, points: [start, { x: mid, y: start.y }, { x: mid, y: end.y }, end], x: mid, y: Math.min(start.y, end.y) - 12 }
+    } else {
+      const start = { x: fx + from.width! / 2, y: fy + from.height! }, end = { x: tx + to.width! / 2, y: ty }
+      const mid = (start.y + end.y) / 2
+      edge.data = { ...edge.data, points: [start, { x: start.x, y: mid }, { x: end.x, y: mid }, end], x: start.x + 22, y: mid }
+    }
+  }
   return true
 }
 
@@ -226,6 +266,47 @@ export function flowGraph(feature: Feature, main: boolean, dense: boolean, expan
     cards.push({ id, data: { title: shortened(stopConsequence(feature, step.guard.stop), 110), tone: 'stop',
       terminal: true, selection: { kind: 'step', ids: [step.guard.stop.id] } } })
     edges.push(wire(step.id, id, labelFor(step.id, step.guard.when), edges.length))
+  }
+  for (const card of cards) {
+    const source = sourceById.get(card.id) ?? (card.id.startsWith('exit:') ? sourceById.get(card.id.slice(5)) : undefined)
+    if (!source) continue
+    card.data.transaction = source.transactionKey ?? framesFor(feature, source).findLast(frame => frame.boundary === 'transaction')?.key
+    if (!main || card.data.hasUnknown) continue
+    const data = card.data
+    const fullTitle = data.title
+    if (data.tone === 'entry') {
+      const form = feature.triggers.find(trigger => trigger.kind === 'action' || trigger.kind === 'formAction')
+      data.compactTitle = form ? 'Submit ' + (form.label || 'form') : featureName(feature)
+    }
+    if (data.tone === 'transaction') data.compactTitle = 'Start transaction'
+    if (data.tone === 'read' && source.model && !source.attempt && !source.via && !source.postgres &&
+      ['findUnique', 'findUniqueOrThrow', 'findFirst', 'findFirstOrThrow', 'findMany'].includes(source.op ?? '')) {
+      data.compactTitle = 'Read ' + source.model
+    }
+    if (data.tone === 'stop' && /^(?:permanentRedirect|redirect)\(/.test(source.text) && !feature.edges.some(edge => edge.from === source.id)) data.tone = 'finish'
+    if (data.tone === 'write' && source.model && !source.attempt && !source.via && !source.postgres &&
+      source.op && ['create', 'update', 'delete'].includes(source.op)) {
+      data.compactTitle = source.op[0].toUpperCase() + source.op.slice(1) + ' ' + source.model
+      const fields = source.query?.fields
+      if (source.op !== 'delete' && fields?.length) data.detail = source.op === 'update' && fields.some(field => field.increment !== undefined)
+        ? fields.reduce((text, field) => text.replace(source.model + '.' + field.name, field.name), fullTitle) : 'Set ' + list(fields.map(field => field.name))
+    }
+    if (data.tone === 'check' && edges.some(edge => edge.source === card.id && edge.target.startsWith('exit:'))) {
+      data.detail = undefined
+      const guard = stepsById.get(card.id)?.guard
+      const continueWhen = guard && branchCondition(source, guard.when === 'true' ? 'false' : 'true')
+      const condition = continueWhen ?? (guard && branchCondition(source, guard.when))
+      if (guard && condition) {
+        const question = condition.replace(/ includes an @ sign$/, ' contains @').replace(/ is (-?\d+(?:\.\d+)?) or less$/, ' ≤ $1')
+        data.compactTitle = question[0].toUpperCase() + question.slice(1) + '?'
+        // Only reverse the answers when the analyzer supplied a condition for continuing.
+        for (const edge of edges) if (edge.source === card.id && (edge.label === 'yes' || edge.label === 'no')) {
+          const stops = edge.target === 'exit:' + guard.stop.id
+          edge.data = { points: [], answer: stops !== Boolean(continueWhen) ? 'Yes' : 'No' }
+        }
+      }
+    }
+    if (data.terminal && fullTitle.startsWith('Raises an error: ')) { data.compactTitle = 'Stop'; data.detail = fullTitle.slice('Raises an error: '.length) }
   }
   return { ...layout(cards, edges, dense, main ? 'flow' : 'map'), steps }
 }
@@ -667,11 +748,13 @@ export function databaseGraph(facts: ProjectFacts, dense: boolean, expanded = ne
   const connections = nearby ? [...nearby].sort((a, b) => neighbors!.get(b)!.size - neighbors!.get(a)!.size || a.localeCompare(b)) : []
   const names = nearby ? new Set([focus, ...connections.slice(0, 4)]) : modelNames
   const cards = facts.models.filter(model => names.has(model.name)).map(model => {
-    const fields = model.fields.toSorted((a, b) => fieldRank(a) - fieldRank(b))
-    const shown = expanded.has(model.name) ? fields : fields.slice(0, Math.max(4, fields.filter(field => fieldRank(field) < 2).length))
+    const fields = model.fields.length <= 7 ? model.fields : model.fields.toSorted((a, b) => fieldRank(a) - fieldRank(b))
+    const shown = expanded.has(model.name) || fields.length <= 7 ? fields : fields.slice(0, Math.max(4, fields.filter(field => fieldRank(field) < 2).length))
     const detail = shown.map(field => (field.key ? 'Key ' : '') + field.name + '  ' + field.type + (field.list ? '[]' : field.optional ? '?' : ''))
     if (shown.length < fields.length) detail.push('+' + countOf(fields.length - shown.length, 'field'))
     return { id: model.name, data: { title: model.name, detail: detail.join('\n'), tone: 'model',
+      fields: shown.map(field => ({ name: field.name, type: field.type + (field.list ? '[]' : field.optional ? '?' : ''), key: field.key })),
+      moreFields: fields.length - shown.length,
       selection: { kind: 'model' as const, id: model.name } } }
   })
   function fieldRank(field: ProjectFacts['models'][number]['fields'][number]) {
@@ -687,10 +770,12 @@ export function databaseGraph(facts: ProjectFacts, dense: boolean, expanded = ne
       const repeats = owner?.file.endsWith('.sql') && !owner.key
       const from = repeats ? '0..*' : many === undefined ? '?' : many ? '0..*' : '0..1'
       const to = owner === undefined ? '?' : owner.optional ? '0..1' : '1'
-      return wire(relation.from, relation.to, relation.field + '  ' + from + ' → ' + to, id)
+      const edge = wire(relation.from, relation.to, relation.field + '  ' + from + ' → ' + to, id)
+      edge.data = { points: [], cardinality: [from, to] }
+      return edge
     }),
     ...facts.possibleRelations.filter(relation => names.has(relation.from) && names.has(relation.to)).map((relation, id) =>
       wire(relation.from, relation.to, 'Possible link', facts.declaredRelations.length + id, true)),
   ]
-  return { ...layout(cards, edges, dense, 'database', nearby ? focus : undefined, nearby ? focus : databaseHub(facts)), hiddenNeighbors: Math.max(0, connections.length - 4) }
+  return { ...layout(cards, edges, dense, 'database', nearby ? focus : undefined, nearby ? focus : databaseHub(facts)), focus: nearby ? focus : undefined, hiddenNeighbors: Math.max(0, connections.length - 4) }
 }

@@ -94,6 +94,15 @@ export async function projectStore(path: string, userDir?: string) {
     return inspect(facts, op, target && { location: target.value.basis.location, hash: target.hash })
   }
 
+  async function writeChange(identity: Pick<ChangeRecord, 'id' | 'author' | 'createdAt'>, op: Operation, facts: ProjectFacts) {
+    const base = await evaluate(facts, op)
+    if (!base.valid || !base.location) throw new StoreError('This operation does not apply to the current scan. Check the target and scan diagnostics.', 409)
+    const value = parse(changeRecord, { ...identity, operation: op, baseHash: base.baseHash,
+      basis: { before: safeBefore(base.before), after: safeBefore(base.after), location: base.location } })
+    const hash = await writeJson(file('changes', value.id), value)
+    return change({ value, hash }, facts, base)
+  }
+
   function change(record: Stored<ChangeRecord>, facts: ProjectFacts, current: Inspection, checked = false): Change {
     const { value, trust } = record
     const ready = trust?.ready === true
@@ -189,14 +198,16 @@ export async function projectStore(path: string, userDir?: string) {
       return views
     },
     async createChange(input: unknown, facts: ProjectFacts, author: ChangeRecord['author']) {
+      return writeChange({ id: randomUUID(), author, createdAt: new Date().toISOString() }, parse(operation, input), facts)
+    },
+    async editField(id: string, version: string, input: unknown, facts: ProjectFacts) {
+      const record = await requireRecord('changes', id, changeRecord)
+      if (record.hash !== version) throw new StoreError('This field was edited. Review it before saving.', 409)
+      const { operation: prior, author, createdAt } = record.value
       const op = parse(operation, input)
-      const base = await evaluate(facts, op)
-      if (!base.valid || !base.location) throw new StoreError('This operation does not apply to the current scan. Check the target and scan diagnostics.', 409)
-      const value = { id: randomUUID(), author, operation: op, baseHash: base.baseHash, createdAt: new Date().toISOString(),
-        basis: { before: safeBefore(base.before), after: safeBefore(base.after), location: base.location } }
-      parse(changeRecord, value)
-      const hash = await writeJson(file('changes', value.id), value)
-      return change({ value, hash }, facts, base)
+      if (prior.kind !== 'add_field' || op.kind !== 'add_field' || prior.table !== op.table) throw new StoreError('Choose a field on the same model.')
+      if (change(record, facts, await evaluate(facts, prior)).state !== 'draft') throw new StoreError('Only a local draft field can be edited.', 409)
+      return writeChange({ id, author, createdAt }, op, facts)
     },
     async transition(id: string, action: 'ready' | 'unready' | 'approve' | 'done' | 'undone' | 'delete', facts: ProjectFacts, expectedHash?: string) {
       const record = await requireRecord('changes', id, changeRecord)

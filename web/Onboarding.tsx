@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ArrowRight, Ellipsis, Folder, FolderOpen, Globe, Layers, Save, Search } from 'lucide-react'
 import type { SavedProject } from '../src/shared/local.js'
 import type { Preferences } from '../src/shared/preferences.js'
 import { GitHubAccess } from './GitHubAccess.js'
@@ -26,10 +27,11 @@ export function ProjectPicker({ folder, onChoose, busy, githubConfigured }: { fo
   const [path, setPath] = useState('')
   const [url, setUrl] = useState('')
   const [showFolder, setShowFolder] = useState(false)
+  const [showGitHub, setShowGitHub] = useState(false)
   const [dialogError, setDialogError] = useState('')
   const folderInput = useRef<HTMLInputElement>(null)
   useEffect(() => { if (showFolder) folderInput.current?.focus() }, [showFolder])
-  return <div className="picker">
+  return <div className="picker project-picker">
     <div className="button-row">
       <button className="primary" aria-expanded={desktop ? undefined : showFolder} disabled={busy} onClick={async () => {
         if (!desktop) { setShowFolder(!showFolder); return }
@@ -38,8 +40,8 @@ export function ProjectPicker({ folder, onChoose, busy, githubConfigured }: { fo
           const chosen = await desktop.chooseFolder()
           if (chosen) onChoose({ choice: 'path', path: chosen })
         } catch { setDialogError('The folder picker could not open. Enter a folder path below.'); setShowFolder(true) }
-      }}>Open a folder</button>
-      <button disabled={busy} onClick={() => onChoose({ choice: 'sample' })}>Try the sample</button>
+      }} aria-label="Open a folder"><FolderOpen aria-hidden /> Open folder</button>
+      <button aria-label="Open a GitHub repository" disabled={busy} aria-expanded={showGitHub} onClick={() => setShowGitHub(!showGitHub)}><Globe aria-hidden /> Open GitHub repository</button>
     </div>
     {dialogError && <p className="warning" role="alert">{dialogError}</p>}
     {showFolder && <div>
@@ -50,8 +52,7 @@ export function ProjectPicker({ folder, onChoose, busy, githubConfigured }: { fo
       </form>
       <button className="text-button" disabled={busy} onClick={() => onChoose({ choice: 'cwd' })}>Use current folder ({folder})</button>
     </div>}
-    <details>
-      <summary>Open a GitHub repository</summary>
+    {showGitHub && <div className="repository-picker">
       <form onSubmit={event => { event.preventDefault(); if (url.trim()) onChoose({ choice: 'github', path: url }) }}>
         <label htmlFor="repository-url">GitHub URL</label>
         <div className="input-row"><input id="repository-url" inputMode="url" maxLength={4096} disabled={busy} value={url} onChange={event => setUrl(event.target.value)} required />
@@ -59,7 +60,7 @@ export function ProjectPicker({ folder, onChoose, busy, githubConfigured }: { fo
       </form>
       <GitHubAccess configured={githubConfigured} disabled={busy}
         onRepo={name => onChoose({ choice: 'repository', path: 'github.com/' + name })} />
-    </details>
+    </div>}
   </div>
 }
 
@@ -71,29 +72,45 @@ function projectLocation(project: SavedProject) {
 }
 
 export function ProjectLibrary({ projects, active, busy, onOpen, onRemove }: {
-  projects: SavedProject[]; active?: string; busy: boolean; onOpen: (id: string) => void; onRemove: (id: string) => Promise<void>
+  projects: SavedProject[]; active?: string; busy: boolean; onOpen: (id: string, refresh?: boolean) => void; onRemove: (id: string) => Promise<void>
 }) {
   const [remove, setRemove] = useState('')
-  if (!projects.length) return null
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLowerCase()
+  const shown = projects.filter(project => (project.name + ' ' + projectLocation(project)).toLowerCase().includes(needle))
+  const views = { feature: 'Feature', map: 'System', structure: 'Structure', infrastructure: 'Infrastructure', pipeline: 'Pipeline', database: 'Database', unknowns: 'Unknowns' }
   return <section className="projects-library" aria-labelledby="saved-projects">
-    <h2 id="saved-projects">Saved projects</h2>
-    <ul>{projects.map(project => <li key={project.id}>
-      <div className="project-record">
-        <button type="button" className="project-record-open" disabled={busy} onClick={() => onOpen(project.id)}>
-          <strong>{project.name}</strong>
-          <span className="location" title={projectLocation(project)}>{projectLocation(project)}</span>
-          <small>{active === project.id ? 'Current project' : project.resume ? (project.resume.mode === 'learn' ? 'Resume Learn' : 'Resume Design') : 'Reopen project'}</small>
-        </button>
-        {remove !== project.id && <button type="button" disabled={busy} aria-label={'Remove ' + project.name + ' from library'}
-          onClick={() => setRemove(project.id)}>Remove</button>}
-      </div>
+    <div className="projects-library-heading"><h2 id="saved-projects">Saved projects</h2>
+      <label className="search-field"><Search aria-hidden /><input type="search" aria-label="Find a project" placeholder="Find a project" value={query} onChange={event => setQuery(event.currentTarget.value)} /></label>
+    </div>
+    {!shown.length && <p className="library-empty">{projects.length ? 'No matching projects.' : 'Your saved projects will appear here after the first scan.'}</p>}
+    {!!shown.length && <table className="library-table"><thead><tr><th>Project</th><th>Last view</th><th>Scan</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
+      {shown.map(project => {
+        const Icon = project.source.kind === 'sample' ? Layers : project.source.kind === 'github' ? Globe : Folder
+        const lastView = project.resume?.title || (project.resume ? views[project.resume.view] : '—')
+        const scan = project.hasSavedScan ? 'Saved scan' : 'Scan needed'
+        const open = () => onOpen(project.id, !project.hasSavedScan)
+        return <tr key={project.id} aria-current={project.id === active ? 'true' : undefined}
+          data-recent={!active && projects[0]?.id === project.id || undefined} onClick={event => {
+          if (!busy && remove !== project.id && !(event.target as HTMLElement).closest('button')) open()
+        }}>
+          <td><button type="button" className="project-record-open" disabled={busy} onClick={open}
+            aria-label={project.name + ' · ' + (project.resume ? views[project.resume.view] + ' · ' : '') + lastView + ' · ' + scan}>
+            <Icon aria-hidden /><span><strong>{project.name}</strong><small title={projectLocation(project)}>{project.source.kind === 'folder' ? 'Local folder'
+              : project.source.kind === 'github' ? 'GitHub repository · Read-only' : 'Bundled sample'}</small></span>
+          </button></td>
+          <td>{lastView}</td><td>{project.hasSavedScan ? <><span className="scan-state"><Save aria-hidden />Saved scan</span>
+            {project.scannedAt && <time dateTime={project.scannedAt}>{new Date(project.scannedAt).toLocaleString()}</time>}</>
+            : <span title="This project has no saved scan available.">Scan needed</span>}</td>
+          <td><div className="library-actions"><button disabled={busy} onClick={open} aria-label={project.hasSavedScan ? 'Reopen project' : 'Scan project'}>
+            {project.hasSavedScan ? <ArrowRight aria-hidden /> : 'Scan project'}</button>
+            <button disabled={busy} aria-label={'Remove ' + project.name + ' from library'} title="Remove from library" onClick={() => setRemove(project.id)}><Ellipsis aria-hidden /></button></div>
       {remove === project.id && <div className="project-remove">
         <p>Remove {project.name} from this list? Its files and design changes stay in place.</p>
         <div className="button-row">
           <button type="button" disabled={busy} onClick={() => void onRemove(project.id).then(() => setRemove(''))}>Remove from library</button>
           <button type="button" disabled={busy} onClick={() => setRemove('')}>Cancel</button>
         </div>
-      </div>}
-    </li>)}</ul>
+      </div>}</td></tr>})}</tbody></table>}
   </section>
 }

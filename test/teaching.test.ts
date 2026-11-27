@@ -7,6 +7,10 @@ import { fixture } from './fixture.js'
 
 test('the sample teaches concrete steps and retains each write, stop and unknown', async () => {
   const facts = await scanProject('sample')
+  const reserve = flowGraph(facts.features.find(feature => feature.name === 'reserveSeat')!, true, false, new Set())
+  const limit = reserve.nodes.find(node => node.data.title.includes('seats is 0 or less'))!
+  expect(limit.data.compactTitle).toBe('Workshop.seats ≤ 0?')
+  expect(reserve.edges.find(edge => edge.source === limit.id && edge.target.startsWith('exit:'))?.data?.answer).toBe('Yes')
   expect(diagramSummary(facts, 'map').join(' ')).toContain('page renders')
   expect(diagramSummary(facts, 'database').join(' ')).toContain('page renders')
   for (const feature of facts.features) {
@@ -183,4 +187,7 @@ test('puts yes on the stop edge when the stop is the original false branch', asy
     expect.objectContaining({ source: check.id, target: exit.id, label: 'yes' }),
     expect.objectContaining({ source: check.id, target: write.id, label: 'no' }),
   ]))
+  expect(check.data.compactTitle).toBe('Id is present?')
+  expect(graph.edges.find(edge => edge.source === check.id && edge.target === exit.id)?.data?.answer).toBe('No')
+  expect(graph.edges.find(edge => edge.source === check.id && edge.target === write.id)?.data?.answer).toBe('Yes')
 })

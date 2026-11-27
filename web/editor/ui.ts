@@ -41,7 +41,7 @@ export function renameOperation(op: Operation, name: string): Operation | undefi
     case 'add_service': return probe('service', {})
     case 'add_script': return probe('script', {})
     case 'add_outside_call': return probe('outside-call', { onto: { id: '', kind: 'page', name: op.route, route: op.route, planned: false } })
-    case 'add_field': return probe('field', { onto: { id: '', kind: 'table', name: op.table, planned: false }, type: op.type })
+    case 'add_field': { const next = operationSchema.safeParse({ ...op, field: name }); return next.success ? next.data : undefined }
     default: return undefined
   }
 }

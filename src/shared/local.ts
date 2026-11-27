@@ -1,5 +1,5 @@
 import type { ProjectFacts } from './index.js'
-import type { Appearance } from './appearance.js'
+import type { Appearance, ToolsDock } from './appearance.js'
 import type { Settings } from './preferences.js'
 
 export interface FolderInfo {
@@ -25,12 +25,61 @@ export type ProjectSource =
   | { kind: 'sample' }
   | { kind: 'github'; owner: string; repo: string; ref?: string; signIn: boolean }
 
+export type ProjectViewId = 'feature' | 'map' | 'database' | 'unknowns' | 'structure' | 'infrastructure' | 'pipeline'
+
+export const singleSelectionKinds = ['step-summary', 'feature', 'model', 'group', 'page', 'plan', 'data-group', 'outside', 'file', 'folder', 'infra', 'pipeline'] as const
+export type DiagramSelection = { kind: 'step'; ids: string[] } | { kind: typeof singleSelectionKinds[number]; id: string }
+
+export interface DocumentMemory {
+  selection?: DiagramSelection
+  supportingId?: string
+  presentation?: 'steps' | 'sequence' | 'list'
+  sequenceIndex?: number
+  expanded?: string[]
+  group?: string
+  flowFile?: string
+  folder?: string
+  model?: string
+}
+
+export interface ProjectDocument {
+  view: Exclude<ProjectViewId, 'unknowns'>
+  featureId?: string
+  state?: DocumentMemory
+}
+
+export interface InspectorDock {
+  side: 'left' | 'right' | 'bottom'
+  width?: number
+  height?: number
+  floating?: boolean
+  hidden?: boolean
+}
+
+export interface SavedViewport {
+  key: string
+  x: number
+  y: number
+  zoom: number
+}
+
 export interface ProjectResume {
-  view: 'feature' | 'map' | 'database' | 'unknowns' | 'structure' | 'infrastructure' | 'pipeline'
+  view: ProjectViewId
   mode: 'learn' | 'design'
   featureId?: string
   group?: string
   model?: string
+  flowFile?: string
+  folder?: string
+  documents?: ProjectDocument[]
+  inspector?: InspectorDock
+  tools?: ToolsDock
+  title?: string
+  layoutName?: string
+  comparison?: ProjectDocument
+  viewports?: SavedViewport[]
+  step?: string
+  presentation?: 'steps' | 'sequence' | 'list'
 }
 
 export interface SavedProject {
@@ -38,6 +87,8 @@ export interface SavedProject {
   name: string
   source: ProjectSource
   openedAt: string
+  scannedAt?: string
+  hasSavedScan?: boolean
   resume?: ProjectResume
 }
 
@@ -48,6 +99,7 @@ export interface ProjectView {
   readOnly?: boolean
   scannedAt?: string
   fromSavedScan?: boolean
+  scanSaved?: boolean
   folder?: FolderInfo
   workspaceId?: string
   library?: Pick<SavedProject, 'id' | 'resume'>

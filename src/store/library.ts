@@ -2,27 +2,74 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { z } from 'zod'
 import { parseRepository } from '../github/network.js'
 import type { ProjectResume, ProjectSource, SavedProject } from '../shared/local.js'
+import { singleSelectionKinds } from '../shared/local.js'
+import { layoutNameLimit, panelPlaces, toolDockPlaces, toolDockWidths, workspaceTools } from '../shared/appearance.js'
 import { savedScanSchema, scanCacheLimit, scanCacheVersion, type SavedScan } from './scan-cache.js'
 import { canonical, hash, jsonFiles, readJson, removeRecord, writeJson } from './files.js'
 
 const idPattern = /^[a-f0-9]{64}$/
+// A workspace can retain selections, paths and zoom for sixteen open documents.
+export const resumeLimit = 512 * 1024
+const projectRecordLimit = resumeLimit + 64 * 1024
 const sourceSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('folder'), path: z.string().max(4096).refine(path => isAbsolute(path) && !path.includes('\0') && !/^[\\/]{2}/.test(path)) }),
   z.strictObject({ kind: z.literal('sample') }),
   z.strictObject({ kind: z.literal('github'), owner: z.string().max(40), repo: z.string().max(100), ref: z.string().max(1024).optional(), signIn: z.boolean() }),
 ])
 
+const documentId = z.string().min(1).max(4096)
+const documentSchema = z.strictObject({
+  view: z.enum(['feature', 'map', 'database', 'structure', 'infrastructure', 'pipeline']),
+  featureId: z.string().max(4096).optional(),
+  state: z.strictObject({
+    selection: z.union([
+      z.strictObject({ kind: z.literal('step'), ids: z.array(documentId).min(1).max(32) }),
+      z.strictObject({ kind: z.enum(singleSelectionKinds), id: documentId }),
+    ]).optional(),
+    supportingId: documentId.optional(), expanded: z.array(documentId).max(32).optional(),
+    sequenceIndex: z.number().int().nonnegative().optional(), presentation: z.enum(['steps', 'sequence', 'list']).optional(),
+    group: documentId.optional(), flowFile: documentId.optional(), folder: documentId.optional(), model: documentId.optional(),
+  }).optional(),
+})
+
 export const resumeSchema = z.strictObject({
   view: z.enum(['feature', 'map', 'database', 'unknowns', 'structure', 'infrastructure', 'pipeline']),
   mode: z.enum(['learn', 'design']),
+  title: z.string().max(1024).optional(),
   featureId: z.string().max(4096).optional(),
   group: z.string().max(4096).optional(),
   model: z.string().max(4096).optional(),
+  flowFile: z.string().max(4096).optional(),
+  folder: z.string().max(4096).optional(),
+  documents: z.array(documentSchema).max(16).optional(),
+  comparison: documentSchema.optional(),
+  layoutName: z.string().min(1).max(layoutNameLimit).optional(),
+  viewports: z.array(z.strictObject({
+    key: z.string().min(1).max(4200),
+    x: z.number().min(-10000000).max(10000000), y: z.number().min(-10000000).max(10000000),
+    zoom: z.number().min(0.25).max(2),
+  })).max(12).optional(),
+  inspector: z.strictObject({
+    side: z.enum(['left', 'right', 'bottom']), width: z.number().int().min(22).max(55).optional(),
+    height: z.number().int().min(104).max(520).optional(),
+    floating: z.boolean().optional(), hidden: z.boolean().optional(),
+  }).optional(),
+  tools: z.strictObject({
+    place: z.enum(toolDockPlaces),
+    inspectorGrouped: z.boolean().optional(),
+    panels: z.partialRecord(z.enum(workspaceTools), z.strictObject({ place: z.enum(panelPlaces), back: z.enum(panelPlaces).optional() })).optional(),
+    height: z.number().int().min(104).max(520).optional(),
+    width: z.number().int().min(toolDockWidths[0]).max(toolDockWidths[1]).optional(),
+    hidden: z.boolean().optional(),
+    lastDock: z.enum(['left', 'right', 'bottom']).optional(),
+  }).optional(),
+  step: z.string().max(4096).optional(),
+  presentation: z.enum(['steps', 'sequence', 'list']).optional(),
 })
 
 const recordSchema = z.strictObject({
   id: z.string().regex(idPattern), name: z.string().min(1).max(1024), source: sourceSchema,
-  openedAt: z.iso.datetime(), resume: resumeSchema.optional(),
+  openedAt: z.iso.datetime(), scannedAt: z.iso.datetime().optional(), resume: resumeSchema.optional(),
 })
 
 function validatedSource(input: ProjectSource): ProjectSource {
@@ -53,7 +100,7 @@ export function projectLibrary(preferencesFile: string) {
 
   async function get(id: string): Promise<SavedProject | undefined> {
     if (!idPattern.test(id)) return
-    const raw = await readJson(await file(id))
+    const raw = await readJson(await file(id), projectRecordLimit)
     const parsed = recordSchema.safeParse(raw?.value)
     if (!parsed.success || parsed.data.id !== id) return
     try {
@@ -71,18 +118,21 @@ export function projectLibrary(preferencesFile: string) {
     },
     saveScan(id: string, scan: Omit<SavedScan, 'id' | 'version'>) {
       return mutate(async () => {
-        if (!await get(id)) return
+        const project = await get(id)
+        if (!project) return
         await writeJson(await scanFile(id), { ...scan, version: scanCacheVersion, id }, scanCacheLimit)
+        await writeJson(await file(id), { ...project, scannedAt: scan.scannedAt }, projectRecordLimit)
       })
     },
     flush: () => queue,
     async list() {
       await queue
       const files = await jsonFiles(await directory())
+      const snapshots = new Set(await jsonFiles(dirname(await scanFile('index'))))
       const projects: SavedProject[] = []
       for (const name of files) {
         const project = await get(name.slice(0, -5))
-        if (project) projects.push(project)
+        if (project) projects.push({ ...project, hasSavedScan: snapshots.has(name) })
       }
       return projects.sort((a, b) => b.openedAt.localeCompare(a.openedAt) || a.name.localeCompare(b.name))
     },
@@ -92,9 +142,9 @@ export function projectLibrary(preferencesFile: string) {
         const id = projectId(source)
         const prior = await get(id)
         const project = recordSchema.parse({
-          id, name, source, openedAt: new Date().toISOString(), ...(prior?.resume && { resume: prior.resume }),
+          id, name, source, openedAt: new Date().toISOString(), scannedAt: prior?.scannedAt, resume: prior?.resume,
         })
-        await writeJson(await file(id), project)
+        await writeJson(await file(id), project, projectRecordLimit)
         return project
       })
     },
@@ -102,7 +152,7 @@ export function projectLibrary(preferencesFile: string) {
       return mutate(async () => {
         const project = await get(id)
         if (!project) return false
-        await writeJson(await file(id), { ...project, resume: resumeSchema.parse(resume) })
+        await writeJson(await file(id), { ...project, resume: resumeSchema.parse(resume) }, projectRecordLimit)
         return true
       })
     },

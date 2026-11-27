@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import { Background, BaseEdge, Controls, Handle, Position, ReactFlow, type EdgeProps, type NodeProps, type OnNodesChange, type ReactFlowInstance } from '@xyflow/react'
-import { TriangleAlert } from 'lucide-react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Background, BaseEdge, Controls, getNodesBounds, Handle, Position, ReactFlow, useViewport, ViewportPortal, type EdgeProps, type NodeProps, type OnNodesChange, type ReactFlowInstance, type Viewport } from '@xyflow/react'
+import { ArrowRight, Database, Flag, Layers, Merge, OctagonMinus, TriangleAlert } from 'lucide-react'
+import { stateLabels } from './editor/labels.js'
 import type { Position as SavedPosition } from '../src/store/records.js'
 import { grid } from './editor/geometry.js'
 import type { PaletteId } from './editor/palette.js'
@@ -32,18 +33,35 @@ export interface EditorCanvas {
 }
 
 function Card({ data }: NodeProps<DiagramNode>) {
-  return <div className={'node-card ' + (data.tone === 'unknown' || data.hasUnknown ? 'node-unknown' : data.terminal ? 'node-terminal' : data.planned ? 'node-planned' : '')}>
+  if (data.frameTitleOffset) return <div className="transaction-anchor">
+    <Handle type="target" position={Position.Top} isConnectable={false} />
+    <button className="transaction-title nodrag" style={data.frameTitleOffset} title={data.title}
+      onFocus={event => { if (event.currentTarget.matches(':focus-visible')) data.reveal?.() }}
+      onClick={() => data.activate?.(data.selection)}><Layers aria-hidden /> Database transaction</button>
+    <Handle type="source" position={Position.Bottom} isConnectable={false} />
+  </div>
+  const Icon = data.tone === 'unknown' || data.hasUnknown ? TriangleAlert : data.tone === 'entry' ? Flag : data.tone === 'check' ? Merge :
+    data.tone === 'stop' ? OctagonMinus : data.tone === 'transaction' ? Layers : data.tone === 'finish' ? ArrowRight :
+    ['model', 'read', 'write'].includes(data.tone ?? '') ? Database : undefined
+  return <div data-tone={data.tone} className={'node-card ' + (data.tone === 'unknown' || data.hasUnknown ? 'node-unknown' : data.terminal ? 'node-terminal' : data.planned ? 'node-planned' : '')}>
     {data.movable && <span className="node-grip" aria-hidden="true">&#8942;</span>}
     <Handle type="target" position={Position.Top} isConnectable={!!data.connectable} />
     {data.renaming
       ? <input className="node-rename nodrag" autoFocus defaultValue={data.title} aria-label="Name this box"
         onKeyDown={event => { event.stopPropagation(); if (event.key === 'Enter') data.rename?.(event.currentTarget.value); if (event.key === 'Escape') data.cancelRename?.() }}
         onBlur={() => data.cancelRename?.()} />
-      : <button className={'diagram-node-button' + (data.freeDrag ? '' : ' nodrag')} onDoubleClick={() => data.beginRename?.()}
-        onFocus={event => { if (event.currentTarget.matches(':focus-visible')) data.reveal?.() }} onClick={() => data.activate?.(data.selection)}>
-        <strong>{data.number !== undefined && <span className="step-number">{data.number}</span>}{(data.tone === 'unknown' || data.hasUnknown) && <TriangleAlert aria-hidden />}{data.title}</strong>
-        {data.detail && <span className={data.tone === 'model' ? 'diagram-fields' : 'diagram-detail'}>{data.detail}</span>}
+      : <button className={'diagram-node-button' + (data.freeDrag ? '' : ' nodrag')} aria-label={data.compactTitle ? data.compactTitle + '. ' + data.title : undefined} title={data.compactTitle ? data.title : undefined} onDoubleClick={() => data.beginRename?.()}
+        onFocus={event => { if (event.currentTarget.matches(':focus-visible')) data.reveal?.() }} onClick={event => {
+          if (!data.freeDrag || (!event.shiftKey && !event.ctrlKey && !event.metaKey)) data.activate?.(data.selection)
+        }}>
+        <strong>{Icon ? <Icon aria-hidden /> : data.number !== undefined && <span className="step-number">{data.number}</span>}{data.compactTitle ?? data.title}</strong>
+        {data.fields ? <span className="schema-fields">{data.fields.map(field => <span key={field.name}><span>{field.key && <span className="sr-only">Key </span>}{field.name}</span><span>{field.type}</span></span>)}
+          {!!data.moreFields && <small>+{data.moreFields} more fields</small>}</span>
+          : data.detail && <span className="diagram-detail">{data.detail}</span>}
       </button>}
+    {data.drafts?.map(field => <button key={field.id} data-change-id={field.id} className="inline-field nodrag" aria-pressed={data.selectedField === field.id}
+      onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); data.activate?.({ kind: 'plan', id: field.id }) }}>
+      <span>+ {field.name}</span><small>{field.type} · {stateLabels[field.state]}</small></button>)}
     <Handle type="source" position={Position.Bottom} isConnectable={!!data.connectable} />
   </div>
 }
@@ -52,10 +70,45 @@ const nodeTypes = { card: Card }
 function RoutedEdge({ id, sourceX, sourceY, targetX, targetY, data, label, labelStyle, labelBgStyle, markerEnd, style }: EdgeProps<DiagramEdge>) {
   const points = data?.points ?? [{ x: sourceX, y: sourceY }, { x: targetX, y: targetY }]
   const path = points.map(({ x, y }, index) => (index === 0 ? 'M' : 'L') + x + ',' + y).join(' ')
-  return <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} label={label}
-    labelStyle={labelStyle} labelBgStyle={labelBgStyle} labelX={data?.x} labelY={data?.y} />
+  const ends = data?.cardinality
+  return <><BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} label={ends ? undefined : data?.answer ?? label}
+    labelShowBg={!data?.answer} labelStyle={labelStyle} labelBgStyle={labelBgStyle} labelX={data?.x} labelY={data?.y} />
+    {ends && points.length > 1 && <g className="relation-ends" aria-label={String(label)}><title>{label}</title>{ends.map((value, index) => {
+      const tip = index ? points.at(-1)! : points[0]
+      const inner = index ? points.at(-2)! : points[1]
+      const direction = Math.sign(inner.x - tip.x)
+      return <text key={index} x={tip.x + direction * 7} y={tip.y - 8}
+        textAnchor={direction < 0 ? 'end' : direction > 0 ? 'start' : 'middle'}>{value}</text>
+    })}</g>}</>
 }
 const edgeTypes = { routed: RoutedEdge }
+function ZoomPercentage() {
+  const { zoom } = useViewport()
+  return <span className="zoom-percentage" aria-label="Current zoom">{Math.round(zoom * 100)}%</span>
+}
+export const CanvasSession = createContext<{ initial?: Viewport; save: (viewport: Viewport) => void } | undefined>(undefined)
+
+function transactionFrames(nodes: DiagramNode[]) {
+  const groups = new Map<string, DiagramNode[]>()
+  for (const node of nodes) if (node.data.transaction) {
+    const group = groups.get(node.data.transaction) ?? []
+    group.push(node)
+    groups.set(node.data.transaction, group)
+  }
+  return [...groups].flatMap(([id, members]) => {
+    if (members.length < 2) return []
+    const bounds = getNodesBounds(members)
+    // An unrelated box inside the outline would wrongly imply transaction membership.
+    if (nodes.some(node => node.data.transaction !== id && node.position.x < bounds.x + bounds.width &&
+      node.position.x + node.width! > bounds.x && node.position.y < bounds.y + bounds.height && node.position.y + node.height! > bounds.y)) return []
+    const headers = members.filter(node => node.data.tone === 'transaction')
+    const header = headers.length === 1 ? headers[0] : undefined
+    const top = bounds.y - (header ? 5 : 24)
+    const left = bounds.x - 16
+    const offset = header && { left: left + 12 - header.position.x, top: top + 8 - header.position.y }
+    return [{ id, header, offset, left, top, width: bounds.width + 32, height: bounds.y + bounds.height + 24 - top }]
+  })
+}
 
 export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, editor }: {
   graph: Graph; onSelect: (selection: Selection) => void; selected?: string; label: string
@@ -65,6 +118,24 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
 }) {
   const [dragged, setDragged] = useState<ReadonlyMap<string, SavedPosition>>(new Map())
   const [instance, setInstance] = useState<ReactFlowInstance<DiagramNode, DiagramEdge>>()
+  const session = useContext(CanvasSession)
+  const nodeIds = useMemo(() => new Set(graph.nodes.map(node => node.id)), [graph.nodes])
+  const fitFlow = !!session && !editor && !!graph.steps && graph.nodes.length > 0 && graph.nodes.length <= 18
+  const frames = useMemo(() => session && !editor && graph.steps ? transactionFrames(graph.nodes) : [], [graph, editor, !!session])
+  const frameHeaders = useMemo(() => new Map(frames.flatMap(frame => frame.header ? [[frame.header.id, frame] as const] : [])), [frames])
+  const visibleEdges = useMemo(() => graph.edges.map(edge => {
+    if (dragged.has(edge.source) || dragged.has(edge.target)) return { ...edge, data: undefined }
+    const header = frameHeaders.get(edge.target)?.header
+    const entry = edge.data?.points.at(-1)
+    // Continue the incoming wire through the transaction boundary to its outgoing handle.
+    if (header && entry && entry.y === header.position.y && edge.data) return {
+      ...edge, markerEnd: undefined, data: { ...edge.data, points: [...edge.data.points, { x: entry.x, y: header.position.y + header.height! }] },
+    }
+    return edge
+  }), [graph.edges, dragged, frameHeaders])
+  const [restored] = useState(() => session?.initial)
+  const userPosition = useRef(!!restored)
+  const automatic = useRef<Viewport>(undefined)
   const element = useRef<HTMLElement>(null)
   const pointer = useRef({ x: 0, y: 0 })
   const [{ width, height }, setSize] = useState({ width: 0, height: 0 })
@@ -89,22 +160,30 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
     return () => { observer.disconnect(); window.removeEventListener('resize', update) }
   }, [graph])
   const edited = useRef(false)
-  const fitted = useRef(false)
+  const fitted = useRef<{ width: number; height: number; graph: Graph }>(undefined)
   useEffect(() => {
     if (!instance || !element.current) return
     const viewport = element.current
+    if (userPosition.current) return
     if (onMove && instance.viewportInitialized && edited.current) return
     // In the editor the view stays where the person put it once it has been fitted.
-    if (editor && fitted.current) return
-    fitted.current = true
-    void instance.setViewport(graph.initial(viewport.clientWidth, viewport.clientHeight))
+    if (editor && fitted.current?.width === viewport.clientWidth && fitted.current.height === viewport.clientHeight && fitted.current.graph === graph) return
+    fitted.current = { width: viewport.clientWidth, height: viewport.clientHeight, graph }
+    automatic.current = graph.initial(viewport.clientWidth, viewport.clientHeight)
+    if (fitFlow) {
+      const bounds = getNodesBounds(graph.nodes)
+      const zoom = Math.max(0.25, Math.min(1, (viewport.clientWidth - 60) / Math.max(1, bounds.width), (viewport.clientHeight - 40) / Math.max(1, bounds.height)))
+      automatic.current = { x: (viewport.clientWidth - bounds.width * zoom) / 2 - bounds.x * zoom, y: 16 - bounds.y * zoom, zoom }
+    }
+    void instance.setViewport(automatic.current)
   }, [graph, instance, width, height])
 
   const picked = (changes: Changes) => {
     if (!editor) return
     const choices = changes.toArray().flatMap(change => change.type === 'select' ? [change] : [])
     if (!choices.length) return
-    const next = new Set(editor.selected)
+    // React Flow tracks whole nodes. A field selected inside a node belongs only to the editor.
+    const next = new Set([...editor.selected].filter(id => nodeIds.has(id)))
     for (const change of choices) { if (change.selected) next.add(change.id); else next.delete(change.id) }
     editor.onSelectionChange([...next])
   }
@@ -120,7 +199,7 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
     const onto = instance.getIntersectingNodes({ x: at.x, y: at.y, width: 1, height: 1 })[0]?.id
     editor.onDropShape(item, at, onto, { x: event.clientX, y: event.clientY })
   }
-  return <section ref={element} className="diagram-canvas" style={graph.scrollHeight && width ? { height: graph.scrollHeight(width) } : undefined} aria-label={label}
+  return <section ref={element} className="diagram-canvas" style={!fitFlow && graph.scrollHeight && width ? { height: graph.scrollHeight(width) } : undefined} aria-label={label}
     tabIndex={editor ? 0 : undefined} onKeyDown={editor ? event => editor.onKey(event.nativeEvent) : undefined}
     onPointerUp={editor ? event => { pointer.current = { x: event.clientX, y: event.clientY } } : undefined}
     onDragOver={editor ? event => { if (event.dataTransfer.types.includes(shapeMime)) event.preventDefault() } : undefined} onDrop={editor ? dropped : undefined}>
@@ -128,7 +207,13 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
       ...node, position: dragged.get(node.id) ?? node.position,
       dragHandle: onMove && !editor ? '.node-grip' : undefined,
       selected: editor ? editor.selected.has(node.id) : node.id === selected,
-      data: { ...node.data, movable: !!onMove && !editor, freeDrag: !!editor, connectable: editor ? true : node.data.connectable ?? (!!onConnect && !node.data.planned), activate: onSelect,
+      data: { ...node.data, frameTitleOffset: frameHeaders.get(node.id)?.offset,
+        movable: !!onMove && !editor, freeDrag: !!editor, connectable: editor ? true : node.data.connectable ?? (!!onConnect && !node.data.planned),
+        activate: (item: Selection) => {
+          if (editor) editor.onSelectionChange([item.kind === 'plan' && node.data.drafts?.some(field => field.id === item.id) ? 'plan:' + item.id : node.id])
+          else onSelect(item)
+        },
+        selectedField: node.data.drafts?.find(field => editor?.selected.has('plan:' + field.id))?.id,
         renaming: editor?.renaming === node.id, beginRename: () => editor?.onBeginRename(node.id), cancelRename: () => editor?.onCancelRename(),
         rename: (name: string) => editor?.onRename(node.id, name), reveal: () => {
         if (!instance) return
@@ -141,7 +226,7 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
           void instance.setCenter(node.position.x + (node.width ?? 0) / 2, node.position.y + (node.height ?? 0) / 2, { zoom })
         }
       }},
-    }))} edges={dragged.size ? graph.edges.map(edge => ({ ...edge, data: dragged.has(edge.source) || dragged.has(edge.target) ? undefined : edge.data })) : graph.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+    }))} edges={visibleEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       onInit={ready => { setInstance(ready); editor?.onInstance(ready) }}
       zoomOnScroll={false} zoomActivationKeyCode={editor ? ['Control', 'Meta'] : undefined} preventScrolling={false} minZoom={0.25} maxZoom={2}
       nodesDraggable={!!onMove || (!!editor && !editor.connectMode)} nodesConnectable={!!onConnect || !!editor}
@@ -165,9 +250,18 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
         void onMove(node.id, node.position).finally(() => setDragged(new Map()))
       }}
       nodesFocusable={false} edgesFocusable={false} elementsSelectable={!!editor}
-      defaultViewport={graph.initial(element.current?.clientWidth || 620)} proOptions={{ hideAttribution: true }} deleteKeyCode={null}>
+      onMoveEnd={(event, viewport) => {
+        const fit = automatic.current
+        if (!session || (!event && fit && Math.abs(fit.x - viewport.x) < 0.001 &&
+          Math.abs(fit.y - viewport.y) < 0.001 && Math.abs(fit.zoom - viewport.zoom) < 0.001)) return
+        userPosition.current = true
+        session.save(viewport)
+      }}
+      defaultViewport={restored ?? graph.initial(element.current?.clientWidth || 620)} proOptions={{ hideAttribution: true }} deleteKeyCode={null}>
       <Background color="var(--grid)" gap={grid} size={1} />
-      <Controls showInteractive={false} />
+      {!!frames.length && <ViewportPortal>{frames.map(({ id, header, left, top, width, height }) => <div key={id} className="transaction-frame" style={{ left, top, width, height }}>
+        {!header && <><Layers aria-hidden />Database transaction</>}</div>)}</ViewportPortal>}
+      <Controls showInteractive={false} orientation={session ? 'horizontal' : 'vertical'}>{session && <ZoomPercentage />}</Controls>
     </ReactFlow> : <p className="canvas-empty">There are no items to draw in this view.</p>}
   </section>
 }

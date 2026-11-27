@@ -26,6 +26,21 @@ const cases: { op: Operation; before: string; after: string; conflict: string }[
     after: shelf + book(link.replace(' shelf Shelf', ' container Shelf')), conflict: shelf + book(link.replace('Shelf @', 'Shelf? @')) },
 ]
 
+test('editing a draft field keeps its identity and rejects stale or ready edits', async () => {
+  const root = fixture({ [schema]: book() })
+  const store = await projectStore(root, fixture({}))
+  const facts = await scanProject(root)
+  const field = { kind: 'add_field' as const, table: 'Book', field: 'caption', type: 'String', optional: true, list: false }
+  const draft = await store.createChange(field, facts, 'human')
+  const next = { ...field, type: 'Int', optional: false }
+  const revised = await store.editField(draft.id, draft.version, next, facts)
+  expect(revised).toMatchObject({ id: draft.id, state: 'draft', operation: next, createdAt: draft.createdAt })
+  await expect(store.editField(draft.id, draft.version, field, facts)).rejects.toThrow('edited')
+  await store.transition(draft.id, 'ready', facts, revised.version)
+  await expect(store.editField(draft.id, revised.version, field, facts)).rejects.toThrow('draft')
+  expect(await store.changes(facts)).toHaveLength(1)
+})
+
 for (const { op, before, after, conflict } of cases) {
   test(op.kind + ' stays pending, detects divergent edits, and verifies the intended result on a fresh scan', async () => {
     const root = fixture({ [schema]: before })

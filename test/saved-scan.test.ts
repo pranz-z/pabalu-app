@@ -51,6 +51,11 @@ test('reopens a disk snapshot after restart and replaces it only on rescan', asy
     const first = await ready()
     const id = first.library!.id
     expect(first.facts.features.map(feature => feature.method)).toEqual(['GET'])
+    const tabs = Array.from({ length: 12 }, (_, index) => ({ view: 'feature', featureId: 'feature-' + index,
+      state: { selection: { kind: 'step', ids: Array.from({ length: 20 }, (_, n) => 'src/' + 'nested/'.repeat(48) + n + '.ts') } } }))
+    await api('library/resume', { id, resume: { view: 'map', mode: 'learn', documents: tabs } })
+    const libraryState = await api<LocalState>('state')
+    expect(libraryState.projects?.find(project => project.id === id)?.resume?.documents).toEqual(tabs)
     await server.close()
 
     await writeFile(join(source, file), changed)
@@ -77,6 +82,12 @@ test('reopens a disk snapshot after restart and replaces it only on rescan', asy
     expect((await snippet(reopened)).lines).toContain(changed)
     const cacheFile = join(state, 'scan-cache', id + '.json')
     await writeFile(cacheFile, '{"version":0}')
+    const unavailable = await fetch(server.origin + '/api/library/open', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + server.token, Origin: server.origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, snapshotOnly: true }),
+    })
+    expect(unavailable.status).toBe(409)
+    expect((await api<LocalState>('state')).scan).toMatchObject({ phase: 'ready', project: { fromSavedScan: true } })
     await api('library/open', { id })
     const fallback = await ready()
     expect(fallback.fromSavedScan).toBeUndefined()

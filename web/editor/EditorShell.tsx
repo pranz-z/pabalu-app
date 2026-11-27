@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { getNodesBounds, type ReactFlowInstance } from '@xyflow/react'
 import { stepHeadline } from '../../src/explain/index.js'
@@ -29,7 +29,8 @@ interface TablePick { position: Position; client: { x: number; y: number }; valu
 interface Menu { source: BoxRef; target: BoxRef; client: { x: number; y: number }; choices: MenuChoice[]; asking?: boolean; value: string }
 
 /** The draw.io-style editor around one diagram: toolbar, shapes, canvas and properties. */
-export function EditorShell({ view, graph, graphKey, label, workspaceId, actions, areaPrefix, feature, tables = [], pagesOf, onInspect }: {
+export function EditorShell({ view, graph, graphKey, label, workspaceId, actions, areaPrefix, feature, tables = [], pagesOf, onInspect, target, initialSelection }: {
+  target: HTMLElement | null; initialSelection?: string
   view: EditorView; feature?: Feature; tables?: string[]; pagesOf?: (area: string) => string[]; graph: Graph; graphKey: string; label: string; workspaceId: string
   actions: WorkspaceActions; areaPrefix: string; onInspect(selection: Selection): void
 }) {
@@ -39,7 +40,7 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
   const overlay = useRef({ made: new Map<string, Change>(), gone: new Set<string>() })
   const [, setTick] = useState(0)
   const redraw = () => setTick(value => value + 1)
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(initialSelection ? [initialSelection] : []))
   const [tool, setTool] = useState<'select' | 'connect'>('select')
   const [snap, setSnap] = useState(true)
   const [notice, setNotice] = useState('')
@@ -49,10 +50,8 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
   const [tablePick, setTablePick] = useState<TablePick>()
   const [confirm, setConfirm] = useState<Change[]>()
   const [checklist, setChecklist] = useState(false)
-  const [target, setTarget] = useState<HTMLElement | null>(null)
   const instance = useRef<ReactFlowInstance<DiagramNode, DiagramEdge> | undefined>(undefined)
   const clipboard = useRef<{ boxes: { id: string; operation: Operation }[]; connections: { from: string; to: string; operation: Operation }[] } | undefined>(undefined)
-  useEffect(() => { setTarget(document.getElementById('editor-properties')) }, [])
 
   const known = useCallback(() => {
     const { made, gone } = overlay.current
@@ -101,7 +100,12 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
 
   const boxes = useMemo(() => {
     const all = known()
-    return new Map(live.current.graph.nodes.flatMap(node => { const box = boxOfNode(view, node, all, live.current.feature); return box ? [[node.id, box] as const] : [] }))
+    const map = new Map(live.current.graph.nodes.flatMap(node => { const box = boxOfNode(view, node, all, live.current.feature); return box ? [[node.id, box] as const] : [] }))
+    for (const node of graph.nodes) for (const field of node.data.drafts ?? []) {
+      const id = 'plan:' + field.id
+      map.set(id, { id, kind: 'field', name: field.name, changeId: field.id, planned: true })
+    }
+    return map
   }, [graph, changes, view, known, feature])
   const chosen = [...selected].flatMap(id => boxes.get(id) ?? [])
   const nodeFor = (change: Change) => planNodeId(view, change)
@@ -190,6 +194,17 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
     canRevert: () => action !== 'approve',
   })
 
+  async function editField(change: Change, next: Extract<Operation, { kind: 'add_field' }>) {
+    const before = change.operation
+    if (before.kind !== 'add_field') return
+    let current = change
+    const save = async (op: typeof next) => { current = await live.current.actions.editField(current, op) }
+    await perform(() => editor.run('Edit field', [{
+      apply: () => save(next), revert: () => save(before),
+      canRevert: api => api.changes().some(item => item.id === current.id && item.version === current.version && item.state === 'draft'),
+    }]))
+  }
+
   async function rename(id: string, name: string) {
     setRenaming(undefined)
     const box = boxes.get(id)
@@ -199,6 +214,7 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
     if (change) {
       const operation = renameOperation(change.operation, value)
       if (!operation) { setNotice('That box has no name to change.'); return }
+      if (operation.kind === 'add_field') return editField(change, operation)
       await perform(() => editor.run('Rename', [steps.replace(change, operation)]))
     } else if (box.kind === 'table' && view === 'database') {
       await perform(() => editor.run('Plan a rename', [steps.create({ kind: 'rename_table', table: box.name, to: value })]))
@@ -292,7 +308,7 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
     const flow = instance.current
     if (!flow) return
     const all = flow.getNodes()
-    if (all.length) void flow.fitBounds(getNodesBounds(all), { padding: 0.15, duration: 150 })
+    if (all.length) void flow.fitBounds(getNodesBounds(all), { padding: { top: '24px', left: '24px', right: '24px', bottom: '96px' }, duration: 150 })
   }
   function zoom(percent: number) { void instance.current?.zoomTo(percent / 100, { duration: 150 }) }
 
@@ -302,21 +318,41 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
       setSelected(new Set(ids))
       const only = ids.length === 1 ? live.current.graph.nodes.find(node => node.id === ids[0]) : undefined
       if (only) onInspect(only.data.selection)
+      else if (ids.length === 1 && boxes.get(ids[0])?.changeId) onInspect({ kind: 'plan', id: boxes.get(ids[0])!.changeId! })
     },
     onDropShape: drop, onConnectBoxes: connectBoxes, onRename: (id, name) => void rename(id, name),
     onMoveMany: moves => void perform(() => editor.run('Move', [steps.move(graphKey, moves)])),
     onKey, onInstance: ready => { instance.current = ready },
     onCancelRename: () => setRenaming(undefined), onBeginRename: id => setRenaming(id), connectMode: tool === 'connect',
   }
-  const properties = <Properties boxes={chosen} changes={known()} busy={actions.busy} onAct={(list, action) => void act(list, action)}
-    onRename={(box, name) => void rename(box.id, name)} onPlanRename={planRename} onPlanRemoval={box => void planRemoval(box)} onNote={addNote} />
+  const properties = ghost?.item.id === 'field' && ghost.onto ? <form className="reading-block workspace-form" aria-label="Add field" onSubmit={event => {
+    event.preventDefault()
+    const values = new FormData(event.currentTarget)
+    const operation = { kind: 'add_field' as const, table: ghost.onto!.name, field: String(values.get('field')).trim(),
+      type: String(values.get('type')).trim(), optional: values.has('optional'), list: false }
+    void perform(async () => {
+      await editor.run('Add field', [steps.create(operation, undefined, change => {
+        setSelected(new Set(['plan:' + change.id])); onInspect({ kind: 'plan', id: change.id })
+      })])
+      setGhost(undefined)
+    })
+  }}>
+    <span className="provenance draft-label">Draft change</span><h2>Add field</h2><p>Model <strong>{ghost.onto.name}</strong></p>
+    <label>Field name <input autoFocus name="field" required maxLength={128} pattern="[A-Za-z_][A-Za-z_0-9]*" /></label>
+    <label>Type <input name="type" required maxLength={128} defaultValue="String" pattern="[A-Za-z_][A-Za-z_0-9]*" /></label>
+    <label className="choice"><input name="optional" type="checkbox" /> Optional field</label>
+    <div className="button-row"><button className="primary" disabled={actions.busy}>Save draft</button><button type="button" onClick={() => setGhost(undefined)}>Cancel</button></div>
+  </form> : <Properties boxes={chosen} changes={known()} busy={actions.busy} onAct={(list, action) => void act(list, action)}
+    onRename={(box, name) => void rename(box.id, name)} onEditField={(change, op) => void editField(change, op)}
+    onPlanRename={planRename} onPlanRemoval={box => void planRemoval(box)} onNote={addNote} />
 
-  return <div className="editor-shell">
+  return <div className="editor-shell" data-tool={tool}>
     <Toolbar busy={actions.busy} canUndo={editor.canUndo()} canRedo={editor.canRedo()} tool={tool} snap={snap} notice={notice}
       onUndo={() => void undo()} onRedo={() => void redo()} onTool={setTool} onSnap={setSnap} onZoom={zoom}
-      onFit={fit} onCopyAgent={() => void copyAgent()} onChecklist={() => setChecklist(true)} />
-    <div className="editor-body">
+      onFit={fit} onCopyAgent={() => void copyAgent()} onChecklist={() => setChecklist(true)}>
       <ShapePalette items={paletteFor(view)} tool={tool} onAdd={addFromPalette} onConnect={() => setTool('connect')} />
+    </Toolbar>
+    <div className="editor-body">
       <div className="editor-canvas">
         <Canvas graph={graph} label={label} editor={canvas} onSelect={() => undefined} />
         {tablePick && <form className="editor-ghost" style={{ left: tablePick.client.x, top: tablePick.client.y }}
@@ -328,7 +364,7 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
           <p className="muted">Pick a table, or type a new name to plan one.</p>
           <button className="primary">Add</button><button type="button" onClick={() => setTablePick(undefined)}>Cancel</button>
         </form>}
-        {ghost && <form className="editor-ghost" style={{ left: ghost.client.x, top: ghost.client.y }}
+        {ghost && ghost.item.id !== 'field' && <form className="editor-ghost" style={{ left: ghost.client.x, top: ghost.client.y }}
           onSubmit={event => { event.preventDefault(); void add(ghost.item, ghost.position, ghost.onto, ghost.value, ghost.route) }}>
           {ghost.routes && <label>For the page <select value={ghost.route} onChange={event => setGhost({ ...ghost, route: event.target.value })}>{ghost.routes.map(route => <option key={route}>{route}</option>)}</select></label>}
           <label>{ghost.item.id === 'note' ? 'Note' : ghost.item.id === 'step' ? 'What the step does' : ghost.item.id === 'shared-file' ? 'File path' : ghost.item.label + ' name'}

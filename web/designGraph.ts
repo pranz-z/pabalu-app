@@ -24,8 +24,10 @@ export function designFlowGraph(feature: Feature): Graph {
 }
 
 export function withPlans(graph: Graph, view: string, feature: string | undefined, changes: Change[],
-  positions: Record<string, Position> | undefined): Graph {
-  const cards = graph.nodes.map(({ id, data }) => ({ id, data }))
+  positions: Record<string, Position> | undefined, inlineFields = false): Graph {
+  const cards = graph.nodes.map(({ id, data }) => ({ id, data: { ...data } }))
+  const models = new Map(cards.filter(card => card.data.tone === 'model').map(card => [card.id, card]))
+  const fieldOwners = new Map<string, { model: string; field: string }>()
   const edges = graph.edges.map(edge => ({ ...edge }))
   const nodeIds = new Set(cards.map(card => card.id))
   const waiting = new Map<string, Change[]>()
@@ -38,6 +40,16 @@ export function withPlans(graph: Graph, view: string, feature: string | undefine
     let detail = change.after
     if ('table' in op && view === 'database') {
       source = op.table
+      if (inlineFields && op.kind === 'add_field') {
+        const model = models.get(op.table)
+        if (model) {
+          plans = true
+          model.data.drafts ??= []
+          model.data.drafts.push({ id: change.id, name: op.field, type: op.type + (op.list ? '[]' : op.optional ? '?' : ''), state: change.state })
+          fieldOwners.set(id, { model: model.id, field: op.field })
+        }
+        continue
+      }
       if (op.kind === 'add_table') source = undefined
       else if (op.kind === 'add_relation') target = op.to
       else if (op.kind === 'remove_table' || op.kind === 'remove_field' || op.kind === 'remove_relation') detail = 'Remove ' + (('field' in op) ? op.field : op.table)
@@ -65,16 +77,19 @@ export function withPlans(graph: Graph, view: string, feature: string | undefine
   for (const card of cards) {
     for (const note of waiting.get(card.id) ?? []) addPlan('plan:' + note.id, note.after, true, card.id)
   }
-  function addPlan(id: string, detail: string, note: boolean, source?: string, target?: string) {
+  for (const [id, owner] of fieldOwners) {
+    for (const note of waiting.get(id) ?? []) addPlan('plan:' + note.id, note.after, true, owner.model, undefined, 'Note on ' + owner.field)
+  }
+  function addPlan(id: string, detail: string, note: boolean, source?: string, target?: string, label?: string) {
     if (nodeIds.has(id)) return
     plans = true
     nodeIds.add(id)
     cards.push({ id, data: { title: detail.length > 125 ? detail.slice(0, 124) + '…' : detail,
       detail: note ? 'Planned note' : 'Planned', planned: true, selection: { kind: 'plan', id: id.slice('plan:'.length) } } })
-    if (source !== undefined) edges.push(wire(id + ':from', source, id, undefined, true))
+    if (source !== undefined) edges.push(wire(id + ':from', source, id, label, true))
     if (target !== undefined && nodeIds.has(target)) edges.push(wire(id + ':to', id, target, undefined, true))
   }
-  const rendered = plans ? layout(cards, edges, true, view === 'database' ? 'database' : view === 'feature' ? 'flow' : 'map') : graph
+  const rendered = plans ? layout(cards, edges, true, view === 'database' ? 'database' : view === 'feature' ? 'flow' : 'map', graph.focus) : graph
   if (!plans && !positions) return graph
   return {
     ...rendered, steps: graph.steps,

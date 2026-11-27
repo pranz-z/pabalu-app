@@ -19,7 +19,7 @@ function theme(id: string, name: string, values: string): Theme {
 
 // Values follow colorKeys order.
 export const builtInThemes: readonly Theme[] = [
-  theme('light', 'Graphite light', '#ffffff #f7f8f8 #f1f3f3 #202628 #515b5e #aeb9ba #c4cdce #59696b #006763 #ffffff #dcefeb #854c00 #fff2da'),
+  theme('light', 'Graphite light', '#ffffff #f7faf7 #f1f5f1 #192e2b #4b625c #c5d2cb #c2d0c8 #506b60 #00695e #ffffff #ddf2e9 #854c00 #fff2da'),
   theme('dark', 'Graphite dark', '#1e2425 #181e1f #252d2e #eef3f3 #becaca #657477 #3e4d4e #aabcbc #8ce3d6 #142322 #263e3c #ffd295 #392d1b'),
   theme('midnight', 'Midnight', '#11172a #0b1020 #192139 #e8ecf8 #aab4cf #4b5878 #27314d #8e9dc4 #8fb6ff #0b1020 #223459 #ffc987 #3a2b1c'),
   theme('paper', 'Paper', '#f8f3e8 #f2ebdc #ebe2d0 #342c22 #5d5243 #b8a98f #d2c5ac #746652 #7a3e1d #fff8ee #e6d3b8 #793f00 #f7dfb5'),
@@ -30,7 +30,7 @@ export const builtInThemes: readonly Theme[] = [
 ]
 
 export const fonts = {
-  system: { name: 'System', stack: 'system-ui, sans-serif' },
+  system: { name: 'System', stack: '"Segoe UI", system-ui, sans-serif' },
   humanist: { name: 'Humanist', stack: 'Candara, Optima, "Noto Sans", sans-serif' },
   readable: { name: 'Easy reading', stack: 'Verdana, "DejaVu Sans", sans-serif' },
   serif: { name: 'Serif', stack: 'Georgia, "Noto Serif", serif' },
@@ -56,9 +56,38 @@ export interface Layout {
   details: typeof detailPlaces[number]
   navWidth: number
   detailWidth: number
+  detailHeight?: number
   order: SectionKey[]
   hidden: SectionKey[]
 }
+
+export interface NamedLayout {
+  name: string
+  layout: Layout
+  floating?: boolean
+  tools?: ToolsDock
+}
+
+export const toolDockPlaces = ['left', 'right', 'bottom', 'floating'] as const
+export const toolDockWidths = [220, 420] as const
+export const workspaceTools = ['source', 'unknowns', 'changes'] as const
+export type WorkspaceTool = typeof workspaceTools[number]
+export const panelPlaces = ['tools', 'inspector', ...toolDockPlaces, 'hidden'] as const
+export type PanelPlace = typeof panelPlaces[number]
+export type PanelPosition = { place: PanelPlace; back?: PanelPlace }
+export interface ToolsDock {
+  inspectorGrouped?: boolean
+  panels?: Partial<Record<WorkspaceTool, PanelPosition>>
+  height?: number
+  place: typeof toolDockPlaces[number]
+  width?: number
+  hidden?: boolean
+  lastDock?: Exclude<ToolsDock['place'], 'floating'>
+}
+export const defaultToolsDock: ToolsDock = { place: 'bottom' }
+
+export const maxNamedLayouts = 12
+export const layoutNameLimit = 40
 
 export interface Appearance {
   /** 'system' follows the operating system between Graphite light and dark. */
@@ -70,9 +99,10 @@ export interface Appearance {
   radius: number
   dots: boolean
   layout: Layout
+  namedLayouts?: NamedLayout[]
 }
 
-export const defaultLayout: Layout = { nav: 'left', details: 'right', navWidth: 220, detailWidth: 34, order: [...sectionKeys], hidden: [] }
+export const defaultLayout: Layout = { nav: 'left', details: 'right', navWidth: 226, detailWidth: 26, order: [...sectionKeys], hidden: [] }
 
 export const layoutPresets: readonly { name: string; layout: Layout }[] = [
   { name: 'Standard', layout: defaultLayout },
@@ -82,7 +112,7 @@ export const layoutPresets: readonly { name: string; layout: Layout }[] = [
 ]
 
 export const defaultAppearance: Appearance = {
-  theme: 'system', custom: [], font: 'system', size: 14, density: 'normal', radius: 6, dots: true, layout: defaultLayout,
+  theme: 'system', custom: [], font: 'system', size: 15, density: 'normal', radius: 6, dots: true, layout: defaultLayout,
 }
 
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -106,11 +136,53 @@ export function parseAppearance(value: unknown): Appearance | undefined {
   if (typeof theme !== 'string' || !['system', ...builtInThemes.map(item => item.id), ...custom.map(item => item.id)].includes(theme)) return
   if (!oneOf(font, Object.keys(fonts) as Appearance['font'][]) || !oneOf(density, Object.keys(densities) as Appearance['density'][])) return
   if (!within(size, limits.size) || !within(radius, limits.radius) || typeof dots !== 'boolean') return
-  const { nav, details, navWidth, detailWidth, order, hidden } = value.layout
+  const layout = parseLayout(value.layout)
+  if (!layout) return
+  if (value.namedLayouts === undefined) return { theme, custom, font, size, density, radius, dots, layout }
+  if (!Array.isArray(value.namedLayouts) || value.namedLayouts.length > maxNamedLayouts) return
+  const namedLayouts = value.namedLayouts.map(item => {
+    if (!object(item) || typeof item.name !== 'string' || !item.name.trim() || item.name !== item.name.trim() ||
+      item.name.length > layoutNameLimit || /[\x00-\x1f]/.test(item.name) ||
+      (item.floating !== undefined && typeof item.floating !== 'boolean')) return
+    const layout = parseLayout(item.layout)
+    const tools = parseToolsDock(item.tools)
+    if (layout && (item.tools === undefined || tools)) return {
+      name: item.name, layout, floating: item.floating, ...(tools && { tools }),
+    }
+  })
+  if (!namedLayouts.every(item => item !== undefined) || !distinct(namedLayouts.map(item => item.name.toLowerCase()))) return
+  return { theme, custom, font, size, density, radius, dots, layout, namedLayouts }
+}
+
+function parseToolsDock(value: unknown): ToolsDock | undefined {
+  if (!object(value)) return
+  const { place, width, hidden, lastDock, inspectorGrouped, height } = value
+  if (height !== undefined && !within(height, [104, 520])) return
+  let panels: ToolsDock['panels']
+  if (value.panels !== undefined) {
+    if (!object(value.panels)) return
+    panels = {}
+    for (const [id, pos] of Object.entries(value.panels)) {
+      if (!oneOf(id, workspaceTools) || !object(pos) || !oneOf(pos.place, panelPlaces) ||
+        (pos.back !== undefined && !oneOf(pos.back, panelPlaces))) return
+      panels[id] = { place: pos.place, back: pos.back }
+    }
+  }
+  if (inspectorGrouped !== undefined && typeof inspectorGrouped !== 'boolean') return
+  if (!oneOf(place, toolDockPlaces) || (width !== undefined && !within(width, toolDockWidths)) ||
+    (hidden !== undefined && typeof hidden !== 'boolean') ||
+    (lastDock !== undefined && !oneOf(lastDock, ['left', 'right', 'bottom'] as const))) return
+  return { place, width, height, hidden, lastDock, inspectorGrouped, panels }
+}
+
+function parseLayout(value: unknown): Layout | undefined {
+  if (!object(value)) return
+  const { nav, details, navWidth, detailWidth, detailHeight, order, hidden } = value
+  if (detailHeight !== undefined && !within(detailHeight, [104, 520])) return
   if (!oneOf(nav, navPlaces) || !oneOf(details, detailPlaces) || !within(navWidth, limits.navWidth) || !within(detailWidth, limits.detailWidth)) return
   if (!Array.isArray(order) || order.length !== sectionKeys.length || !distinct(order) || !order.every(key => oneOf(key, sectionKeys))) return
   if (!Array.isArray(hidden) || !distinct(hidden) || !hidden.every(key => oneOf(key, sectionKeys))) return
-  return { theme, custom, font, size, density, radius, dots, layout: { nav, details, navWidth, detailWidth, order, hidden } }
+  return { nav, details, navWidth, detailWidth, ...(detailHeight !== undefined && { detailHeight }), order, hidden }
 }
 
 export function activeTheme(appearance: Appearance, prefersDark: boolean): Theme {

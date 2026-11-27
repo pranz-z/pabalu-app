@@ -9,6 +9,7 @@ import { scanFolder, type Snapshot } from './scan.js'
 
 const versioned = { id, version: digest }
 const confirmation = z.strictObject(versioned)
+const fieldEdit = z.strictObject({ ...versioned, operation: z.unknown() })
 const transition = z.strictObject({ ...versioned, action: z.enum(['ready', 'unready', 'approve', 'done', 'undone', 'delete']) })
 
 function validated<T>(schema: z.ZodType<T>, value: unknown) {
@@ -31,6 +32,10 @@ export async function workspaceRoute(req: IncomingMessage, path: string, snapsho
   update()
   switch (path) {
     case '/api/workspace/change': return store.createChange(body, facts, 'human')
+    case '/api/workspace/edit-field': {
+      const { id, version, operation } = validated(fieldEdit, body)
+      return store.editField(id, version, operation, facts)
+    }
     case '/api/workspace/decision': {
       const fresh = await scanFolder(snapshot.root, undefined, signal, true)
       update()

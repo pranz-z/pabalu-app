@@ -4,9 +4,7 @@ export class HttpError extends Error {
   constructor(readonly status: number, message: string) { super(message) }
 }
 
-const maxBody = 16_384
-
-export async function readBody(request: IncomingMessage): Promise<unknown> {
+export async function readBody(request: IncomingMessage, maxBody = 16_384): Promise<unknown> {
   const rejectSize = () => new HttpError(413, 'Request body is too large.')
   if (Number(request.headers['content-length']) > maxBody) {
     request.resume()

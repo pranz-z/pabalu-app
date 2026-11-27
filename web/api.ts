@@ -17,6 +17,9 @@ function sessionToken() {
 }
 
 const token = sessionToken()
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) { super(message) }
+}
 async function request(path: string, body?: unknown, signal?: AbortSignal, workspace?: string) {
   if (!token) throw new Error('Open the URL printed by the CLI to unlock this session.')
   let response: Response
@@ -33,7 +36,7 @@ async function request(path: string, body?: unknown, signal?: AbortSignal, works
   }
   if (!response.ok) {
     const data = await response.json()
-    throw new Error(data.message ?? 'The request could not be completed.')
+    throw new ApiError(response.status, data.message ?? 'The request could not be completed.')
   }
   return response
 }

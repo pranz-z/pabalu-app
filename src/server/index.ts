@@ -9,13 +9,14 @@ import { parseAppearance } from '../shared/appearance.js'
 import { parseSettings } from '../shared/preferences.js'
 import { presence } from './presence.js'
 import { appearanceStore } from '../store/appearance.js'
-import { projectLibrary, resumeSchema } from '../store/library.js'
+import { projectLibrary, resumeLimit, resumeSchema } from '../store/library.js'
 import { projectStore, StoreError, type ProjectStore } from '../store/project.js'
 import { workspaceRoute } from './workspace.js'
 import { preferenceStore, preferencesPath } from '../store/preferences.js'
 import { csp, renderHtml, type Assets } from './html.js'
 import { HttpError, readBody } from './request.js'
 import { exportView, resolveRoot, ScanError, scanFolder, scanRepository, snapshotSnippet, type Snapshot } from './scan.js'
+import type { SavedScan } from '../store/scan-cache.js'
 
 interface Options {
   cwd: string
@@ -58,10 +59,11 @@ export async function openServer(options: Options) {
     try {
       const { name, facts, sources, folder, snippets } = exportView(result)
       await library.saveScan(saved.id, { scannedAt, project: { name, facts, sources, folder }, snippets: snippets ?? {} })
+      result.project.scanSaved = true
     } catch { libraryWriteFailed = true }
   }
 
-  function start(source: string | Repository, signIn = false, reuse = true): ScanStatus {
+  function start(source: string | Repository, signIn = false, reuse = true, savedScan?: SavedScan): ScanStatus {
     operations.signal.throwIfAborted()
     active?.abort()
     snapshot = undefined
@@ -78,8 +80,8 @@ export async function openServer(options: Options) {
         : resolve(source) === resolve(options.sample) ? { kind: 'sample' } : { kind: 'folder', path: root! }
 
       if (reuse) {
-        const saved = await library.find(entry).catch(() => undefined)
-        const cached = saved && await library.loadScan(saved.id).catch(() => undefined)
+        const saved = !savedScan && await library.find(entry).catch(() => undefined)
+        const cached = savedScan || (saved && await library.loadScan(saved.id).catch(() => undefined))
         if (cached) return { entry, result: {
           root: root ?? options.cwd, linesById: new Map(), savedSnippets: cached.snippets,
           project: { ...cached.project, scannedAt: cached.scannedAt, fromSavedScan: true, ...(entry.kind === 'github' && { readOnly: true }) },
@@ -184,16 +186,19 @@ export async function openServer(options: Options) {
         await preferences.write(settings)
         json(200, settings)
       } else if (method === 'POST' && path === '/api/library/open') {
-        const input = await readBody(req) as { id?: unknown; refresh?: unknown } | null
+        const input = await readBody(req) as { id?: unknown; refresh?: unknown; snapshotOnly?: unknown } | null
         const saved = typeof input?.id === 'string' && await library.get(input.id)
         if (!saved) throw new HttpError(404, 'This project is no longer in your library.')
         if (input?.refresh !== undefined && typeof input.refresh !== 'boolean') throw new HttpError(400, 'Choose whether to rescan the project.')
         const { source } = saved
         const reuse = input?.refresh !== true
-        json(202, source.kind === 'github' ? start({ owner: source.owner, repo: source.repo, ref: source.ref }, source.signIn, reuse)
-          : start(source.kind === 'sample' ? options.sample : source.path, false, reuse))
+        if (input?.snapshotOnly !== undefined && typeof input.snapshotOnly !== 'boolean') throw new HttpError(400, 'Invalid saved scan option.')
+        const cached = input?.snapshotOnly && reuse ? await library.loadScan(saved.id).catch(() => undefined) : undefined
+        if (input?.snapshotOnly && !cached) throw new HttpError(409, 'The saved scan is unavailable. Scan the project to create a new snapshot.')
+        json(202, source.kind === 'github' ? start({ owner: source.owner, repo: source.repo, ref: source.ref }, source.signIn, reuse, cached)
+          : start(source.kind === 'sample' ? options.sample : source.path, false, reuse, cached))
       } else if (method === 'POST' && path === '/api/library/resume') {
-        const input = await readBody(req) as { id?: unknown; resume?: unknown } | null
+        const input = await readBody(req, resumeLimit) as { id?: unknown; resume?: unknown } | null
         const resume = resumeSchema.safeParse(input?.resume)
         if (typeof input?.id !== 'string' || !resume.success) throw new HttpError(400, 'The project view could not be saved.')
         if (!await library.saveResume(input.id, resume.data)) throw new HttpError(404, 'This project is no longer in your library.')

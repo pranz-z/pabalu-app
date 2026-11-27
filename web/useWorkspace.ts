@@ -55,13 +55,12 @@ export function useWorkspace(project: ProjectView, update?: (project: ProjectVie
       return false
     } finally { setBusy(false) }
   }
-  /** Creates a planned change and gives it back, so the editor knows its id. */
-  async function create(operation: unknown): Promise<Change> {
+  async function saveChange(route: string, body: unknown): Promise<Change> {
     if (!id) throw new Error('This project has no workspace.')
     setBusy(true)
     setError('')
     try {
-      const change = await api<Change>('workspace/change', operation, undefined, id)
+      const change = await api<Change>('workspace/' + route, body, undefined, id)
       accept(await api<WorkspaceData>('workspace', undefined, undefined, id))
       return change
     } catch (error) {
@@ -82,7 +81,8 @@ export function useWorkspace(project: ProjectView, update?: (project: ProjectVie
       throw error
     } finally { setBusy(false) }
   }
-  return { data, error, busy, act, create, layoutMany }
+  return { data, error, busy, act, layoutMany, create: (operation: unknown) => saveChange('change', operation),
+    editField: (change: Change, operation: Change['operation']) => saveChange('edit-field', { id: change.id, version: change.version, operation }) }
 }
 
 export type WorkspaceActions = ReturnType<typeof useWorkspace>

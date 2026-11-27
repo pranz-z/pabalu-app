@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { builtInThemes, contrast, contrastProblems, defaultAppearance, layoutPresets, parseAppearance, safeColors } from '../src/shared/appearance.js'
+import { activeTheme, builtInThemes, contrast, contrastProblems, defaultAppearance, layoutPresets, parseAppearance, safeColors } from '../src/shared/appearance.js'
 import { inspectFolder } from '../src/server/apps.js'
 import { parseArgs } from '../src/cli/args.js'
 import { windowArguments, windowCandidates } from '../src/cli/window.js'
@@ -13,6 +13,40 @@ import { presence } from '../src/server/presence.js'
 test.each(builtInThemes.map(theme => [theme.name, theme] as const))('%s is readable', (_, theme) => {
   expect(contrastProblems(theme.colors)).toEqual([])
   expect(safeColors(theme.colors)).toEqual(theme.colors)
+})
+
+// Parked: the Monochrome and Glass themes this describes are not built yet.
+test.skip('Match system uses neutral inks, surfaces and evidence colors in light and dark', () => {
+  for (const dark of [false, true]) {
+    const theme = activeTheme(defaultAppearance, dark)
+    expect(theme.name).toBe(dark ? 'Monochrome dark' : 'Monochrome light')
+    for (const color of Object.values(theme.colors)) expect(color).toMatch(/^#([a-f0-9]{2})\1\1$/i)
+    expect(contrastProblems(theme.colors)).toEqual([])
+  }
+  expect(activeTheme({ ...defaultAppearance, theme: 'light' }, true).name).toBe('Graphite light')
+  expect(activeTheme({ ...defaultAppearance, theme: 'dark' }, false).name).toBe('Graphite dark')
+})
+
+// Parked: the Monochrome and Glass themes this describes are not built yet.
+test.skip('Glass follows the system with readable palettes and survives a settings round trip', async () => {
+  const glass = { ...defaultAppearance, theme: 'glass' }
+  const store = appearanceStore(join(fixture({}), 'preferences.json'))
+  await store.write(glass)
+  expect(await store.read()).toEqual(glass)
+  const light = activeTheme(glass, false), dark = activeTheme(glass, true)
+  for (const theme of [light, dark]) {
+    expect(theme).toMatchObject({ id: 'glass', name: 'Glass', material: 'glass' })
+    expect(contrastProblems(theme.colors)).toEqual([])
+  }
+  expect(contrast(light.colors.surface, dark.colors.surface)).toBeGreaterThan(7)
+})
+
+// Parked: the Monochrome and Glass themes this describes are not built yet.
+test.skip('custom Glass copies retain their material and only accept the known effect', () => {
+  const custom = { id: 'custom-frost', name: 'My Glass', colors: builtInThemes[0].colors, material: 'glass' }
+  const setup = { ...defaultAppearance, theme: custom.id, custom: [custom] }
+  expect(parseAppearance(setup)).toEqual(setup)
+  expect(parseAppearance({ ...setup, custom: [{ ...custom, material: 'blur(10px)' }] })).toBeUndefined()
 })
 
 test('every layout preset and the default are valid', () => {

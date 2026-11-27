@@ -35,9 +35,15 @@ let failed = 0
 const check = (name, ok, extra = '') => { if (!ok) failed++; console.log((ok ? 'ok   ' : 'FAIL ') + name + (extra ? ' - ' + extra : '')) }
 const settle = async () => { await page.waitForFunction(() => new Promise(r => requestAnimationFrame(() => setTimeout(() => r(true), 60)))); await page.waitForTimeout(500) }
 const shot = name => page.screenshot({ path: join(out, name + '.png') })
+
+const closeMenus = () => page.evaluate(() => document.querySelectorAll('details.panel-menu[open]').forEach(d => { d.open = false }))
+const openAdd = async () => { await closeMenus(); await page.locator('.editor-palette summary').click() }
+const more = async () => { await closeMenus(); await page.locator('.editor-more summary').click() }
+const paletteTexts = async () => { await openAdd(); const t = (await page.locator('.editor-palette-item').allInnerTexts()).map(x => x.trim().replace(/\s+/g, ' ')); await closeMenus(); return t }
+const dragShape = async (label, target, position) => { await openAdd(); await page.locator('.editor-palette-item', { hasText: label }).first().dragTo(target, { targetPosition: position }); await closeMenus() }
 const nodes = () => page.locator('.react-flow__node')
 const named = text => nodes().filter({ hasText: text })
-const canvas = page.locator('.editor-canvas .diagram-canvas')
+const canvas = page.locator('.editor-canvas .diagram-canvas:visible')
 const appears = async (text, ms = 15000) => { try { await named(text).first().waitFor({ timeout: ms }); return true } catch { return false } }
 const notice = async () => (await page.locator('.editor-notice').allInnerTexts()).join(' ')
 
@@ -46,7 +52,7 @@ await nodes().first().waitFor({ timeout: 300000 })
 await page.locator('.feature-list button').filter({ hasText: 'Logout' }).first().click()
 await settle()
 check('the steps diagram has the editor', await page.getByRole('toolbar', { name: 'Diagram editor' }).count() === 1)
-check('palette offers Step, Note and the reconnect connector', (await page.locator('.editor-palette-item').allInnerTexts()).map(t => t.trim()).join('|') === 'Step|Note|Reconnect step')
+check('palette offers Step, Note and the reconnect connector', (await paletteTexts()).join('|') === 'Step|Note|Reconnect step')
 await shot('1-steps')
 const steps = nodes()
 const count = await steps.count()
@@ -57,6 +63,7 @@ const edges = await page.locator('.react-flow__edge').count()
 const from = nodes().filter({ hasText: 'Someone submits' }).first(), to = nodes().filter({ hasText: 'Sign out with NextAuth' }).first()
 const h = await from.locator('.react-flow__handle.source').boundingBox(), t = await to.locator('.react-flow__handle.target').boundingBox()
 console.log('  handles', JSON.stringify(h), JSON.stringify(t))
+await closeMenus()
 await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2); await page.mouse.down()
 await page.mouse.move(t.x + t.width / 2, t.y + t.height / 2, { steps: 8 }); await page.mouse.up(); await settle()
 await shot('3b-after-drag')
@@ -71,7 +78,7 @@ if (items.length) {
 // Drop a step on a code step.
 const target = steps.nth(1)
 const tb = await target.boundingBox()
-await page.locator('.editor-palette-item', { hasText: 'Step' }).first().dragTo(page.locator('.react-flow__pane').first(), { targetPosition: { x: tb.x - (await canvas.boundingBox()).x + 20, y: tb.y - (await canvas.boundingBox()).y + 10 } })
+await dragShape('Step', page.locator('.react-flow__pane').first(), { x: tb.x - (await canvas.boundingBox()).x + 20, y: tb.y - (await canvas.boundingBox()).y + 10 })
 await page.locator('.editor-ghost input').waitFor({ timeout: 5000 })
 await page.locator('.editor-ghost input').fill('Write an audit line')
 await page.keyboard.press('Enter'); await appears('Write an audit line'); await settle()
@@ -79,11 +86,12 @@ check('a planned step is drawn', await named('Write an audit line').count() === 
 await shot('2-added')
 await page.getByRole('button', { name: 'Undo' }).click(); await settle()
 check('undo removes it', await named('Write an audit line').count() === 0)
+await more()
 await page.getByRole('button', { name: 'Redo' }).click(); await appears('Write an audit line'); await settle()
 
 // Adding without a step chosen says why.
 await canvas.click({ position: { x: 5, y: 5 } })
-await page.locator('.editor-palette-item', { hasText: 'Step' }).first().click(); await settle()
+await openAdd(); await page.locator('.editor-palette-item', { hasText: 'Step' }).first().click(); await settle()
 check('adding with no step chosen says why', /onto a step/.test(await notice()), await notice())
 
 // Delete a code step plans its removal; the entry step cannot be removed.
