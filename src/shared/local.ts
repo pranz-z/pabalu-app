@@ -1,4 +1,5 @@
 import type { ProjectFacts } from './index.js'
+import type { AiFactView, AiLoadFailure } from './ai.js'
 import type { Appearance, ToolsDock } from './appearance.js'
 import type { Settings } from './preferences.js'
 
@@ -104,6 +105,9 @@ export interface ProjectView {
   workspaceId?: string
   library?: Pick<SavedProject, 'id' | 'resume'>
   snippets?: Record<string, Snippet>
+  /** What the user's agent says exists, with each fact's state. Never part of `facts`. */
+  aiFacts?: AiFactView[]
+  aiLoadFailures?: AiLoadFailure[]
 }
 
 export type ScanStatus =

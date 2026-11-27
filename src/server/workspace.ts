@@ -6,6 +6,7 @@ import { projectStore, unexplained, type ProjectStore } from '../store/project.j
 import { digest, id } from '../store/records.js'
 import { HttpError, readBody } from './request.js'
 import { scanFolder, type Snapshot } from './scan.js'
+import { attachAiFacts } from '../ai/load.js'
 
 const versioned = { id, version: digest }
 const confirmation = z.strictObject(versioned)
@@ -49,8 +50,9 @@ export async function workspaceRoute(req: IncomingMessage, path: string, snapsho
       return { saved: true }
     case '/api/workspace/rescan': {
       validated(z.strictObject({}), body)
-      const next = await scanFolder(snapshot.root, undefined, signal, true)
+      const next = await attachAiFacts(await scanFolder(snapshot.root, undefined, signal, true))
       update()
+      store.useAiFacts(next.project.aiFacts ?? [])
       await store.rememberScan(next.project.facts.symbolHashes)
       await update(next)
       return { project: next.project, workspace: await data(store, next.project.facts) }
