@@ -78,6 +78,11 @@ export function scanRepository(github: GitHub, repo: Repository, signIn: boolean
   })
 }
 
+/** Files an AI fact may cite: every one already passed the scanner's skip rules. */
+export function citableFiles(snapshot: Snapshot): Set<string> {
+  return new Set([...snapshot.project.sources.map(source => source.file), ...(snapshot.project.facts.unparsedFiles ?? [])])
+}
+
 export function snippetAt(lines: string[] | undefined, line: number): Snippet | undefined {
   if (!lines || !Number.isSafeInteger(line) || line < 1 || line > lines.length) return
   const start = Math.max(1, Math.min(line - 5, lines.length - 10))
