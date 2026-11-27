@@ -4,7 +4,7 @@
 
 **Know what your AI built. Let it know what to change.**
 
-Pabalu scans backend code in Next.js App Router and supported Laravel projects. It draws a system flowchart of the whole app, a structure view of the shared code, an infrastructure view of the config the app is set up with, a pipeline view of its CI and scripts, a data flow for each page, a database diagram, and a flowchart for each feature that you can also read as a sequence. Use Learn to follow what the code does, or use Design to sketch changes that you or your agent can implement. Explanations come from static analysis and templates, and the tool never calls an AI model.
+Pabalu scans backend code in Next.js App Router and supported Laravel projects. It draws a system flowchart of the whole app, a structure view of the shared code, an infrastructure view of the config the app is set up with, a pipeline view of its CI and scripts, a data flow for each page, a database diagram, and a flowchart for each feature that you can also read as a sequence. Use Learn to follow what the code does, or use Design to sketch changes that you or your agent can implement. Explanations come from static analysis and templates. Pabalu never calls an AI model itself. If you connect your own agent, it can add AI-read parts for code Pabalu can't parse; those are always labelled, and Pabalu checks only that the code they cite exists.
 
 ## Run from source
 
@@ -70,6 +70,12 @@ For an existing AI-built project, open it locally, connect your agent, and try t
 
 `get_feature` returns one feature at a time. Its nodes reference call frames through `frameIds`, which index the feature's `frameTable`.
 
+For code Pabalu doesn't parse, such as another framework or an unknown effect, ask your agent this.
+
+> read the rest of my app with Pabalu
+
+The agent rule has it call `get_gaps` for what the parser missed, read that code, and submit what it finds with `add_ai_facts`. Each fact cites a file, a line and a short exact quote. Pabalu rejects any fact whose cited code doesn't exist, draws the rest labelled **AI-read**, and keeps the parser's unknowns visible underneath. Use `list_ai_facts` and `remove_ai_facts` to review or clear them. Rescan to see new facts in the app.
+
 ## Supported projects and limits
 
 - Next.js App Router with Prisma, Supabase, node-postgres (`pg`), or the Neon serverless driver in TypeScript or JavaScript. Entry points include route handlers, server actions, page renders, shared layouts, and `generateMetadata` exports. Shared entries link to pages beneath their layout in the App Router file tree. The analyzer follows supported local calls, including server-rendered data loading, and skips known presentation wrappers while following server children. It reports unresolved paths that could reach a backend effect.
@@ -81,7 +87,8 @@ For an existing AI-built project, open it locally, connect your agent, and try t
 - **Supabase is read from `supabase/migrations` and `supabase/schemas`.** Pabalu never connects to your project, so changes made only in the dashboard are invisible. It doesn't check whether grants or policies are correct.
 - **Some Supabase features are always unknown:** Storage, Realtime, Edge Functions, dynamic table names, and SQL it can't follow, such as `EXECUTE` inside a function.
 - Page renders trace the default server page and local server components it renders. Layouts, metadata, client components, middleware, and scripts are outside this render trace.
-- Other frameworks and ORMs, ML projects, hosted workspaces, chat, plugins, screen design, and real-time collaboration are outside the scope. The tool cannot edit source or write to GitHub. It does not run migrations.
+- Other frameworks and ORMs are not parsed. A connected agent can add AI-read parts for them, always labelled.
+- ML projects, hosted workspaces, chat, plugins, screen design, and real-time collaboration are outside the scope. The tool cannot edit source or write to GitHub. It does not run migrations.
 - Very large scans can still hit resource limits. If the app reports a size or time limit, open a smaller folder that includes the source and schema you want to inspect.
 
 ## How to read the evidence
@@ -89,6 +96,7 @@ For an existing AI-built project, open it locally, connect your agent, and try t
 - **Tries to** means the app sends a Supabase write that can fail or match no rows without throwing. **May** means the database can add it through a cascade, trigger, access rule, view or function.
 - **Code facts** are what the scanner can derive from source. Declared relations and possible links are shown differently. An unknown includes a source location and a reason. Review unknowns before relying on a summary of reads and writes.
 - **Decisions** are claims about why something was done. An AI reason written about existing code is labelled **AI, reconstructed** and can be wrong. A person can confirm a decision, and changes to its linked code can make it **Outdated**.
+- **AI-read** parts come from your agent, not the parser. Pabalu checked that each cited file, line and quote exists, not that the claim is right. They are drawn dotted with an AI-read label in every theme. **Outdated** means the cited code changed since the agent read it; **broken** means the cited code is gone; **retired** means the parser now reads that code. An AI-read part, or a plan on one, never reaches **Matches code**. Notes on them always need a person.
 - **Plans** describe proposed edits. **Matches code** means the parser verified the expected schema structure. It says nothing about runtime behavior, migration success, or intent. Logic changes, notes, and renames whose continuity cannot be proved require human review.
 
 A package is unknown unless Pabalu lists it as data-free, so an unfamiliar library, SDK or workspace package shows as an unknown. `fetch` and the file system are not followed: features that use them say so, because data can change there. For listed packages and platform calls, the external-call assumption is that they cannot reach data unless the app passes them a client or a function that can reach one. A call with neither is shown as an external step. The safety sweep also checks callbacks passed through configured factories and wrappers. Dynamic code and effects outside this assumption can escape static analysis.
@@ -96,6 +104,8 @@ A package is unknown unless Pabalu lists it as data-free, so an unfamiliar libra
 ## Security model
 
 The scanner reads source and config as data. It skips `.env*`, ignored files, dependencies and build output, and does not follow links outside the project. It never installs, imports, builds, or runs the scanned project. There is no telemetry. GitHub requests are made when you initiate GitHub actions.
+
+Pabalu sends no code anywhere. AI-read facts come from your agent, so your agent's provider sees the code it reads, under your own account. Pabalu never lists or accepts citations into `.env*` or ignored files, and rejects any AI-read text that looks like a secret.
 
 The local server binds to `127.0.0.1` and requires a per-run token for its API. It checks Host and Origin, limits request bodies, and uses a strict content security policy without CORS. Treat the printed session URL like a credential. GitHub tokens are stored in the OS keychain. Repository archives are extracted into temporary directories with path and size checks, and credentials are stripped from requests to redirect hosts.
 
