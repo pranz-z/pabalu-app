@@ -115,5 +115,7 @@ export function exportView({ project, linesById, savedSnippets }: Snapshot): Pro
     snippets[key] = snippet
   }
   const { workspaceId: _workspaceId, library: _library, fromSavedScan: _fromSavedScan, ...portable } = project
-  return { ...portable, readOnly: true, snippets }
+  // The names of every unparsed file stay on this machine: a shared export lists only what it shows.
+  const { unparsedFiles: _unparsed, ...facts } = portable.facts
+  return { ...portable, facts, readOnly: true, snippets }
 }

@@ -40,17 +40,26 @@ async function readExact(root: string, path: string) {
 }
 
 const citedFileLimit = 1024 * 1024
+const minifiedLine = 5000
+/** Names that usually hold keys or credentials. They are never listed or read for an AI fact. */
+const keyFile = /(?:^|\/)(?:id_(?:rsa|dsa|ecdsa|ed25519)[^/]*|[^/]*credentials[^/]*|[^/]*secrets?\.[^/]*|[^/]*\.(?:pem|key|p12|pfx|keystore|jks|crt|cer|der|kdbx|asc|gpg)|\.?(?:npmrc|pypirc|netrc|htpasswd|pgpass))$/i
 
-/** A file an AI fact cites. Undefined unless it is a readable text file of at most 1 MiB. */
+/** False for paths an AI fact may never cite: anything inside a dot folder, dot files, key files and minified bundles. */
+export function citablePath(path: string) {
+  return !path.split('/').some(part => part.startsWith('.')) && !keyFile.test(path) && !/\.min\.[^/]+$/i.test(path)
+}
+
+/** A file an AI fact cites. Undefined unless it is a citable, readable, unminified text file of at most 1 MiB. */
 export async function readProjectFile(root: string, path: string): Promise<string | undefined> {
   const normal = normalizeCitedPath(path)
-  if (!normal) return
+  if (!normal || !citablePath(normal)) return
   try {
     const canonicalRoot = await realpath(resolve(root))
     const info = await lstat(join(canonicalRoot, normal))
     if (!info.isFile() || info.size > citedFileLimit) return
     const content = await readExact(canonicalRoot, normal)
     if (content === undefined || content.length > citedFileLimit || content.includes('\u0000')) return
+    if (content.split('\n').some(line => line.length > minifiedLine)) return
     return content
   } catch {
     return undefined
@@ -117,7 +126,7 @@ export async function discover(root: string, diagnostics: Diagnostic[], fixedRoo
         } else if (entry.isFile() && ((prefix.split('/').length <= 2 && (configName.test(lower) || envExample.test(lower))) || path === 'supabase/config.toml' || workflowFile.test(path))) {
           const content = await read(path)
           if (content !== undefined) config.set(path, content.slice(0, configLimit))
-        } else if (entry.isFile() && !lower.startsWith('.') && others.length < unparsedLimit) {
+        } else if (entry.isFile() && citablePath(path) && others.length < unparsedLimit) {
           others.push(path)
         }
       }

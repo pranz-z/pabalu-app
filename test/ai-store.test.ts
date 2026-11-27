@@ -7,7 +7,7 @@ import { aiFactStore } from '../src/store/ai-facts.js'
 import { fixture } from './fixture.js'
 
 function fact(client = 'claude-code'): AiFact {
-  return { kind: 'model', name: 'orders', fields: [], citations: [{ file: 'main.py', line: 1, quote: 'orders' }],
+  return { kind: 'model', name: 'orders', fields: [], citations: [{ file: 'main.py', line: 1, quote: 'orders = []' }],
     id: randomUUID(), client, createdAt: '2026-11-27T00:00:00.000Z', codeHash: 'a'.repeat(64) }
 }
 

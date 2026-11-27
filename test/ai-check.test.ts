@@ -55,10 +55,10 @@ test('accepts a cited Python feature', async () => {
 })
 
 test('missing file', async () => {
-  expect(await reason(feature({ citations: [{ file: 'nope.py', line: 1, quote: 'x' }] }))).toContain('not in the project')
+  expect(await reason(feature({ citations: [{ file: 'nope.py', line: 1, quote: 'import nothing' }] }))).toContain('not in the project')
 })
 test('line past end', async () => {
-  expect(await reason(feature({ citations: [cite(88, 'x')] }))).toContain('past the end')
+  expect(await reason(feature({ citations: [cite(88, 'db.insert(users)')] }))).toContain('past the end')
 })
 test('wrong quote', async () => {
   expect(await reason(feature({ citations: [cite(5, 'db.delete(users)')] }))).toContain('quote does not match')
@@ -72,10 +72,10 @@ test('a symbol must be a whole identifier', async () => {
   expect(accepted).toHaveLength(1)
 })
 test('.env citation', async () => {
-  expect(await reason(feature({ citations: [{ file: '.env', line: 1, quote: 'KEY' }] }))).toContain('not in the project')
+  expect(await reason(feature({ citations: [{ file: '.env', line: 1, quote: 'SECRET_KEY_NAME' }] }))).toContain('not in the project')
 })
 test('gitignored file', async () => {
-  expect(await reason(feature({ citations: [{ file: 'ignored.py', line: 1, quote: 'x' }] }))).toContain('not in the project')
+  expect(await reason(feature({ citations: [{ file: 'ignored.py', line: 1, quote: 'import nothing' }] }))).toContain('not in the project')
 })
 test('secret in quote', async () => {
   expect(await reason(feature({ citations: [cite(5, 'password = "hunter2hunter2"')] }))).toContain('secret')
@@ -125,7 +125,7 @@ test('normalizes citation paths', async () => {
 })
 
 test('one bad fact does not block the rest', async () => {
-  const { accepted, rejected } = await checkAiFacts([feature(), feature({ citations: [cite(88, 'x')] }), feature()], context())
+  const { accepted, rejected } = await checkAiFacts([feature(), feature({ citations: [cite(88, 'db.insert(users)')] }), feature()], context())
   expect(accepted).toHaveLength(2)
   expect(rejected.map(item => item.index)).toEqual([1])
 })
@@ -139,4 +139,18 @@ test('a fill and a model later in the batch can be used', async () => {
   expect(accepted).toHaveLength(3)
   expect(rejected[0]).toMatchObject({ index: 3 })
   expect(rejected[0].reason).toContain('already')
+})
+
+test('a line cannot lead into a parser step', async () => {
+  const node = { kind: 'node', feature: 'app/a.ts#save', edges: [{ from: 'up', to: 'n1' }],
+    nodes: [{ key: 'up', kind: 'external', text: 'uploads', citations: [{ file: 'app/a.ts', line: 8, quote: 'upload(f)' }] }] }
+  expect(await reason(node)).toContain('cannot lead into a parser step')
+})
+
+test('a line cannot leave a parser check or stop', async () => {
+  const ctx = context()
+  ctx.facts.features[0].nodes.push({ id: 'c1', kind: 'check', text: 'ok?', file: 'app/a.ts', line: 4 })
+  const node = { kind: 'node', feature: 'app/a.ts#save', edges: [{ from: 'c1', to: 'up' }],
+    nodes: [{ key: 'up', kind: 'external', text: 'uploads', citations: [{ file: 'app/a.ts', line: 8, quote: 'upload(f)' }] }] }
+  expect(await reason(node, ctx)).toContain('cannot leave a parser check or stop')
 })

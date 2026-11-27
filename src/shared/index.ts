@@ -1,4 +1,5 @@
 import type { AiMark } from './ai.js'
+export type { AiMark }
 
 export interface Location {
   file: string

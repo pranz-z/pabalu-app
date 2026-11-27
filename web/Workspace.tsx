@@ -19,7 +19,7 @@ import { Canvas, CanvasSession } from './Canvas.js'
 import { EditorShell } from './editor/EditorShell.js'
 import { editorView } from './editor/palette.js'
 import { areaGraph, databaseGraph, databaseHub, flowGraph, infrastructureGraph, markAiCards, pageFlowGraph, pipelineGraph, structureGraph, systemGraph, type Selection } from './graphs.js'
-import { withAiFacts } from '../src/shared/ai-merge.js'
+import { aiFindings, withAiFacts } from '../src/shared/ai-merge.js'
 import { AiFactDetails } from './AiFactDetails.js'
 import { PipelineDetails } from './PipelineDetails.js'
 import { InfrastructureDetails } from './InfrastructureDetails.js'
@@ -185,8 +185,8 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   }, [view, feature, settings.preferences.detail, dense, expanded, facts, system, group, flow, structure, openFolder, focusArea, planChanges, expandedModels, modelFocus, editable])
   const graph = useMemo(() => {
     const planned = baseGraph && editable ? withPlans(baseGraph, view, feature?.id, actions.data?.changes ?? [], actions.data?.layout[graphKey], modular) : baseGraph
-    return planned && markAiCards(planned, facts)
-  }, [baseGraph, editable, view, feature?.id, actions.data, graphKey, facts])
+    return planned && markAiCards(planned, facts, view === 'structure' ? structure : view === 'map' ? system : undefined)
+  }, [baseGraph, editable, view, feature?.id, actions.data, graphKey, facts, structure, system])
   const editorKind = view === 'feature' && featureMode !== 'steps' ? undefined : editorView(view, flow ? '' : group, !!flow)
   // A new page dropped in an open area starts with that area's address, so the plan shows up in the area it was dropped on.
   const areaPrefix = useMemo(() => {
@@ -204,6 +204,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const step = chosenSteps.find(node => node.id === explicitId) ?? (active?.kind === 'helper' ? undefined : chosenSteps[0])
   const allOutside = facts.features.flatMap(feature => (feature.outside ?? []).map(site => ({ site, feature })))
   const findings = facts.features.filter(feature => feature.unknowns.length)
+  const aiFound = project.aiFacts || project.aiLoadFailures ? aiFindings(project.aiFacts ?? [], project.aiLoadFailures) : undefined
   const unknownCount = findings.reduce((total, feature) => total + feature.unknowns.length, 0)
   // The quiz is graded against parser facts only: an agent's claim is never an answer key.
   const guess = view === 'feature' && feature && !feature.ai && mode === 'learn' && settings.preferences.guessFirst
@@ -516,6 +517,15 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
         <button className="text-button" onClick={() => { openFinding(feature, unknown); setTool(undefined) }}>Open step in {featureName(feature)}</button>
       </li>)}</ul>
     </section>)}
+    {aiFound && (aiFound.broken.length > 0 || aiFound.retired > 0 || aiFound.failures.length > 0 || aiFound.outdated > 0) && <section aria-label="AI-read facts">
+      <h2><span className="ai-chip">AI-read</span> Facts from your agent that need attention</h2>
+      {aiFound.outdated > 0 && <p>{countOf(aiFound.outdated, 'fact')} cite code that changed since your agent read it. They are drawn faded. Ask your agent to read them again.</p>}
+      {aiFound.broken.length > 0 && <><p>These are not drawn because their cited code is gone or no longer fits:</p>
+        <ul className="findings">{aiFound.broken.map(item => <li key={item.id}><p>{item.kind}: {item.reason}</p></li>)}</ul></>}
+      {aiFound.retired > 0 && <p>{countOf(aiFound.retired, 'fact')} replaced by the parser, which now reads that code.</p>}
+      {aiFound.failures.length > 0 && <><p>These files in .pabalu/ai-facts could not be read and are ignored:</p>
+        <ul className="findings">{aiFound.failures.map(item => <li key={item.file}><p>{item.file}: {item.reason}</p></li>)}</ul></>}
+    </section>}
     {allOutside.length > 0 && <><h2>Outside the database</h2>
       <p>Pabalu does not follow these, so data could be read or changed there without showing in the diagrams.</p>
       <ul className="findings">{allOutside.map(({ site, feature }, index) => <li key={index}>

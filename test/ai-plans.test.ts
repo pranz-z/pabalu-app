@@ -5,7 +5,7 @@ import type { AiFact, AiFactState, AiFactView } from '../src/shared/ai.js'
 import { projectStore, StoreError } from '../src/store/project.js'
 import { fixture } from './fixture.js'
 
-const orders: AiFact = { kind: 'model', name: 'orders', fields: [], citations: [{ file: 'main.py', line: 1, quote: 'orders' }],
+const orders: AiFact = { kind: 'model', name: 'orders', fields: [], citations: [{ file: 'main.py', line: 1, quote: 'orders = []' }],
   id: randomUUID(), client: 'test', createdAt: '2026-11-27T00:00:00.000Z', codeHash: 'b'.repeat(64) }
 const view = (state: AiFactState = 'checked'): AiFactView => ({ fact: orders, state })
 

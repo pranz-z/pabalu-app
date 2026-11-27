@@ -69,3 +69,14 @@ test('export keeps AI facts and their labels', async () => {
   const source = exported.sources.find(item => item.file === 'main.py')!
   expect(exported.snippets?.[source.id + ':2']?.lines).toContain('    db.insert(users, body)')
 }, 60_000)
+
+test('a cited file holding a secret is not added to sources, and exports carry no file list', async () => {
+  const { root } = await project()
+  await writeFile(join(root, 'main.py'), python + 'API_KEY = "sk-proj-abcdefghijklmnopqrstuv"\n')
+  const attached = await load.attachAiFacts(await scan.scanFolder(root))
+  expect(attached.project.facts.unparsedFiles).toContain('main.py')
+  expect(attached.project.sources.map(source => source.file)).not.toContain('main.py')
+  const exported = scan.exportView(attached)
+  expect(exported.facts.unparsedFiles).toBeUndefined()
+  expect(JSON.stringify(exported)).not.toContain('sk-proj-')
+}, 60_000)

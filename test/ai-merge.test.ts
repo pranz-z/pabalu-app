@@ -114,3 +114,13 @@ test('gaps pages and groups', () => {
   expect(gaps(many, [], 3)).toMatchObject({ page: 3, pages: 3 })
   expect(gaps(many, [], 3).unparsed.length + gaps(many, [], 3).unknowns.length).toBe(51)
 })
+
+test('findings list broken facts, a retired count and load failures', async () => {
+  const { aiFindings } = await import('../src/shared/ai-merge.js')
+  const found = aiFindings([view(fill), { fact: orders, state: 'broken', reason: 'the quote does not match main.py:1' }, view(create, 'retired'), view(page, 'outdated')],
+    [{ file: '.pabalu/ai-facts/x.json', reason: 'not a valid AI fact batch' }])
+  expect(found).toEqual({
+    broken: [{ id: orders.id, kind: 'model', reason: 'the quote does not match main.py:1' }],
+    outdated: 1, retired: 1, failures: [{ file: '.pabalu/ai-facts/x.json', reason: 'not a valid AI fact batch' }],
+  })
+})

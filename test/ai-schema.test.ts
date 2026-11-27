@@ -44,3 +44,9 @@ test('a fill names its unknown and cannot carry an entry node', () => {
   const entry = { ...fill, nodes: [{ key: 'x', kind: 'entry', text: 'start', citations: [citation] }] }
   expect(aiFactInput.safeParse(entry).success).toBe(false)
 })
+
+test('a quote needs at least 8 characters that are not spaces', () => {
+  expect(aiFactInput.safeParse({ ...feature, citations: [{ ...citation, quote: '(' }] }).success).toBe(false)
+  expect(aiFactInput.safeParse({ ...feature, citations: [{ ...citation, quote: 'a b c d e f g' }] }).success).toBe(false)
+  expect(aiFactInput.safeParse({ ...feature, citations: [{ ...citation, quote: 'db.users' }] }).success).toBe(true)
+})

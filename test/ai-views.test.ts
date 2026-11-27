@@ -96,3 +96,47 @@ test('an AI feature story is told as the agent\'s claim', async () => {
   const story = featureStory(merged().features.find(item => item.id === 'ai:' + create.id)!)
   expect(story).toBe('Your agent says this feature runs on POST /orders: Inserts an order. Pabalu checked only that the cited code exists.')
 })
+
+const field = { kind: 'field', model: 'User', name: 'nickname', type: 'text', citations: at('main.py', 2), ...meta() } as AiFact
+const relation = { kind: 'relation', from: 'orders', field: 'user_id', to: 'User', citations: at('main.py', 3), ...meta() } as AiFact
+const everything = () => withAiFacts(parser(), [...views(), { fact: field, state: 'checked' }, { fact: relation, state: 'checked' }])
+
+test('AI fields and relations are marked on the Database diagram', () => {
+  const facts = everything()
+  const graph = markAiCards(databaseGraph(facts, false, new Set(['User', 'orders'])), facts)
+  const user = graph.nodes.find(node => node.data.selection.kind === 'model' && node.data.selection.id === 'User')!
+  expect(user.data.ai).toBeUndefined()
+  expect(user.data.fields?.find(item => item.name === 'nickname')?.ai).toBe(true)
+  const link = graph.edges.find(edge => [edge.source, edge.target].sort().join() === [user.id, graph.nodes.find(node => node.data.title === 'orders')!.id].sort().join())!
+  expect(link.className).toContain('edge-ai')
+})
+
+test('AI items are marked in a sequence', async () => {
+  const { featureSequence } = await import('../src/explain/sequence.js')
+  const facts = merged()
+  const ai = featureSequence(facts.features.find(item => item.id === 'ai:' + create.id)!)
+  expect(ai.items.length).toBeGreaterThan(0)
+  expect(ai.items.every(item => item.ai)).toBe(true)
+  const mixed = featureSequence(facts.features.find(item => item.id === 'app/a.ts#save')!)
+  expect(mixed.items.some(item => !item.ai)).toBe(true)
+})
+
+test('areas, data groups and files with AI facts are marked', async () => {
+  const { structureView } = await import('../src/explain/structure.js')
+  const { structureGraph } = await import('../web/graphs.js')
+  const facts = merged()
+  const system = systemView(facts)
+  const graph = markAiCards(systemGraph(system, '', false), facts, system)
+  const marked = graph.nodes.filter(node => node.data.ai).map(node => node.data.selection)
+  expect(marked).toContainEqual({ kind: 'group', id: system.areas.find(area => area.pages.some(page => page.ai))!.id })
+  expect(marked).toContainEqual({ kind: 'data-group', id: system.groups.find(group => group.tables.includes('orders'))!.id })
+  const structure = structureView(facts)
+  const files = markAiCards(structureGraph(structure, '', false, '.'), facts, structure)
+  expect(files.nodes.some(node => node.data.ai && node.data.selection.kind === 'group')).toBe(true)
+})
+
+test('fills in MCP replies are labelled ai-read', async () => {
+  const { labelAiSources } = await import('../src/ai/load.js')
+  const labelled = labelAiSources({ unknowns: [{ file: 'a', line: 1, reason: 'r', fill: { factId: 'f', state: 'checked', text: 't' } }] }) as any
+  expect(labelled.unknowns[0].fill.source).toBe('ai-read')
+})

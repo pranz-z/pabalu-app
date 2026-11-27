@@ -90,3 +90,13 @@ export function aiCounts(feature: Feature): { nodes: number; reads: number; writ
   if (feature.ai) return { nodes: ai.length, reads: feature.reads.length, writes: feature.writes.length }
   return { nodes: ai.length, reads: 0, writes: 0 }
 }
+
+/** What the app lists about AI-read facts that are not drawn, so none of them vanish quietly. */
+export function aiFindings(views: AiFactView[], failures: { file: string; reason: string }[] = []) {
+  return {
+    broken: views.filter(view => view.state === 'broken').map(view => ({ id: view.fact.id, kind: view.fact.kind, reason: view.reason ?? 'the cited code is gone' })),
+    outdated: views.filter(view => view.state === 'outdated').length,
+    retired: views.filter(view => view.state === 'retired').length,
+    failures,
+  }
+}

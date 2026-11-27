@@ -15,7 +15,7 @@ import type { DiagramSelection } from '../src/shared/local.js'
 export type Selection = DiagramSelection
 
 type Card = { title: string; ai?: 'checked' | 'outdated'; planned?: boolean; connectable?: boolean; movable?: boolean; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void
-  fields?: { name: string; type: string; key?: boolean }[]
+  fields?: { name: string; type: string; key?: boolean; ai?: boolean }[]
   moreFields?: number
   drafts?: { id: string; name: string; type: string; state: Change['state'] }[]
   selectedField?: string
@@ -35,14 +35,29 @@ export type Graph = { nodes: DiagramNode[]; edges: DiagramEdge[]; initial(width:
  * Marks every card that shows an AI-read fact, and every line that touches one, so no AI claim looks like a parser fact.
  * A card that groups steps is marked when any of them is AI-read. There is no setting that turns this off.
  */
-export function markAiCards<G extends Graph>(graph: G, facts: ProjectFacts): G {
+export function markAiCards<G extends Graph>(graph: G, facts: ProjectFacts, view?: { areas: SystemView['areas']; groups: SystemView['groups'] }): G {
   const steps = new Map(facts.features.flatMap(feature => feature.nodes.flatMap(node => node.ai ? [[node.id, node.ai.state] as const] : [])))
   const models = new Map(facts.models.flatMap(model => model.ai ? [[model.name, model.ai.state] as const] : []))
   const pages = new Map(facts.pages.flatMap(page => page.ai ? [[page.file, page.ai.state] as const] : []))
+  const features = new Map(facts.features.flatMap(feature => feature.ai ? [[feature.id, feature.ai.state] as const] : []))
+  // A file holds AI-read content when an AI feature lives there or an AI step cites it.
+  const files = new Map(facts.features.flatMap(feature => [...(feature.ai ? [[feature.file, feature.ai.state] as const] : []),
+    ...feature.nodes.flatMap(node => node.ai ? [[node.file, node.ai.state] as const] : [])]))
+  const first = (states: (Card['ai'] | undefined)[]) => states.find(Boolean)
   function state(selection: Selection): Card['ai'] {
-    if (selection.kind === 'step') return selection.ids.map(id => steps.get(id)).find(Boolean)
+    if (selection.kind === 'step') return first(selection.ids.map(id => steps.get(id)))
     if (selection.kind === 'model') return models.get(selection.id)
     if (selection.kind === 'page') return pages.get(selection.id)
+    if (selection.kind === 'file') return files.get(selection.id)
+    if (selection.kind === 'folder') return first([...files].filter(([file]) => file.startsWith(selection.id ? selection.id + '/' : '')).map(([, ai]) => ai))
+    if (selection.kind === 'group') {
+      const area = view?.areas.find(item => item.id === selection.id)
+      return area && first([...area.pages.map(page => page.ai?.state), ...area.featureIds.map(id => features.get(id))])
+    }
+    if (selection.kind === 'data-group') {
+      const group = view?.groups.find(item => item.id === selection.id)
+      return group && first(group.tables.map(table => models.get(table)))
+    }
   }
   const nodes = graph.nodes.map(node => {
     const ai = state(node.data.selection)
@@ -776,7 +791,7 @@ export function databaseGraph(facts: ProjectFacts, dense: boolean, expanded = ne
     const detail = shown.map(field => (field.key ? 'Key ' : '') + field.name + '  ' + field.type + (field.list ? '[]' : field.optional ? '?' : ''))
     if (shown.length < fields.length) detail.push('+' + countOf(fields.length - shown.length, 'field'))
     return { id: model.name, data: { title: model.name, detail: detail.join('\n'), tone: 'model',
-      fields: shown.map(field => ({ name: field.name, type: field.type + (field.list ? '[]' : field.optional ? '?' : ''), key: field.key })),
+      fields: shown.map(field => ({ name: field.name, type: field.type + (field.list ? '[]' : field.optional ? '?' : ''), key: field.key, ...(field.ai && { ai: true }) })),
       moreFields: fields.length - shown.length,
       selection: { kind: 'model' as const, id: model.name } } }
   })
@@ -797,8 +812,10 @@ export function databaseGraph(facts: ProjectFacts, dense: boolean, expanded = ne
       edge.data = { points: [], cardinality: [from, to] }
       return edge
     }),
-    ...facts.possibleRelations.filter(relation => names.has(relation.from) && names.has(relation.to)).map((relation, id) =>
-      wire(relation.from, relation.to, 'Possible link', facts.declaredRelations.length + id, true)),
+    ...facts.possibleRelations.filter(relation => names.has(relation.from) && names.has(relation.to)).map((relation, id) => {
+      const edge = wire(relation.from, relation.to, relation.ai ? 'AI-read link' : 'Possible link', facts.declaredRelations.length + id, true)
+      return relation.ai ? { ...edge, className: [edge.className, 'edge-ai'].filter(Boolean).join(' '), style: { ...edge.style, strokeDasharray: '2 4' } } : edge
+    }),
   ]
   return { ...layout(cards, edges, dense, 'database', nearby ? focus : undefined, nearby ? focus : databaseHub(facts)), focus: nearby ? focus : undefined, hiddenNeighbors: Math.max(0, connections.length - 4) }
 }

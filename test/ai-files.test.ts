@@ -33,3 +33,22 @@ test('normalizes citation paths', () => {
   expect(normalizeCitedPath('./src//a.py')).toBe('src/a.py')
   for (const bad of ['../x', 'src/../x', 'C:/x', 'c:\\x', '/x', '\\\\host\\x', '']) expect(normalizeCitedPath(bad)).toBeUndefined()
 })
+
+test('dot folders and key files are never listed or readable for citations', async () => {
+  const root = fixture({
+    'main.py': 'x = 1\n', '.vscode/settings.json': '{}\n', '.aws/credentials': '[default]\n', 'keys/deploy.pem': 'MIIE\n',
+    'config/credentials.json': '{}\n', 'id_rsa': 'key\n', 'certs/site.key': 'key\n', 'app/route.ts': 'export function GET() {}\n',
+  })
+  const facts = await scanProject(root)
+  expect(facts.unparsedFiles).toEqual(['main.py'])
+  for (const file of ['.vscode/settings.json', '.aws/credentials', 'keys/deploy.pem', 'config/credentials.json', 'id_rsa', 'certs/site.key']) {
+    expect(await readProjectFile(root, file)).toBeUndefined()
+  }
+})
+
+test('minified files are not readable for citations', async () => {
+  const root = fixture({ 'public/vendor.min.js': 'var a=1;\n', 'public/bundle.js': 'x'.repeat(5001) + '\n', 'ok.js': 'var a = 1\n' })
+  expect(await readProjectFile(root, 'public/vendor.min.js')).toBeUndefined()
+  expect(await readProjectFile(root, 'public/bundle.js')).toBeUndefined()
+  expect(await readProjectFile(root, 'ok.js')).toBe('var a = 1\n')
+})

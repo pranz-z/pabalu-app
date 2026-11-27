@@ -58,7 +58,7 @@ function Card({ data }: NodeProps<DiagramNode>) {
         <strong>{Icon ? <Icon aria-hidden /> : data.number !== undefined && <span className="step-number">{data.number}</span>}{data.compactTitle ?? data.title}</strong>
         {data.ai && <span className="ai-chip" title={data.ai === 'outdated' ? 'AI-read: code changed since your agent read it' : 'AI-read: your agent says this; Pabalu checked only the cited code'}>
           AI-read{data.ai === 'outdated' ? ' · outdated' : ''}</span>}
-        {data.fields ? <span className="schema-fields">{data.fields.map(field => <span key={field.name}><span>{field.key && <span className="sr-only">Key </span>}{field.name}</span><span>{field.type}</span></span>)}
+        {data.fields ? <span className="schema-fields">{data.fields.map(field => <span key={field.name} className={field.ai ? 'ai-field' : undefined}><span>{field.key && <span className="sr-only">Key </span>}{field.ai && <span className="ai-field-chip" title="AI-read: your agent says this field exists">AI </span>}{field.name}</span><span>{field.type}</span></span>)}
           {!!data.moreFields && <small>+{data.moreFields} more fields</small>}</span>
           : data.detail && <span className="diagram-detail">{data.detail}</span>}
       </button>}

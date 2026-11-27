@@ -77,3 +77,15 @@ test('a model the parser now reads is retired', async () => {
   const [view] = await aiFactStates(facts, citable, [model], reader(source))
   expect(view.state).toBe('retired')
 })
+
+test('a loaded fact that breaks the structural rules is broken', async () => {
+  const [good] = await stored([fill])
+  const twin = { ...good, id: crypto.randomUUID() }
+  const joins = { ...good, id: crypto.randomUUID(), kind: 'node', feature: 'app/a.ts#save', edges: [{ from: 'n0', to: 'n1' }],
+    nodes: [{ key: 'x', kind: 'external', text: 'x', citations: [{ file: 'app/a.ts', line: 3, quote: 'storage' }] }] } as unknown as AiFact
+  const page = { ...good, id: crypto.randomUUID(), kind: 'page', route: '/p', features: ['ai:missing'] } as unknown as AiFact
+  const views = await aiFactStates(parser(), citable, [good, twin, joins, page], reader(source))
+  expect(views.map(view => view.state)).toEqual(['checked', 'broken', 'broken', 'broken'])
+  expect(views[1].reason).toContain('already has a fill')
+  expect(views[3].reason).toContain('no feature')
+})

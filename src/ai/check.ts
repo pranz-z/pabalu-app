@@ -87,79 +87,88 @@ function schemaProblem(item: unknown, issues: { path: PropertyKey[]; message: st
   return 'invalid fact' + (issue?.path.length ? ' at ' + issue.path.join('.') : '') + ': ' + (issue?.message ?? 'unreadable')
 }
 
+/**
+ * The structural rules: references resolve, nothing duplicates the parser, and no AI line touches a parser check or stop
+ * or leads into a parser step, so parser explanations never change. Runs on add and again on every load.
+ * `earlier` are the drawable facts considered before this one.
+ */
+export function structureProblem(fact: AiFactInput, facts: ProjectFacts, earlier: AiFact[]): string | undefined {
+  const parserSteps = new Set(facts.features.flatMap(feature => feature.nodes
+    .filter(node => node.kind !== 'unknown').map(node => node.file + ':' + node.line)))
+  const aiFeatures = earlier.filter(item => item.kind === 'feature').map(item => 'ai:' + item.id)
+  const aiModels = earlier.flatMap(item => item.kind === 'model' ? [item.name] : [])
+  const parserModel = (name: string) => facts.models.find(model => same(model.name, name) || (model.mappedName && same(model.mappedName, name)))
+  const knownModel = (name: string) => !!parserModel(name) || aiModels.some(model => same(model, name))
+  const filled = earlier.flatMap(item => item.kind === 'fill' ? [item.unknown] : [])
+  const missingTable = (name: string) => 'the table ' + name + ' is not in the project or this batch'
+
+  function steps(nodes: AiNode[], edges: AiEdge[], parent?: Feature): string | undefined {
+    const keys = new Set(nodes.map(node => node.key))
+    if (keys.size !== nodes.length) return 'two steps share a key'
+    for (const node of nodes) {
+      const first = node.citations[0]
+      if (parserSteps.has((normalizeCitedPath(first.file) ?? first.file) + ':' + first.line)) return duplicate + ': ' + first.file + ':' + first.line
+      if (node.model && !knownModel(node.model)) return missingTable(node.model)
+    }
+    const parserNodes = new Map(parent?.nodes.map(node => [node.id, node]))
+    for (const edge of edges) {
+      const ends = [edge.from, edge.to]
+      if (ends.some(end => !keys.has(end) && !parserNodes.has(end))) return 'a line ends at a step that does not exist: ' + ends.join(' -> ')
+      if (ends.every(end => parserNodes.has(end) && !keys.has(end))) return 'a line cannot join two parser steps'
+      if (!keys.has(edge.to)) return 'a line cannot lead into a parser step'
+      const from = !keys.has(edge.from) ? parserNodes.get(edge.from) : undefined
+      if (from && (from.kind === 'check' || from.kind === 'stop')) return 'a line cannot leave a parser check or stop'
+    }
+  }
+
+  switch (fact.kind) {
+    case 'feature': return steps(fact.nodes, fact.edges)
+    case 'node': {
+      const parent = facts.features.find(feature => feature.id === fact.feature)
+      if (!parent && !aiFeatures.includes(fact.feature)) return 'there is no feature ' + fact.feature
+      return steps(fact.nodes, fact.edges, parent)
+    }
+    case 'fill': {
+      const target = fact.unknown
+      const owner = facts.features.find(feature => [...feature.unknowns, ...(feature.outside ?? [])].some(item =>
+        item.file === target.file && item.line === target.line && item.reason === target.reason))
+      if (!owner) return 'there is no such unknown at ' + target.file + ':' + target.line + ' in the current scan'
+      if (filled.some(item => item.file === target.file && item.line === target.line && item.reason === target.reason)) {
+        return 'this unknown already has a fill; remove it first'
+      }
+      return steps(fact.nodes ?? [], fact.edges ?? [], owner)
+    }
+    case 'model':
+      if (parserModel(fact.name)) return duplicate + ': the table ' + fact.name
+      if (aiModels.some(model => same(model, fact.name))) return 'the table ' + fact.name + ' already has an AI fact'
+      return
+    case 'field':
+      if (!knownModel(fact.model)) return missingTable(fact.model)
+      if (parserModel(fact.model)?.fields.some(field => same(field.name, fact.name))) return duplicate + ': ' + fact.model + '.' + fact.name
+      return
+    case 'relation': {
+      const missing = [fact.from, fact.to].find(name => !knownModel(name))
+      if (missing) return missingTable(missing)
+      if (facts.declaredRelations.some(item => same(item.from, fact.from) && same(item.field, fact.field) && same(item.to, fact.to))) {
+        return duplicate + ': ' + fact.from + '.' + fact.field
+      }
+      return
+    }
+    case 'page': {
+      if (facts.pages.some(page => page.route === fact.route)) return duplicate + ': the page ' + fact.route
+      const ids = new Set([...facts.features.map(feature => feature.id), ...aiFeatures])
+      const missing = fact.features.find(id => !ids.has(id))
+      if (missing) return 'there is no feature ' + missing
+    }
+  }
+}
+
 /** Checks each fact on its own: one bad fact never blocks the rest. Nothing here is trusted to be true, only cited. */
 export async function checkAiFacts(input: unknown[], ctx: CheckContext): Promise<{ accepted: AiFact[]; rejected: AiRejection[] }> {
   const lines = linesReader(ctx.read)
   const accepted: AiFact[] = []
   const rejected: AiRejection[] = []
   const live = ctx.existing.filter(drawn).map(view => view.fact)
-  const parserSteps = new Set(ctx.facts.features.flatMap(feature => feature.nodes
-    .filter(node => node.kind !== 'unknown').map(node => node.file + ':' + node.line)))
-
-  const aiFeatures = () => [...live, ...accepted].filter(fact => fact.kind === 'feature').map(fact => 'ai:' + fact.id)
-  const aiModels = () => [...live, ...accepted].flatMap(fact => fact.kind === 'model' ? [fact.name] : [])
-  const parserModel = (name: string) => ctx.facts.models.find(model => same(model.name, name) || (model.mappedName && same(model.mappedName, name)))
-  const knownModel = (name: string) => !!parserModel(name) || aiModels().some(model => same(model, name))
-  const filled = () => [...live, ...accepted].flatMap(fact => fact.kind === 'fill' ? [fact.unknown] : [])
-
-  function steps(nodes: AiNode[], edges: AiEdge[], parent?: Feature) {
-    const keys = new Set(nodes.map(node => node.key))
-    if (keys.size !== nodes.length) throw new Rejected('two steps share a key')
-    for (const node of nodes) {
-      const first = node.citations[0]
-      if (parserSteps.has((normalizeCitedPath(first.file) ?? first.file) + ':' + first.line)) throw new Rejected(duplicate + ': ' + first.file + ':' + first.line)
-      if (node.model && !knownModel(node.model)) throw new Rejected('the table ' + node.model + ' is not in the project or this batch')
-    }
-    const parserIds = new Set(parent?.nodes.map(node => node.id))
-    for (const edge of edges) {
-      const ends = [edge.from, edge.to]
-      if (ends.some(end => !keys.has(end) && !parserIds.has(end))) throw new Rejected('a line ends at a step that does not exist: ' + ends.join(' -> '))
-      if (ends.every(end => parserIds.has(end) && !keys.has(end))) throw new Rejected('a line cannot join two parser steps')
-    }
-  }
-
-  function references(fact: AiFactInput) {
-    switch (fact.kind) {
-      case 'feature': return steps(fact.nodes, fact.edges)
-      case 'node': {
-        const parent = ctx.facts.features.find(feature => feature.id === fact.feature)
-        if (!parent && !aiFeatures().includes(fact.feature)) throw new Rejected('there is no feature ' + fact.feature)
-        return steps(fact.nodes, fact.edges, parent)
-      }
-      case 'fill': {
-        const target = fact.unknown
-        const owner = ctx.facts.features.find(feature => [...feature.unknowns, ...(feature.outside ?? [])].some(item =>
-          item.file === target.file && item.line === target.line && item.reason === target.reason))
-        if (!owner) throw new Rejected('there is no such unknown at ' + target.file + ':' + target.line + ' in the current scan')
-        if (filled().some(item => item.file === target.file && item.line === target.line && item.reason === target.reason)) {
-          throw new Rejected('this unknown already has a fill; remove it first')
-        }
-        return steps(fact.nodes ?? [], fact.edges ?? [], owner)
-      }
-      case 'model':
-        if (parserModel(fact.name)) throw new Rejected(duplicate + ': the table ' + fact.name)
-        if (aiModels().some(model => same(model, fact.name))) throw new Rejected('the table ' + fact.name + ' already has an AI fact')
-        return
-      case 'field': {
-        if (!knownModel(fact.model)) throw new Rejected('the table ' + fact.model + ' is not in the project or this batch')
-        if (parserModel(fact.model)?.fields.some(field => same(field.name, fact.name))) throw new Rejected(duplicate + ': ' + fact.model + '.' + fact.name)
-        return
-      }
-      case 'relation':
-        for (const name of [fact.from, fact.to]) if (!knownModel(name)) throw new Rejected('the table ' + name + ' is not in the project or this batch')
-        if (ctx.facts.declaredRelations.some(item => same(item.from, fact.from) && same(item.field, fact.field) && same(item.to, fact.to))) {
-          throw new Rejected(duplicate + ': ' + fact.from + '.' + fact.field)
-        }
-        return
-      case 'page': {
-        if (ctx.facts.pages.some(page => page.route === fact.route)) throw new Rejected(duplicate + ': the page ' + fact.route)
-        const ids = new Set([...ctx.facts.features.map(feature => feature.id), ...aiFeatures()])
-        const missing = fact.features.find(id => !ids.has(id))
-        if (missing) throw new Rejected('there is no feature ' + missing)
-      }
-    }
-  }
-
   for (const [index, item] of input.entries()) {
     try {
       if (live.length + accepted.length >= storedLimit) throw new Rejected('the project already has ' + storedLimit + ' AI facts; remove some first')
@@ -172,7 +181,8 @@ export async function checkAiFacts(input: unknown[], ctx: CheckContext): Promise
         if (problem) throw new Rejected(problem, at)
         citation.file = normalizeCitedPath(citation.file)!
       }
-      references(fact)
+      const problem = structureProblem(fact, ctx.facts, [...live, ...accepted])
+      if (problem) throw new Rejected(problem)
       accepted.push({ ...fact, id: randomUUID(), client: ctx.client, createdAt: ctx.now, codeHash: await codeHashOf(all, lines) })
     } catch (error) {
       if (!(error instanceof Rejected)) throw error

@@ -7,7 +7,9 @@ const name = text(200)
 const line = z.int().min(1).max(10_000_000)
 
 export const aiCitation = z.strictObject({
-  file: text(200), line, endLine: line.optional(), symbol: text(200).optional(), quote: text(200),
+  file: text(200), line, endLine: line.optional(), symbol: text(200).optional(),
+  // A quote this short would match almost any line, so the check would prove nothing.
+  quote: text(200).refine(value => value.replace(/\s/g, '').length >= 8, { message: 'a quote needs at least 8 characters that are not spaces' }),
 }).refine(value => value.endLine === undefined || (value.endLine >= value.line && value.endLine - value.line <= 50),
   { message: 'endLine must be at or after line and at most 50 lines past it' })
 const citations = z.array(aiCitation).min(1).max(10)

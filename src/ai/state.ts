@@ -1,4 +1,4 @@
-import { citationProblem, citationsOf, codeHashOf, linesReader } from './check.js'
+import { citationProblem, citationsOf, codeHashOf, linesReader, structureProblem } from './check.js'
 import type { AiFact, AiFactView } from '../shared/ai.js'
 import type { ProjectFacts } from '../shared/index.js'
 
@@ -44,10 +44,12 @@ export async function aiFactStates(facts: ProjectFacts, citable: Set<string>, st
   }
 
   const views: AiFactView[] = []
+  const drawn = () => views.filter(view => view.state === 'checked' || view.state === 'outdated').map(view => view.fact)
   for (const fact of stored) {
     if (retired(fact)) { views.push({ fact, state: 'retired', reason: 'the parser now reads this code' }); continue }
     const citations = citationsOf(fact)
-    let problem = missing(fact)
+    // The same structural rules as when the fact was added: a hand-edited or cloned file gets no shortcut.
+    let problem = missing(fact) ?? structureProblem(fact, facts, drawn())
     for (const citation of citations) problem ??= await citationProblem(citation, { citable, lines })
     if (problem) { views.push({ fact, state: 'broken', reason: problem }); continue }
     views.push(await codeHashOf(citations, lines) === fact.codeHash ? { fact, state: 'checked' } : { fact, state: 'outdated', reason: outdatedReason })

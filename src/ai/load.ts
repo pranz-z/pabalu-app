@@ -3,6 +3,7 @@ import { readProjectFile } from '../engine/project/files.js'
 import type { Snapshot } from '../server/scan.js'
 import type { AiFactView, AiLoadFailure } from '../shared/ai.js'
 import { aiFactStore } from '../store/ai-facts.js'
+import { safeText } from '../store/records.js'
 import { citationsOf } from './check.js'
 import { aiFactStates } from './state.js'
 
@@ -26,7 +27,8 @@ export async function attachAiFacts(snapshot: Snapshot): Promise<Snapshot> {
   for (const file of cited) {
     if (known.has(file)) continue
     const text = await readProjectFile(snapshot.root, file)
-    if (text === undefined) continue
+    // A file that looks like it holds a secret is never put in the source viewer or an export. Its quotes still show.
+    if (text === undefined || !safeText(text)) continue
     const lines = text.replace(/\r\n?/g, '\n').split('\n')
     const id = randomUUID()
     snapshot.linesById.set(id, lines)
@@ -48,5 +50,7 @@ export function labelAiSources(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(labelAiSources)
   if (!value || typeof value !== 'object') return value
   const entries = Object.entries(value).map(([key, item]) => [key, labelAiSources(item)])
-  return Object.fromEntries('ai' in value && value.ai ? [...entries, ['source', 'ai-read']] : entries)
+  // A fill is the agent's text on a parser unknown: it is labelled where it sits, and the unknown stays a parser fact.
+  const marked = ('ai' in value && value.ai) || ('factId' in value && 'state' in value && 'text' in value)
+  return Object.fromEntries(marked ? [...entries, ['source', 'ai-read']] : entries)
 }
