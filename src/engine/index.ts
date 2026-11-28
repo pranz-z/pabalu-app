@@ -12,6 +12,7 @@ import { readInfrastructure } from './infrastructure/index.js'
 import { readPipeline } from './pipeline/index.js'
 import { accessedKey, importSite } from './project/syntax.js'
 import { readSchema } from './schema/index.js'
+import { readDrizzleSchema } from './drizzle/schema.js'
 import { readSupabase } from './supabase/catalog.js'
 import { detectStack } from './project/stack.js'
 import { createSweep } from './sweep/index.js'
@@ -114,10 +115,15 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
     ? await readSupabase(files, diagnostics, new Set([...prisma.models, ...supabase.models].map(model => model.name)), 'postgres')
     : undefined
   const models = [...prisma.models, ...supabase.models, ...(postgres?.models ?? [])]
+  const drizzle = enabled.has('drizzle') ? readDrizzleSchema(project, files, diagnostics, new Set(models.map(model => model.name))) : undefined
+  if (drizzle) {
+    models.push(...drizzle.models)
+    possibleRelations.push(...drizzle.possibleLinks)
+  }
   const laravel = enabled.has('laravel') ? scanLaravel(files, diagnostics, new Set(models.map(model => model.name))) : undefined
-  const declaredRelations = [...prisma.declaredRelations, ...supabase.relations, ...(postgres?.relations ?? [])]
-  const schemaFiles = [...prisma.schemaFiles, ...supabase.schemaFiles, ...(postgres?.schemaFiles ?? [])]
-  const schemaHashes = { ...prisma.symbolHashes, ...supabase.symbolHashes, ...postgres?.symbolHashes }
+  const declaredRelations = [...prisma.declaredRelations, ...supabase.relations, ...(postgres?.relations ?? []), ...(drizzle?.relations ?? [])]
+  const schemaFiles = [...prisma.schemaFiles, ...supabase.schemaFiles, ...(postgres?.schemaFiles ?? []), ...(drizzle?.schemaFiles ?? [])]
+  const schemaHashes = { ...prisma.symbolHashes, ...supabase.symbolHashes, ...postgres?.symbolHashes, ...drizzle?.symbolHashes }
   const { entries, pages, symbolHashes } = discoverEntries(project)
   const analysis = context(project, prisma.models, generated, supabase, enabled.has('supabase'), postgres)
   const sweep = createSweep(project, generated)
