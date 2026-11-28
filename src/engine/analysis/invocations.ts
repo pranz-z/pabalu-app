@@ -125,12 +125,15 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
   if (!isModelQuery(walk,target)) walk.otherInvocations.add(site)
   if (walk.context.drizzle && target.kind === 'method' && target.name === 'all' && target.receiver.kind === 'builtin' && target.receiver.name === 'Promise') {
     const list = args[0]
-    if (list?.kind === 'array' && !list.open && !frame.objects.has(list) && list.entries.some(item => item.kind === 'drizzle-query')) {
+    const isBuilder = (item: Value) => item.kind === 'drizzle-query'
+    if (list?.kind === 'array' && !list.open && !frame.objects.has(list) && list.entries.some(item => alternatives(item).some(isBuilder))) {
       let paths = [frame]
-      for (const item of list.entries) if (item.kind === 'drizzle-query') {
-        paths = paths.flatMap(path => path.kind === 'next' ? executeDrizzle(walk,item,path) : [path])
+      for (const item of list.entries) if (alternatives(item).some(isBuilder)) {
+        paths = paths.flatMap(path => path.kind === 'next' ? walk.dispatch(site,item,path,(value,branch) =>
+          value.kind === 'drizzle-query' ? executeDrizzle(walk,value,branch) : [branch]) : [path])
       }
-      const rest: Value = {kind:'array',entries:list.entries.map(item => item.kind === 'drizzle-query' ? data : item)}
+      const rest: Value = {kind:'array',entries:list.entries.map(item =>
+        joinValues(alternatives(item).map(value => isBuilder(value) ? data : value),undefined,frame))}
       return paths.flatMap(path => path.kind === 'next' ? invoke(walk,target,[rest],site,path,observe) : [settle({...path,kind:'next'},promise(path,path.value,true))])
     }
   }
