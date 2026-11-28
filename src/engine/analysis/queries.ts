@@ -14,6 +14,12 @@ export function isModelQuery(walk: Walker, target: Value): boolean {
     (reads.has(target.name) || writes.has(target.name))
 }
 
+export function transactionDisplay(walk: Walker, site: Node, name: string, frame: Frame, size?: number) {
+  const display = callFrame(site, site, name, frame, 'transaction')
+  walk.flow.step(site, 'transaction', name, frame, { transactionKey: display.key, transactionSize: size })
+  return display
+}
+
 export function prismaCall(walk: Walker, op: Extract<Value,{ kind:'operation' }>, args: Value[], site: Node, frame: Frame, observe: boolean): Frame[] {
   walk.covered.add(site)
   if (op.client) {
@@ -24,8 +30,7 @@ export function prismaCall(walk: Walker, op: Extract<Value,{ kind:'operation' }>
     }
     if (op.name === '$transaction') {
       const callback = args[0]
-      const display = callFrame(site, site, '$transaction', frame, 'transaction')
-      walk.flow.step(site, 'transaction', '$transaction', frame, { transactionKey: display.key, transactionSize: callback?.kind === 'array' && !callback.open ? callback.entries.length : undefined })
+      const display = transactionDisplay(walk, site, '$transaction', frame, callback?.kind === 'array' && !callback.open ? callback.entries.length : undefined)
       if (callback && alternatives(callback).every(item => item.kind === 'fn')) {
         return withDisplayFrame(frame, display, displayFrames => walk.invoke(callback, [{kind: 'client'}], site, { ...frame, displayFrames }, observe)
           .map(result => ({ ...result, displayFrames: frame.displayFrames })))

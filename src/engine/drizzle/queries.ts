@@ -1,7 +1,8 @@
 import { Node } from 'ts-morph'
 import type { Walker } from '../analysis/walker.js'
 import { alternatives, clone, data, external, promise, properties, settle, unknown, type Frame, type Value } from '../analysis/values.js'
-import { describe, queryDetail } from '../analysis/teaching.js'
+import { describe, queryDetail, withDisplayFrame } from '../analysis/teaching.js'
+import { transactionDisplay } from '../analysis/queries.js'
 
 type Client = Extract<Value,{kind:'drizzle'}>
 export interface Builder {
@@ -15,6 +16,7 @@ export interface Builder {
   attempt?: boolean
   ready: boolean
   fields?: Value
+  ctes?: Value[]
 }
 
 export function embedded(value: Value, frame: Frame, seen = new Set<Value>()): Builder[] {
@@ -37,8 +39,36 @@ function combine(builder: Builder, args: Value[], frame: Frame): Builder {
   }
   return {...builder,reads,problems}
 }
-export function drizzleCall(walk: Walker, client: Client, method: string, args: Value[], site: Node, frame: Frame): Frame[] {
+export function drizzleCall(walk: Walker, client: Client, method: string, args: Value[], site: Node, frame: Frame, observe: boolean): Frame[] {
   walk.covered.add(site)
+  if (method === 'rollback' && client.transaction) return [walk.stop(site,frame,'tx.rollback()')]
+  if (method === 'transaction') {
+    const display = transactionDisplay(walk,site,'transaction',frame)
+    if (args[0]?.kind === 'fn') return withDisplayFrame(frame,display,displayFrames =>
+      walk.invoke(args[0],[{...client,transaction:true}],site,{...frame,displayFrames},observe).map(path => ({...path,displayFrames:frame.displayFrames})))
+    walk.report(site,'Cannot resolve the Drizzle transaction callback',frame)
+    return [settle(frame,unknown)]
+  }
+  if (method === 'batch') {
+    const batch = args[0]
+    if (batch?.kind !== 'array' || batch.open || frame.objects.has(batch)) {
+      walk.report(site,'Cannot resolve the Drizzle batch',frame)
+      return [settle(frame,unknown)]
+    }
+    let paths = [frame]
+    for (const q of batch.entries) {
+      if (q.kind !== 'drizzle-query') { walk.report(site,'Cannot resolve a Drizzle batch query',frame); continue }
+      paths = paths.flatMap(path => path.kind === 'next' ? executeDrizzle(walk,q,path) : [path])
+    }
+    return paths.map(path => settle({...path,kind:'next'},promise(path,data,path.kind === 'throw')))
+  }
+  if (['execute','run','all','get'].includes(method)) {
+    walk.rawSqlCovered.add(site)
+    if (!args.some(arg => arg.kind === 'drizzle-sql')) walk.report(site,"Pabalu doesn't follow Drizzle raw SQL",frame)
+    return [settle(frame,unknown)]
+  }
+  if (method === '$with' && args[0]?.kind === 'primitive' && typeof args[0].value === 'string') return [settle(frame,{kind:'drizzle-cte-name'})]
+  if (method === 'with' && args.every(arg => arg.kind === 'drizzle-cte')) return [settle(frame,{...client,ctes:args})]
   const select = ['select','selectDistinct','selectDistinctOn'].includes(method)
   const op = select ? 'select' : method === 'insert' ? 'create' : method === 'update' || method === 'delete' ? method : undefined
   if (!op) {
@@ -46,7 +76,7 @@ export function drizzleCall(walk: Walker, client: Client, method: string, args: 
     return [settle(frame,unknown)]
   }
   const table = !select && args[0]?.kind === 'drizzle-table' ? args[0].model : undefined
-  return [settle(frame,combine({kind:'drizzle-query',op,site,sqlite:client.sqlite,table,reads:[],problems:[],ready:op === 'delete'},args,frame))]
+  return [settle(frame,combine({kind:'drizzle-query',op,site,sqlite:client.sqlite,table,ctes:client.ctes,reads:[],problems:[],ready:op === 'delete'},args,frame))]
 }
 export function executeDrizzle(walk: Walker, q: Builder, frame: Frame, site: Node = q.site): Frame[] {
   const failure = frame.capture && clone(frame,{kind:'throw',value:external,edge:'query failed'})
@@ -73,7 +103,10 @@ export function drizzleQueryCall(walk: Walker, q: Builder, name: string, args: V
   }
   let next: Builder = {...q,site}
   const target = args[0]?.kind === 'drizzle-table' ? args[0].model : undefined
-  if (name === 'from' && q.op === 'select' && !q.ready) next = {...next,table:target,ready:true}
+  if (name === 'from' && q.op === 'select' && !q.ready) {
+    const cte = args[0]?.kind === 'drizzle-cte' && q.ctes?.includes(args[0]) ? args[0].query : undefined
+    next = {...next,table:cte ? cte.table : target,ready:cte ? cte.ready : true,reads:[...next.reads,...(cte?.reads ?? [])],problems:[...next.problems,...(cte?.problems ?? [])]}
+  }
   else if (['leftJoin','innerJoin','rightJoin','fullJoin'].includes(name) && q.op === 'select') {
     if (target) next.reads = [...q.reads,target]
     else next.problems = [...q.problems,'Cannot resolve the Drizzle table']
@@ -85,4 +118,28 @@ export function drizzleQueryCall(walk: Walker, q: Builder, name: string, args: V
     return [settle(frame,unknown)]
   }
   return [settle(frame,combine(next,args,frame))]
+}
+
+export function relationalQuery(walk: Walker, receiver: Extract<Value,{kind:'drizzle-relational'}>, name: string, args: Value[], site: Node, frame: Frame): Frame[] {
+  walk.covered.add(site)
+  if (!['findFirst','findMany'].includes(name)) {
+    walk.report(site,'Unknown Drizzle relational method ' + name,frame)
+    return [settle(frame,unknown)]
+  }
+  const q: Builder = {kind:'drizzle-query',site,op:'select',table:receiver.model,sqlite:receiver.sqlite,reads:[],problems:[],ready:true}
+  function includes(model: string, options: Value, depth: number) {
+    if (options.kind !== 'object' || options.open || depth >= 24) { q.problems.push('Cannot resolve the Drizzle query options'); return }
+    const withs = properties(options,frame).get('with')
+    if (!withs) return
+    if (withs.kind !== 'object' || withs.open) { q.problems.push('Cannot resolve the Drizzle relations requested'); return }
+    for (const [key,value] of properties(withs,frame)) {
+      if (value.kind === 'primitive' && !value.value) continue
+      const target = walk.context.drizzle?.relationMap.get(model)?.get(key)
+      if (!target || !(value.kind === 'object' || (value.kind === 'primitive' && value.value === true))) { q.problems.push('Cannot resolve Drizzle relation ' + key); continue }
+      q.reads.push(target)
+      if (value.kind === 'object') includes(target,value,depth + 1)
+    }
+  }
+  if (args[0] && q.table) includes(q.table,args[0],0)
+  return [settle(frame,combine(q,args,frame))]
 }

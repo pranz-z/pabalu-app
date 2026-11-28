@@ -49,3 +49,38 @@ test.each(['all','get','run','values'])('SQLite %s executes without an await', a
   const get = await features('export async function rows() { db.select().from(users).'+method+'() }','libsql')
   expect(get('rows')).toMatchObject({reads:['users'],unknowns:[]})
 })
+
+test('resolves nested relations through the schema bound to this client', async () => {
+  const get = await features(`export async function nested() { return db.query.posts.findMany({with:{author:true,comments:{with:{author:true}}}}) }
+export async function partial() { return db.query.posts.findFirst({with:{missing:true,comments:false}}) }`)
+  expect(get('nested').reads.sort()).toEqual(['comments','posts','users'])
+  expect(get('nested').unknowns).toEqual([])
+  expect(get('partial').reads).toEqual(['posts'])
+  expect(get('partial').unknowns).toContainEqual(expect.objectContaining({reason:expect.stringContaining('missing')}))
+})
+
+test('groups transaction writes, stops after rollback, and consumes batch members', async () => {
+  const get = await features(`export async function tx() { return db.transaction(async tx => { await tx.insert(users).values({}); await tx.update(posts).set({id:1}); tx.rollback(); await tx.delete(comments) }) }
+export async function batch() { return db.batch([db.insert(users).values({}),db.delete(posts)]) }`)
+  expect(get('tx').writes.map(w=>w.model)).toEqual(['users','posts'])
+  expect(get('tx').nodes).toContainEqual(expect.objectContaining({kind:'transaction',transactionKey:expect.any(String)}))
+  expect(get('tx').nodes).toContainEqual(expect.objectContaining({kind:'stop',text:expect.stringContaining('rollback')}))
+  expect(get('tx').unknowns).toEqual([])
+  expect(get('batch').writes.map(w=>w.op)).toEqual(['create','delete'])
+  expect(get('batch').unknowns).toEqual([])
+})
+
+test('raw SQL and unsupported methods keep their source locations', async () => {
+  const get = await features("export async function raw(){ await db.execute(sql`select * from users`) }\nexport async function run(){ await db.run(sql`opaque`) }\nexport async function count(){return db.$count(users)}\nexport async function inside(){return db.select().from(posts).where(sql`opaque`)}")
+  for (const name of ['raw','run','inside']) expect(get(name).unknowns).toContainEqual(expect.objectContaining({file:'app/actions.ts',reason:"Pabalu doesn't follow Drizzle raw SQL"}))
+  expect(get('count').unknowns[0].reason).toBe('Unknown Drizzle client method $count')
+  expect(get('inside').reads).toEqual(['posts'])
+})
+
+test('tracks a registered CTE and refuses an unregistered CTE', async () => {
+  const get = await features(`export async function cte(){ const recent = db.$with('recent').as(db.select().from(posts)); return db.with(recent).select().from(recent) }
+export async function invalid(){const recent = db.$with('r').as(db.select().from(posts)); return db.select().from(recent)}`)
+  expect(get('cte')).toMatchObject({reads:['posts'],unknowns:[]})
+  expect(get('invalid').reads).toEqual([])
+  expect(get('invalid').unknowns.length).toBeGreaterThan(0)
+})
