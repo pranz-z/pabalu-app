@@ -1,3 +1,5 @@
+import { reviewProject } from '../review/index.js'
+import { reviewMarkdown } from '../review/markdown.js'
 import { spawn } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -76,6 +78,17 @@ export async function runCli(argv: string[], output = console.log, options: Opti
     try { await githubCommand(github, args.action, output, options.signal) }
     finally { options.signal?.removeEventListener('abort', stop); await github.close() }
     return
+  }
+  if (args.command === 'review') {
+    const repo = args.path && repositoryInput(args.path)
+    try {
+      const snapshot = await (repo ? scanRepository(github,repo,false,undefined,options.signal) : scanFolder(args.path ?? process.cwd(),undefined,options.signal))
+      const report = reviewProject(snapshot.project.facts)
+      const body = args.json ? JSON.stringify(report,null,2) : reviewMarkdown(report)
+      if (args.output) await writeFile(resolve(args.output),body,{flag:'wx'})
+      else output(body)
+      return report.findings.some(f => f.check === args.failOn) ? 1 : 0
+    } finally { await github.close() }
   }
   if (args.command !== 'open' && args.command !== 'export') return
   const repo = args.path ? repositoryInput(args.path) : undefined
