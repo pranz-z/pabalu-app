@@ -84,3 +84,8 @@ export async function invalid(){const recent = db.$with('r').as(db.select().from
   expect(get('invalid').reads).toEqual([])
   expect(get('invalid').unknowns.length).toBeGreaterThan(0)
 })
+
+test('Promise.all consumes direct builders while a nested object stays unexecuted', async () => {
+  const get = await features(`export async function parallel() { await Promise.all([Promise.resolve(1),db.update(users).set({id:1}),{pending:db.delete(posts)}]) }`)
+  expect(get('parallel').writes).toEqual([{model:'users',op:'update',conditional:false}])
+})
