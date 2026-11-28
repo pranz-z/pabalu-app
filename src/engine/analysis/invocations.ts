@@ -7,7 +7,7 @@ import { errorBuiltins, functionScope, functionValue, parameterValue } from './b
 import { isModelQuery, prismaCall } from './queries.js'
 import { postgresFactory } from '../project/stack.js'
 import { drizzleFactory, expressionHelper } from '../drizzle/client.js'
-import { drizzleCall, drizzleQueryCall, embedded } from '../drizzle/queries.js'
+import { drizzleCall, drizzleQueryCall, embedded, relationalQuery } from '../drizzle/queries.js'
 import { postgresCall, observePostgres } from './postgres.js'
 import { factoryExport } from '../project/supabase.js'
 import { newClient, sendArguments, sendValue, supabaseCall, supabaseMember } from './supabase.js'
@@ -20,6 +20,16 @@ const authKeys = new Set(['auth','signIn','signOut','handlers'])
 
 export function member(walk: Walker, receiver: Value, key: string | undefined, site: AstNode, frame: Frame, read = true): Frame[] {
   if (receiver.kind === 'drizzle-table') return [settle(frame,data)]
+  if (receiver.kind === 'drizzle' && key === 'query') {
+    walk.covered.add(site)
+    return [settle(frame,{kind:'drizzle-relations',client:receiver})]
+  }
+  if (receiver.kind === 'drizzle-relations') {
+    walk.covered.add(site)
+    const schema = receiver.client.schema
+    const resolved = schema && key ? walk.member(schema,key,site,frame) : [settle(frame,unknown)]
+    return resolved.map(path => settle(path,{kind:'drizzle-relational',sqlite:receiver.client.sqlite,model:path.value.kind === 'drizzle-table' ? path.value.model : undefined}))
+  }
   if (receiver.kind === 'drizzle' || receiver.kind === 'drizzle-query') {
     walk.covered.add(site)
     return [settle(frame,{kind:'method',receiver,name:key ?? '[dynamic]'})]
@@ -113,6 +123,12 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
 
 export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode, frame: Frame, observe: boolean, receiver?: Value, construct = false): Frame[] {
   if (!isModelQuery(walk,target)) walk.otherInvocations.add(site)
+  if (target.kind === 'external' && target.module === 'drizzle-orm' && target.name === 'sql') {
+    walk.covered.add(site)
+    walk.rawSqlCovered.add(site)
+    walk.report(site,"Pabalu doesn't follow Drizzle raw SQL",frame)
+    return [settle(frame,{kind:'drizzle-sql'})]
+  }
   if (target.kind === 'external' && expressionHelper(target.module,target.name)) {
     const queries = args.flatMap(arg => embedded(arg,frame))
     walk.covered.add(site)
@@ -152,7 +168,12 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
   if (target.kind === 'class' && construct) return instantiate(walk, target, args, site, frame)
   if (target.kind === 'method') {
     const { receiver: base, name } = target
-    if (base.kind === 'drizzle') return drizzleCall(walk,base,name,args,site,frame)
+    if (base.kind === 'drizzle') return drizzleCall(walk,base,name,args,site,frame,observe)
+    if (base.kind === 'drizzle-relational') return relationalQuery(walk,base,name,args,site,frame)
+    if (base.kind === 'drizzle-cte-name' && name === 'as' && args[0]?.kind === 'drizzle-query' && args[0].op === 'select') {
+      walk.covered.add(site)
+      return [settle(frame,{kind:'drizzle-cte',query:args[0]})]
+    }
     if (base.kind === 'drizzle-query') return drizzleQueryCall(walk,base,name,args,site,frame,observe)
     if (base.kind === 'map') {
       const [key, stored] = args

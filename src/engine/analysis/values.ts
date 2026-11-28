@@ -20,7 +20,12 @@ export type Value =
   | { kind: 'jsx'; site: Node; target?: Value; react?: string; props: Map<string, Value>; children: Value[]; open: boolean }
   | { kind: 'namespace'; node: import('ts-morph').SourceFile }
   | { kind: 'client' }
-  | { kind: 'drizzle'; sqlite: boolean; transaction?: boolean; schema?: Value }
+  | { kind: 'drizzle'; sqlite: boolean; transaction?: boolean; schema?: Value; ctes?: Value[] }
+  | { kind: 'drizzle-relations'; client: Extract<Value,{kind:'drizzle'}> }
+  | { kind: 'drizzle-relational'; model?: string; sqlite: boolean }
+  | { kind: 'drizzle-cte-name' }
+  | { kind: 'drizzle-cte'; query: import('../drizzle/queries.js').Builder }
+  | { kind: 'drizzle-sql' }
   | { kind: 'drizzle-table'; model: string }
   | import('../drizzle/queries.js').Builder
   | { kind: 'drizzle-expression'; queries: import('../drizzle/queries.js').Builder[] }
