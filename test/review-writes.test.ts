@@ -17,6 +17,11 @@ test('transaction groups and failed writes do not contribute',()=>{
   caught.edges[1].label='catch'
   expect(rows(caught)).toEqual([])
 })
+test('exclude ambiguous SQL transaction membership and optional side effects',()=>{
+  expect(rows(feature([entry,{...a,postgres:true},{...b,postgres:true}]))).toEqual([])
+  const writes=[{model:'A',op:'update',conditional:true},{model:'B',op:'create',conditional:false}]
+  expect(rows(feature([entry,{...a,op:'update'},{...b,op:'create'}],undefined,{writes}))).toEqual([])
+})
 test('all unknown locations are included when the feature writes',()=>{
   const unknowns=[{file:'a.ts',line:10,reason:'opaque'},{file:'b.ts',line:20,reason:'dynamic'}]
   const review=reviewProject(facts(feature([entry,a],undefined,{unknowns,writes:[{model:'A',op:'create',conditional:false}]})))

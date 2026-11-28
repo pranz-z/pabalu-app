@@ -21,7 +21,7 @@ export function authFinding(feature: Feature, middleware: boolean, nextApp: bool
     if (seen.has(node.id)) continue
     seen.add(node.id)
     if (signIn(feature,node)) continue
-    if (node.kind === 'write') {
+    if (node.kind === 'write' && !(node.model === 'Supabase Auth' && node.op === 'auth')) {
       const evidence = [stepEvidence(feature,node),stepEvidence(feature,entry)]
       const caveats = ['The action may be intentionally public.']
       if (middleware) caveats.push('This project has middleware that Pabalu does not trace.')
