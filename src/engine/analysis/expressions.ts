@@ -45,7 +45,7 @@ function expression(walk: Walker, input: AstNode, frame: Frame, observe: boolean
   const fn = functionNode(node)
   if (fn) return [settle(frame, functionValue(fn,frame))]
   if (Node.isClassExpression(node)) return [settle(frame, {kind:'class',node})]
-  if (Node.isAwaitExpression(node)) return walk.eval(node.getExpression(), frame, true).flatMap(path => walk.observe(path))
+  if (Node.isAwaitExpression(node)) return walk.eval(node.getExpression(), frame, true).flatMap(path => walk.observe(path,node))
   if (Node.isConditionalExpression(node)) {
     return walk.eval(node.getCondition(), frame).flatMap(path => path.kind !== 'next' ? [path] :
       walk.branch(node.getCondition(), path, truth(path.value), yes => {
