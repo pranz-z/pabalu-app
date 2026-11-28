@@ -30,7 +30,7 @@ const lineOf = (text: string, needle: string) => {
 }
 
 /** Turns the config files and sources into what they say about hosting, database, services and variable names. Values are never read. */
-export function readInfrastructure(sources: ReadonlyMap<string, string>, config: ReadonlyMap<string, string>, stack: StackDetection[] = []): Infrastructure {
+export function readInfrastructure(sources: ReadonlyMap<string, string>, config: ReadonlyMap<string, string>, stack: StackDetection[] = [], drizzle?: InfraItem): Infrastructure {
   const merge = <T extends InfraItem>(map: Map<string, T>, item: T) => {
     const known = map.get(item.id)
     if (known) known.evidence.push(...item.evidence)
@@ -55,6 +55,7 @@ export function readInfrastructure(sources: ReadonlyMap<string, string>, config:
   }
 
   const database = new Map<string, InfraItem>()
+  if (drizzle) merge(database,drizzle)
   for (const [file, text] of [...sources].sort(([a], [b]) => a.localeCompare(b))) {
     if (!file.endsWith('.prisma')) continue
     const provider = /datasource\s+\w+\s*\{[^}]*?provider\s*=\s*"(\w+)"/s.exec(text)?.[1]

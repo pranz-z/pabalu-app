@@ -26,6 +26,7 @@ export interface ScanOptions {
 
 /** Part of a scan, for features whose index is kept. */
 export interface ShardResult {
+  drizzleDatabase?: import('../shared/index.js').InfraItem
   facts: ProjectFacts
   /** Entries this part analysed, including ones dropped from the features. */
   ran: string[]
@@ -46,13 +47,14 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
       // A worker that fails or can't start leaves the scan to this thread.
     }
   }
-  return withInfrastructure(finish(await analyze(files, [...diagnostics], () => true)), files, config, others)
+  return withInfrastructure(await analyze(files, [...diagnostics], () => true), files, config, others)
 }
 
 /** Config files never reach the feature analysis. The reader runs once, after it, in this thread. */
-function withInfrastructure(facts: ProjectFacts, files: ReadonlyMap<string, string>, config: ReadonlyMap<string, string>, others: string[]) {
+function withInfrastructure(result: ShardResult, files: ReadonlyMap<string, string>, config: ReadonlyMap<string, string>, others: string[]) {
+  const facts = finish(result)
   facts.reviewEvidenceVersion = 1
-  facts.infrastructure = readInfrastructure(files, config, facts.stack)
+  facts.infrastructure = readInfrastructure(files, config, facts.stack, result.drizzleDatabase)
   facts.pipeline = readPipeline(files, config)
   if (others.length) facts.unparsedFiles = others
   return facts
@@ -71,7 +73,7 @@ function workerCount(files: ReadonlyMap<string, string>, requested: number | und
   return Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2), Math.floor(sources / 40)))
 }
 
-async function inWorkers(files: Map<string, string>, diagnostics: ProjectFacts['diagnostics'], count: number): Promise<ProjectFacts> {
+async function inWorkers(files: Map<string, string>, diagnostics: ProjectFacts['diagnostics'], count: number): Promise<ShardResult> {
   const shared = [...files]
   const parts = await Promise.all(Array.from({ length: count }, (_, shard) => new Promise<ShardResult>((resolve, reject) => {
     const worker = new Worker(new URL('./shard.js', import.meta.url), { workerData: { files: shared, diagnostics, shard, count } })
@@ -89,7 +91,7 @@ async function inWorkers(files: Map<string, string>, diagnostics: ProjectFacts['
     .sort((a, b) => a.at - b.at).map(item => item.feature)
   const symbolHashes = { ...first.facts.symbolHashes }
   for (const part of parts) for (const id of part.ran) symbolHashes[id] = part.facts.symbolHashes[id]
-  return finish({ ...first, facts: { ...first.facts, features: [...features, ...first.facts.features.slice(first.index.length)], symbolHashes } })
+  return { ...first, facts: { ...first.facts, features: [...features, ...first.facts.features.slice(first.index.length)], symbolHashes } }
 }
 
 /** Runs in a worker: the part of a scan whose entries fall in this shard. */
@@ -190,6 +192,10 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   detectUnsupported(project.getSourceFiles(), diagnostics)
   return {
     ran, index: shown.map(item => item.at),
+    ...(drizzle?.dialect && drizzle.dialectEvidence && {drizzleDatabase: {
+      id:'drizzle:' + drizzle.dialect, label:({postgresql:'PostgreSQL',sqlite:'SQLite',mysql:'MySQL',turso:'Turso'})[drizzle.dialect] + ' via Drizzle',
+      evidence:[drizzle.dialectEvidence],
+    }}),
     facts: {
       features: [...shown.map(item => item.feature), ...(extras ? laravel?.features ?? [] : [])], models: [...models, ...(laravel?.models ?? [])],
       declaredRelations, possibleRelations, pages, schemaFiles: [...schemaFiles, ...(laravel?.schemaFiles ?? [])],

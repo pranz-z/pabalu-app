@@ -149,5 +149,5 @@ export function readDrizzleSchema(project: Project, _files: ReadonlyMap<string,s
     const candidates = models.filter(m => [stem,stem+'s',...(/^(author|owner|creator|reporter|assignee)$/.test(stem) ? ['user','users'] : [])].includes(m.name.toLowerCase()))
     if (candidates.length === 1) possibleLinks.push({file:field.file,line:field.line,from:model.name,field:field.name,to:candidates[0].name})
   }
-  return {models,relations,possibleLinks,tables,relationMap,dialect:config.dialect, schemaFiles:[...schemaFiles],symbolHashes}
+  return {models,relations,possibleLinks,tables,relationMap,dialect:config.dialect, dialectEvidence:config.evidence, schemaFiles:[...schemaFiles],symbolHashes}
 }
