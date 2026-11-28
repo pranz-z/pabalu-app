@@ -54,6 +54,20 @@ Pabalu opens in its own window when Chrome or Edge is installed, and closing tha
 - **Learn** shows what happens, the ordered steps and their source locations, then recorded decisions. Use System to see the areas of the app and which data each one shows or saves, then open an area to see its pages and tables, and open a page to see its data flow, Database to inspect relations, and Unknowns to see effects the scanner could not resolve. Expand a folded helper to see its supporting steps.
 - **Design** lets you draft changes and attach notes. The database, infrastructure and pipeline diagrams, each open area of the system view, a page's data flow, the structure diagram and a feature's steps, open in an editor like draw.io: drag shapes from a palette, draw lines between boxes, rename by typing, undo and redo. Nothing is written to your project. A connected agent can build the plan, or you can build it yourself and mark it done by hand, and export the plan as a checklist. Moving a box saves its position. Review drafts and agent proposals in the local app, then mark the changes you want an agent to see as ready. Rescan after editing the project to check the result.
 
+## Review a project
+
+Open **Architecture → Review** in Learn or Design for a ranked structure check. Start with **Open** to inspect the feature step, schema field, infrastructure setting or pipeline behind a finding. Each row explains when the behavior might be fine. Choose **Accept** and optionally add a note after checking it. Accepted findings stay folded on later scans while their IDs and evidence locations match. Acceptance is stored per user and project, including for GitHub projects. HTML exports show the findings read-only.
+
+Review checks sign-in before writes, writes across tables, writes with unknown effects, possible database links, environment variable names and CI test scripts. The header reports partially read features. Security scanning, application logic, UI and test quality are outside its scope.
+
+```sh
+pabalu review ./app
+pabalu review https://github.com/owner/repo --json
+pabalu review ./app -o review.md --fail-on writes-outside-transaction
+```
+
+A completed report exits 0 by default. A matching `--fail-on` check exits 1. The Markdown and JSON reports include accepted findings because acceptance belongs to the local reviewer. [Measured results and source audit](docs/review-validation.md)
+
 ## Connect your agent
 
 1. Run `node dist/cli/index.js init "/path/to/project"` from this checkout and review the proposed setup before confirming. The command merges a project-level `.mcp.json` and a rule in `AGENTS.md`. It preserves unrelated entries and custom MCP settings.
@@ -67,6 +81,8 @@ Pabalu opens in its own window when Chrome or Edge is installed, and closing tha
 For an existing AI-built project, open it locally, connect your agent, and try this prompt.
 
 > Use Pabalu's `get_map` to find the main features and `get_feature` to explain the ones that write to the database. Walk me through each feature in plain language, cite the file and line for important steps, and point out unknown effects. Use `record_decision` for any inferred design reasons and state what you're unsure about. Leave the source unchanged.
+
+`get_review` returns the ranked static findings, evidence locations and coverage limits for the connected agent. Repository text is labeled untrusted.
 
 `get_feature` returns one feature at a time. Its nodes reference call frames through `frameIds`, which index the feature's `frameTable`.
 
