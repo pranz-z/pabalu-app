@@ -20,6 +20,7 @@ export async function other() { return drizzle().custom() }`,
   const reasons = (name: string) => facts.features.find(f => f.name === name)!.unknowns.map(u => u.reason).join(' ')
   expect(reasons('probe')).toContain('Unknown Drizzle client method custom')
   expect(reasons('escape')).toMatch(/may reach.*client/i)
+  expect(reasons('escape')).not.toContain('Prisma')
   expect(reasons('expression')).toBe('')
   expect(reasons('other')).not.toContain('Drizzle')
 })
