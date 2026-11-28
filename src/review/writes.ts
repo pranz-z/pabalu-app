@@ -1,0 +1,48 @@
+import { framesFor, type Feature, type FlowNode } from '../shared/index.js'
+import { graphOf, stepEvidence } from './flow.js'
+import { findingId, type Finding } from './types.js'
+
+function outsideTransaction(f: Feature, notes: string[]): Finding[] {
+  const direct = f.nodes.filter(n => n.kind === 'write' && n.model && !n.via && !n.transactionKey
+    && !framesFor(f,n).some(frame => frame.boundary === 'transaction'))
+  if (new Set(direct.map(n => n.model)).size < 2) return []
+  if (f.nodes.some(n => n.transactionSize !== undefined)) {
+    notes.push(f.id + ': batch transaction membership unavailable.')
+    return []
+  }
+  const eligible = new Set(direct)
+  const failed = new Set(f.edges.filter(e => e.label === 'catch' || e.label === 'query failed').map(e => e.from + ':' + e.to))
+  const {entry,next} = graphOf(f)
+  if (!entry) return []
+  // Paths with the same current node and first successful write have equivalent witnesses.
+  const pending: {at: FlowNode; first?: FlowNode}[] = [{at:entry}]
+  const seen = new Set<string>()
+  for (let i=0; i<pending.length; i++) {
+    if (i >= 20000) { notes.push(f.id + ': too many paths to check transactions.'); return [] }
+    const {at,first} = pending[i]
+    const key = JSON.stringify([at.id,first?.id])
+    if (seen.has(key)) continue
+    seen.add(key)
+    const successors = next.get(at.id) ?? []
+    const wrote = eligible.has(at)
+    if (first && wrote && first.model !== at.model && (!successors.length || successors.some(n=>!failed.has(at.id+':'+n.id)))) {
+      const evidence = [stepEvidence(f,first),stepEvidence(f,at)]
+      return [{ check:'writes-outside-transaction',id:findingId('writes-outside-transaction',f.id+':'+first.model+':'+at.model,evidence[0]),
+        title:'Check separate writes to '+first.model+' and '+at.model, explanation:'One path writes to both tables outside a recorded transaction.',
+        mightBeFine:'The writes may be independent, or a failure halfway may be harmless.',evidence }]
+    }
+    for (const n of successors) pending.push({ at:n, first:first ?? (wrote && !failed.has(at.id+':'+n.id) ? at : undefined) })
+  }
+  return []
+}
+
+export function writeFindings(feature: Feature, notes: string[]): Finding[] {
+  const result = outsideTransaction(feature,notes)
+  if (!feature.writes.length || !feature.unknowns.length) return result
+  const bySite = new Map(feature.nodes.filter(n => n.kind === 'unknown').map(n => [n.file+':'+n.line,n.id]))
+  const evidence = feature.unknowns.map(u => ({file:u.file,line:u.line,feature:feature.id,node:bySite.get(u.file+':'+u.line)}))
+  result.push({check:'write-with-unknowns',id:findingId('write-with-unknowns',feature.id,evidence[0]),
+    title:'Check unresolved effects in '+feature.name,explanation:'The feature writes data and has calls Pabalu could not fully read.',
+    mightBeFine:'The unresolved code may have no additional database effects.',evidence})
+  return result
+}
