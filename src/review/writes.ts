@@ -3,7 +3,9 @@ import { graphOf, stepEvidence } from './flow.js'
 import { findingId, type Finding } from './types.js'
 
 function outsideTransaction(f: Feature, notes: string[]): Finding[] {
-  const direct = f.nodes.filter(n => n.kind === 'write' && n.model && !n.via && !n.transactionKey
+  const conditional = new Set(f.writes.filter(w => w.conditional && !w.attempt).map(w => JSON.stringify([w.model,w.op])))
+  const direct = f.nodes.filter(n => n.kind === 'write' && n.model && !n.via && !n.transactionKey && !n.postgres
+    && !conditional.has(JSON.stringify([n.model,n.op]))
     && !framesFor(f,n).some(frame => frame.boundary === 'transaction'))
   if (new Set(direct.map(n => n.model)).size < 2) return []
   if (f.nodes.some(n => n.transactionSize !== undefined)) {

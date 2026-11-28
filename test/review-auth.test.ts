@@ -32,6 +32,9 @@ test('recognizes only recorded Supabase auth reads; names middleware and access 
     expect(findings(feature([entry,node('external',2,{call:{module:'supabase',name:'auth.'+name}}),write]))).toEqual([])
   expect(findings(feature([entry,node('external',2,{call:{module:'other',name:'auth.getUser'}}),write]))).toHaveLength(1)
 })
+test('Supabase session operations alone do not prompt a table-write sign-in review',()=>{
+  expect(findings(feature([entry,node('write',2,{model:'Supabase Auth',op:'auth',attempt:true})]))).toEqual([])
+})
 test('workshop sample matches the hand-read sign-in check list', async () => {
   const review=reviewProject(await scanProject('sample'))
   expect(review.findings.filter(f=>f.check==='write-without-auth').map(f=>f.evidence[0].feature)).toEqual([
