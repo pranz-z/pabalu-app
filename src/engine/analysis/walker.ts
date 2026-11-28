@@ -16,6 +16,7 @@ import { bindPattern, resolveDeclaration } from './bindings.js'
 import { alternatives, capabilities, clone, empty, hasPendingEdge, settle, unknown, type Frame, type Value } from './values.js'
 
 export interface Context {
+  drizzle?: ReturnType<typeof import('../drizzle/schema.js').readDrizzleSchema>
   models: Map<string, Model>
   generated: Set<string>
   globals: Map<string, Node[]>

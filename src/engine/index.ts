@@ -126,6 +126,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   const schemaHashes = { ...prisma.symbolHashes, ...supabase.symbolHashes, ...postgres?.symbolHashes, ...drizzle?.symbolHashes }
   const { entries, pages, symbolHashes } = discoverEntries(project)
   const analysis = context(project, prisma.models, generated, supabase, enabled.has('supabase'), postgres)
+  analysis.drizzle = drizzle
   const sweep = createSweep(project, generated)
   const sourceHashes = new Map<string, string>()
   const fingerprint = (file: string) => {
@@ -208,7 +209,7 @@ function detectUnsupported(sources: import('ts-morph').SourceFile[], diagnostics
       if (!imported) return
       const module = imported.module
       const name = root ? accessedKey(target) ?? imported.name : imported.name
-      const unknownOrm = /^(?:drizzle-orm(?:\/|$)|typeorm$|sequelize$|@mikro-orm\/|mongoose$|knex$)/.test(module) &&
+      const unknownOrm = /^(?:typeorm$|sequelize$|@mikro-orm\/|mongoose$|knex$)/.test(module) &&
         /^(?:drizzle|DataSource|Sequelize|MikroORM|connect|createConnection|createPool|default|knex)$/.test(name)
       const framework = /^(?:express|fastify|koa|@nestjs\/core|@sveltejs\/kit|nuxt|hono)$/.test(module) &&
         /^(?:default|fastify|Hono|NestFactory|create|defineNuxtConfig)$/.test(name)

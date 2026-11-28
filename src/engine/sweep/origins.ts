@@ -1,6 +1,8 @@
 import { Node, SyntaxKind, type Project } from 'ts-morph'
 import { annotatedTransaction, prismaModule } from '../project/prisma.js'
 import { annotatedClient, factoryReference, usesSupabase } from '../project/supabase.js'
+import { importedFactory } from '../project/supabase.js'
+import { drizzleFactory } from '../drizzle/client.js'
 import { chainMethods } from '../analysis/supabase-methods.js'
 import { accessedKey, bindingSource, functionNode, importSite, isWriteOperator, references, staticKey, unwrap } from '../project/syntax.js'
 
@@ -106,6 +108,7 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
         const awaited = Node.isAwaitExpression(node)
         if (Node.isAwaitExpression(node)) node = unwrap(node.getExpression())
         if (supabase && Node.isParameterDeclaration(node) && annotatedClient(node)) return true
+        if (Node.isCallExpression(node) && importedFactory(node.getExpression(),drizzleFactory)) return true
         if (supabase && (Node.isCallExpression(node) || Node.isNewExpression(node)) && factoryReference(node.getExpression())) return true
         if (Node.isParameterDeclaration(node) &&
             (transactionParameters.has(node) || annotatedTransaction(node,generated))) return true
