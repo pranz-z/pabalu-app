@@ -63,6 +63,12 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
     await expect(run(process.execPath,[cli,'review',resolve('sample'),'--fail-on','write-without-auth'])).rejects.toMatchObject({code:1,stdout:expect.stringContaining('# Structure check')})
     const expectedReview=reviewProject(await scanProject(root))
     expect((await call('get_review')).structuredContent).toMatchObject({trust:'untrusted',...expectedReview})
+    for (const path of ['review','review/accept']) {
+      const response=await fetch(server.origin+'/api/'+path,{method:path==='review'?'GET':'POST',headers:{Origin:server.origin}})
+      expect(response.status).toBe(403)
+    }
+    expect((await http('review')).data.review).toMatchObject(expectedReview)
+    expect((await http('review/accept',{project:'outdated',id:'missing'})).status).toBe(409)
     const feature = 'app/api/books/route.ts#GET'
     const map = await call('get_map')
     expect(map.structuredContent).toMatchObject({ trust: 'untrusted', features: expect.arrayContaining([expect.objectContaining({ id: feature })]), tables: [{ name: 'Book' }], unexplained: expect.any(Array) })
