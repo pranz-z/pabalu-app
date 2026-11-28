@@ -7,7 +7,7 @@ import { errorBuiltins, functionScope, functionValue, parameterValue } from './b
 import { isModelQuery, prismaCall } from './queries.js'
 import { postgresFactory } from '../project/stack.js'
 import { drizzleFactory, expressionHelper } from '../drizzle/client.js'
-import { drizzleCall, drizzleQueryCall, embedded, relationalQuery } from '../drizzle/queries.js'
+import { drizzleCall, drizzleQueryCall, embedded, executeDrizzle, relationalQuery } from '../drizzle/queries.js'
 import { postgresCall, observePostgres } from './postgres.js'
 import { factoryExport } from '../project/supabase.js'
 import { newClient, sendArguments, sendValue, supabaseCall, supabaseMember } from './supabase.js'
@@ -123,6 +123,17 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
 
 export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode, frame: Frame, observe: boolean, receiver?: Value, construct = false): Frame[] {
   if (!isModelQuery(walk,target)) walk.otherInvocations.add(site)
+  if (walk.context.drizzle && target.kind === 'method' && target.name === 'all' && target.receiver.kind === 'builtin' && target.receiver.name === 'Promise') {
+    const list = args[0]
+    if (list?.kind === 'array' && !list.open && !frame.objects.has(list) && list.entries.some(item => item.kind === 'drizzle-query')) {
+      let paths = [frame]
+      for (const item of list.entries) if (item.kind === 'drizzle-query') {
+        paths = paths.flatMap(path => path.kind === 'next' ? executeDrizzle(walk,item,path) : [path])
+      }
+      const rest: Value = {kind:'array',entries:list.entries.map(item => item.kind === 'drizzle-query' ? data : item)}
+      return paths.flatMap(path => path.kind === 'next' ? invoke(walk,target,[rest],site,path,observe) : [settle({...path,kind:'next'},promise(path,path.value,true))])
+    }
+  }
   if (target.kind === 'external' && target.module === 'drizzle-orm' && target.name === 'sql') {
     walk.covered.add(site)
     walk.rawSqlCovered.add(site)
