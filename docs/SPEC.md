@@ -77,6 +77,22 @@ next-auth rule: `auth` and `signOut` run only `callbacks` and `events`. `signIn`
 ### Flows
 Ordered steps with file and line: entry, check (condition text from code), stop (throw message or redirect target), read, write, transaction, external, unknown. Branches have labelled edges. A caught throw shows where it lands. Main-steps detail may fold steps but never hides a write, stop or unknown.
 
+## Review mode
+
+Review derives a deterministic report from existing project facts. It ranks checks in the order below, then orders findings by first evidence file and line. Each finding includes its evidence, a reason to check, and when the behavior might be fine. The header names the excluded review areas and counts features with unresolved effects.
+
+| Check | Evidence |
+|---|---|
+| `write-without-auth` | The first write reachable from a person-triggerable entry without a recognized sign-in call, plus the entry. Recognizes auth frames, NextAuth auth and Supabase getUser/getSession/getClaims. Skips renders and virtual Auth operations. Middleware is untraced and Supabase access rules can protect writes. |
+| `writes-outside-transaction` | A pair of direct writes to distinct tables on the same path outside a recorded transaction. Excludes database-side writes, failed writes on catch edges, PostgreSQL operations with uncertain transaction membership, and optional non-attempt operations. Ambiguous batches or excessive traversal get coverage notes. |
+| `write-with-unknowns` | Every recorded unknown location in a feature with a known write. |
+| `public-variable-looks-secret` | Source files reading a public variable whose name contains SECRET, PRIVATE or PASSWORD, or ends in _KEY or _TOKEN. Exempts the NEXT_PUBLIC_ names for SUPABASE_ANON_KEY, SUPABASE_PUBLISHABLE_KEY, STRIPE_PUBLISHABLE_KEY, POSTHOG_KEY, RECAPTCHA_SITE_KEY and GOOGLE_MAPS_API_KEY. |
+| `unenforced-link` | Schema location of each inferred possible relation. |
+| `variable-not-listed` | Recorded read sites by filename, where the name is absent from example-file facts. Exempts NODE_ENV, VERCEL, VERCEL_ENV, VERCEL_URL, VERCEL_GIT_COMMIT_SHA, CI, PORT and NEXT_RUNTIME. |
+| `ci-skips-tests` | The test script in package.json and recorded workflow files when none directly invokes it. Unreadable workflows make this check inconclusive. Other CI services and wrappers may run tests. |
+
+File-only evidence opens line 1 with an explicit file-start label. Variable values are never part of the report. Stable finding IDs combine the check, subject and first source location. Accept stores an optional note outside the project. CLI, MCP and offline HTML present static findings independently of personal acceptance. [Validation](review-validation.md)
+
 ## Explanations without AI
 
 | Layer | Source |
@@ -185,6 +201,7 @@ Each change stores a hash of what it was based on. "Matches code" is only for st
 
 | Tool | Does |
 |---|---|
+| `get_review` | Static structure findings, evidence and limits |
 | `get_map` | Features, tables, unknowns, unexplained code |
 | `get_feature` | One flow with sources and decisions |
 | `list_changes` | Ready changes as before/after with file and line |
