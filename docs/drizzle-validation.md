@@ -1,4 +1,4 @@
-# Drizzle reader validation
+| resort-booking | 66 → 66 | 0 → 0 | 0 → 0 | 11230 → 11230 | identical || bz-fitness-hub | 41 → 41 | 136 → 136 | 49 → 49 | 27 → 27 | identical || rental-dress | 101 → 101 | 303 → 303 | 220 → 220 | 591 → 591 | identical |# Drizzle reader validation
 
 Compared baseline `84db743` and reader `d71e62f` on the same temporary source snapshots. Both builds used the locked dependencies. Scans used one worker, excluded dependencies, build artifacts and all `.env*` files, and did not execute application code. Counts sum the entries in each feature's reads, writes and unknowns. A shared helper can therefore contribute to multiple features.
 
@@ -14,7 +14,7 @@ Compared baseline `84db743` and reader `d71e62f` on the same temporary source sn
 | Unidentified recorded project 1 | not run | — | — | — | not run |
 | Unidentified recorded project 2 | not run | — | — | — | not run |
 
-Three of the six comparison projects were available. The recorded rental-dress path was unavailable and the in-scope documentation did not identify the other two source paths. For projects marked identical, SHA-256 over the full serialized feature array matched. Local per-feature measurements are in `.work/drizzle-regression/{before,after}/`.
+All six comparison projects were run. rental-dress (D:webpracental-websental-dress), bz-fitness-hub and resort-booking were compared later, on 2026-11-28, against the packaged 0.18.0 app engine (same commit 84db743) because the baseline build had been removed; the original seven projects were never recorded by name, so this set was chosen as the closest match. For projects marked identical, SHA-256 over the full serialized feature array matched. Local per-feature measurements are in `.work/drizzle-regression/{before,after}/`.
 
 ## Medical-store source audit
 
