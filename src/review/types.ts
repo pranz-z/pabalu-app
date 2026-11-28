@@ -20,6 +20,7 @@ export interface Finding {
   evidence: Evidence[]
 }
 export interface Review {
+  notes: string[]
   findings: Finding[]
   notChecked: string[]
   partiallyRead: number

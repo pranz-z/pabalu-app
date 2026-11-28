@@ -1,3 +1,4 @@
+import { writeFindings } from './writes.js'
 import { authFinding } from './auth.js'
 import type { ProjectFacts } from '../shared/index.js'
 import { checks, type Finding, type Review } from './types.js'
@@ -11,6 +12,9 @@ export function orderFindings(findings: Finding[]) {
 
 export function reviewProject(facts: ProjectFacts): Review {
   const hasMiddleware = Boolean(facts.infrastructure?.middleware || facts.schemaFiles?.some(file => /^(src\/)?middleware\.[jt]s$/.test(file)))
-  return { findings: orderFindings(facts.features.flatMap(f => authFinding(f,hasMiddleware,Boolean(facts.stack?.some(s => s.id === 'nextjs'))))), hasMiddleware, partiallyRead: facts.features.filter(f => f.unknowns.length).length,
+  const notes: string[] = []
+  const nextApp = Boolean(facts.stack?.some(s => s.id === 'nextjs'))
+  const findings = facts.features.flatMap(f => [...authFinding(f,hasMiddleware,nextApp), ...writeFindings(f,notes)])
+  return { findings: orderFindings(findings), notes, hasMiddleware, partiallyRead: facts.features.filter(f => f.unknowns.length).length,
     notChecked: ['security scanning', 'logic', 'UI', 'tests'] }
 }
