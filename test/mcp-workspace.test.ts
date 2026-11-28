@@ -8,6 +8,8 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { expect, test } from 'vitest'
 import type { openServer as OpenServer } from '../src/server/index.js'
 import { defaults } from '../src/shared/preferences.js'
+import { reviewProject } from '../src/review/index.js'
+import { scanProject } from '../src/engine/index.js'
 import { fixture } from './fixture.js'
 
 test('HTTP and a real stdio client share fresh states and reject forged trust', async () => {
@@ -50,10 +52,17 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
     await client.connect(transport)
     expect(client.getInstructions()).toMatch(/list_changes.*check_changes.*record_decision/s)
     expect((await client.listTools()).tools.map(tool => tool.name).sort()).toEqual([
-      'add_ai_facts', 'check_changes', 'get_feature', 'get_gaps', 'get_infrastructure', 'get_map', 'get_page_flow', 'get_pipeline', 'get_sequence', 'get_structure', 'get_system', 'list_ai_facts', 'list_changes', 'move_page', 'name_area', 'name_group', 'propose_change', 'record_decision', 'remove_ai_facts',
+      'add_ai_facts', 'check_changes', 'get_feature', 'get_gaps', 'get_infrastructure', 'get_map', 'get_page_flow', 'get_pipeline', 'get_review', 'get_sequence', 'get_structure', 'get_system', 'list_ai_facts', 'list_changes', 'move_page', 'name_area', 'name_group', 'propose_change', 'record_decision', 'remove_ai_facts',
     ])
 
     const call = async (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args })
+    const run = promisify(execFile)
+    const keyed = await run(process.execPath,[cli,'review',resolve('sample'),'--json','--fail-on','ci-skips-tests'])
+    expect(JSON.parse(keyed.stdout).findings.map((f: {check:string})=>f.check)).toEqual([
+      'write-without-auth','write-without-auth','write-without-auth','unenforced-link'])
+    await expect(run(process.execPath,[cli,'review',resolve('sample'),'--fail-on','write-without-auth'])).rejects.toMatchObject({code:1,stdout:expect.stringContaining('# Structure check')})
+    const expectedReview=reviewProject(await scanProject(root))
+    expect((await call('get_review')).structuredContent).toMatchObject({trust:'untrusted',...expectedReview})
     const feature = 'app/api/books/route.ts#GET'
     const map = await call('get_map')
     expect(map.structuredContent).toMatchObject({ trust: 'untrusted', features: expect.arrayContaining([expect.objectContaining({ id: feature })]), tables: [{ name: 'Book' }], unexplained: expect.any(Array) })
