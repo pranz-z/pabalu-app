@@ -20,6 +20,8 @@ export type Value =
   | { kind: 'jsx'; site: Node; target?: Value; react?: string; props: Map<string, Value>; children: Value[]; open: boolean }
   | { kind: 'namespace'; node: import('ts-morph').SourceFile }
   | { kind: 'client' }
+  | { kind: 'drizzle'; sqlite: boolean; transaction?: boolean; schema?: Value }
+  | { kind: 'drizzle-table'; model: string }
   | { kind: 'delegate'; model?: string }
   | { kind: 'operation'; model?: string; name: string; client?: boolean }
   | { kind: 'map' }
@@ -99,7 +101,7 @@ export function capabilities(value: Value, frame: Frame, seen = new Set<Value>()
   seen.add(value)
   if (value.kind === 'alternatives') return value.items.some(item => capabilities(item,frame,seen))
   if (value.kind === 'promise') return capabilities(value.value,frame,seen)
-  if (value.kind === 'client' || value.kind === 'delegate' || value.kind === 'operation' || value.kind === 'supabase' || value.kind === 'postgres' || value.kind === 'postgres-query') return true
+  if (value.kind === 'drizzle' || value.kind === 'client' || value.kind === 'delegate' || value.kind === 'operation' || value.kind === 'supabase' || value.kind === 'postgres' || value.kind === 'postgres-query') return true
   if (value.kind === 'external') return !!value.risk || factoryExport(value.module, value.name) || !!postgresFactory(value.module, value.name)
   if (value.kind === 'method') return capabilities(value.receiver, frame, seen)
   if (value.kind === 'fn' && (value.closure?.size || value.receiver || value.bound?.length)) {

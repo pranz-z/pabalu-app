@@ -6,6 +6,7 @@ import { joinValues } from './join.js'
 import { errorBuiltins, functionScope, functionValue, parameterValue } from './bindings.js'
 import { isModelQuery, prismaCall } from './queries.js'
 import { postgresFactory } from '../project/stack.js'
+import { drizzleFactory } from '../drizzle/client.js'
 import { postgresCall, observePostgres } from './postgres.js'
 import { factoryExport } from '../project/supabase.js'
 import { newClient, sendArguments, sendValue, supabaseCall, supabaseMember } from './supabase.js'
@@ -17,6 +18,11 @@ const arrayMutators = new Set(['push','unshift','splice','fill'])
 const authKeys = new Set(['auth','signIn','signOut','handlers'])
 
 export function member(walk: Walker, receiver: Value, key: string | undefined, site: AstNode, frame: Frame, read = true): Frame[] {
+  if (receiver.kind === 'drizzle-table') return [settle(frame,data)]
+  if (receiver.kind === 'drizzle') {
+    walk.covered.add(site)
+    return [settle(frame,{kind:'method',receiver,name:key ?? '[dynamic]'})]
+  }
   if (receiver.kind === 'supabase') return supabaseMember(walk, receiver.ref, key, site, frame)
   if (receiver.kind === 'client' || receiver.kind === 'delegate') {
     walk.covered.add(site)
@@ -106,6 +112,11 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
 
 export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode, frame: Frame, observe: boolean, receiver?: Value, construct = false): Frame[] {
   if (!isModelQuery(walk,target)) walk.otherInvocations.add(site)
+  if (walk.context.drizzle && !construct && target.kind === 'external' && drizzleFactory(target.module,target.name)) {
+    walk.covered.add(site)
+    const options = args.find(value => shape(value,frame)?.has('schema'))
+    return [settle(frame,{kind:'drizzle',sqlite:/\/(?:libsql(?:\/.*)?|d1|.*sqlite.*)$/.test(target.module!),schema:options && shape(options,frame)?.get('schema')})]
+  }
   if (target.kind === 'supabase') return supabaseCall(walk, target.ref, args, site, frame, observe)
   if (target.kind === 'external' && factoryExport(target.module, target.name)) return newClient(walk, args, site, frame)
   if (walk.context.postgres && target.kind === 'external') {
@@ -135,6 +146,11 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
   if (target.kind === 'class' && construct) return instantiate(walk, target, args, site, frame)
   if (target.kind === 'method') {
     const { receiver: base, name } = target
+    if (base.kind === 'drizzle') {
+      walk.covered.add(site)
+      walk.report(site,'Unknown Drizzle client method ' + name,frame)
+      return [settle(frame,unknown)]
+    }
     if (base.kind === 'map') {
       const [key, stored] = args
       const index = key?.kind === 'primitive' && typeof key.value === 'string' ? 'key:' + key.value : undefined

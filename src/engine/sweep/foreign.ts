@@ -2,6 +2,7 @@ import { Node, SyntaxKind, type Project, type SourceFile } from 'ts-morph'
 import { modulePaths } from '../project/compiler.js'
 import { prismaModule } from '../project/prisma.js'
 import { postgresFactory } from '../project/stack.js'
+import { readableDrizzle } from '../drizzle/client.js'
 import { readableExport } from '../project/supabase.js'
 import { accessedKey, references } from '../project/syntax.js'
 
@@ -139,6 +140,7 @@ export function foreignData(generated: ReadonlySet<string>) {
   }
 
   function packageVerdict(site: Node, specifier: string, name?: string): Verdict[] {
+    if (readableDrizzle(specifier,name)) return []
     if (dataFree.test(specifier) || readableExport(specifier, name) || postgresFactory(specifier, name) || prismaModule(site, specifier, generated) || asset.test(specifier)) return []
     if (fileModule.test(specifier)) return [{ key: 'files', outside: true, reason: "Uses the file system, which Pabalu doesn't follow" }]
     return [opaque(specifier)]
