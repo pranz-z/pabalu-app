@@ -10,11 +10,11 @@ Compared baseline `84db743` and reader `d71e62f` on the same temporary source sn
 | medical-clinic-web | 38 → 38 | 0 → 0 | 0 → 0 | 2266 → 2266 | identical |
 | valley-portfolio | 22 → 22 | 24 → 24 | 11 → 11 | 114 → 114 | identical |
 | lfg-platform | 26 → 26 | 24 → 24 | 19 → 19 | 8 → 8 | identical |
-| rental-dress | not run | — | — | — | not run |
-| Unidentified recorded project 1 | not run | — | — | — | not run |
-| Unidentified recorded project 2 | not run | — | — | — | not run |
+| rental-dress | 101 → 101 | 303 → 303 | 220 → 220 | 591 → 591 | identical |
+| bz-fitness-hub | 41 → 41 | 136 → 136 | 49 → 49 | 27 → 27 | identical |
+| resort-booking | 66 → 66 | 0 → 0 | 0 → 0 | 11230 → 11230 | identical |
 
-All six comparison projects were run. rental-dress (D:webpracental-websental-dress), bz-fitness-hub and resort-booking were compared later, on 2026-11-28, against the packaged 0.18.0 app engine (same commit 84db743) because the baseline build had been removed; the original seven projects were never recorded by name, so this set was chosen as the closest match. For projects marked identical, SHA-256 over the full serialized feature array matched. Local per-feature measurements are in `.work/drizzle-regression/{before,after}/`.
+All six comparison projects were run. rental-dress (`D:\webprac\rental-webs\rental-dress`), bz-fitness-hub and resort-booking were compared later, on 2026-11-28, against the packaged 0.18.0 app engine (same commit 84db743) because the baseline build had been removed; the original seven projects were never recorded by name, so this set was chosen as the closest match. For projects marked identical, SHA-256 over the full serialized feature array matched. Local per-feature measurements are in `.work/drizzle-regression/{before,after}/`.
 
 ## Medical-store source audit
 
