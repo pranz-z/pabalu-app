@@ -78,7 +78,7 @@ export function ProjectLibrary({ projects, active, busy, onOpen, onRemove }: {
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
   const shown = projects.filter(project => (project.name + ' ' + projectLocation(project)).toLowerCase().includes(needle))
-  const views = { feature: 'Feature', map: 'System', structure: 'Structure', infrastructure: 'Infrastructure', pipeline: 'Pipeline', database: 'Database', unknowns: 'Unknowns' }
+  const views = { feature: 'Feature', map: 'System', structure: 'Structure', infrastructure: 'Infrastructure', pipeline: 'Pipeline', review: 'Review', database: 'Database', unknowns: 'Unknowns' }
   return <section className="projects-library" aria-labelledby="saved-projects">
     <div className="projects-library-heading"><h2 id="saved-projects">Saved projects</h2>
       <label className="search-field"><Search aria-hidden /><input type="search" aria-label="Find a project" placeholder="Find a project" value={query} onChange={event => setQuery(event.currentTarget.value)} /></label>

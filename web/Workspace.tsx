@@ -21,6 +21,7 @@ import { editorView } from './editor/palette.js'
 import { areaGraph, databaseGraph, databaseHub, flowGraph, infrastructureGraph, markAiCards, pageFlowGraph, pipelineGraph, structureGraph, systemGraph, type Selection } from './graphs.js'
 import { aiFindings, withAiFacts } from '../src/shared/ai-merge.js'
 import { AiFactDetails } from './AiFactDetails.js'
+import { useReview, ReviewDocument } from './Review.js'
 import { PipelineDetails } from './PipelineDetails.js'
 import { InfrastructureDetails } from './InfrastructureDetails.js'
 import { structureView } from '../src/explain/structure.js'
@@ -39,7 +40,7 @@ import { FeatureExplorer } from './FeatureExplorer.js'
 import { ToolTabs, toolTitles, type PanelId } from './WorkspaceTools.js'
 
 type View = ProjectViewId | 'settings'
-const viewTitles = { feature: 'Features', map: 'System', structure: 'Structure', infrastructure: 'Infrastructure', pipeline: 'Pipeline', database: 'Database', unknowns: 'Unknowns', settings: 'Settings' }
+const viewTitles = { feature: 'Features', map: 'System', structure: 'Structure', infrastructure: 'Infrastructure', pipeline: 'Pipeline', review: 'Review', database: 'Database', unknowns: 'Unknowns', settings: 'Settings' }
 const documentKey = (document: { view: View; featureId?: string }) =>
   document.view === 'feature' ? 'feature:' + (document.featureId ?? '') : document.view
 function documentTitle(document: ProjectDocument, features: Feature[]) {
@@ -52,6 +53,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const actions = useWorkspace(project, onRescan)
   // Views draw AI-read facts too, each marked. Every plan still goes to the server, which checks it against parser facts alone.
   const facts = useMemo(() => withAiFacts(project.facts, project.aiFacts ?? []), [project.facts, project.aiFacts])
+  const review = useReview(project)
   const appearance = useAppearance()
   const resume = project.library?.resume
   const modular = !!onOpenProject
@@ -372,9 +374,9 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
       ? { kind: 'step', id: noteStep.id, feature: feature.id } : { kind: 'feature', id: feature.id } : undefined
   const selectedSymbol = view === 'feature' ? feature?.id : selectedModel && selectedModel.file + '#' + selectedModel.name
   const position = graph?.nodes.find(node => node.id === selectedId)?.position
-  const sourceSite = view === 'feature'
+  const sourceSite = diagnostic ?? (view === 'feature'
     ? sequenceItem && feature ? { file: sequenceItem.file ?? feature.file, line: sequenceItem.line ?? feature.line } : step ?? active?.site
-    : selectedModel ?? selectedPage
+    : selectedModel ?? selectedPage)
   const stepFill = step?.kind === 'unknown' && feature
     ? [...feature.unknowns, ...(feature.outside ?? [])].find(item => item.file === step.file && item.line === step.line && item.fill)?.fill : undefined
   const stepModel = step?.model && facts.models.find(model => model.name === step.model)
@@ -544,7 +546,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const architecture = [
     { view: 'map', label: 'System', Icon: MapIcon }, { view: 'structure', label: 'Structure', Icon: Layers },
     { view: 'database', label: 'Database', Icon: Database }, { view: 'infrastructure', label: 'Infrastructure', Icon: Server },
-    { view: 'pipeline', label: 'Pipeline', Icon: Workflow },
+    { view: 'pipeline', label: 'Pipeline', Icon: Workflow }, {view:'review',label:'Review',Icon:ListTree},
   ] as const
   const areaName = view === 'feature' && feature ? system.areas.find(area => area.featureIds.includes(feature.id))?.name : undefined
   const breadcrumb = view === 'feature' ? 'Features' + (areaName ? ' / ' + (areaName.startsWith('/') && areaName.length > 1 ? humanName(areaName.slice(1)) : areaName) : '') :
@@ -633,7 +635,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
         else movePanel(id, 'tools')
         if (compact) inspectorTrigger.current?.focus()
       }}>Close source</button></section>
-    if (view === 'unknowns') return null
+    if (view === 'unknowns' || view === 'review') return null
     if (id === 'unknowns') return <div className="workspace-tool-content">{findingsPanel}</div>
     return <section className="workspace-tool-content" aria-label="Changes dock">
       <DesignPanel recordsOnly readOnly={!editable} view={view} facts={facts} feature={feature} table={selectedModel?.name} route={flow?.page.route}
@@ -678,7 +680,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
     </section>}
     <div hidden={!!activeInspectorTool || !!floatingSummary}>
     {editable && editorKind && <div id="editor-properties" ref={setPropertiesHost} />}
-    {editable && view !== 'settings' && view !== 'unknowns' && (editorKind
+    {editable && view !== 'settings' && view !== 'unknowns' && view !== 'review' && (editorKind
       ? <details className="reading-block"><summary>Advanced: create a change by form</summary>
         <DesignPanel view={view} facts={facts} feature={feature} table={selectedModel?.name} route={flow?.page.route} after={after}
           target={noteTarget} actions={actions} connection={connection} selectedPlan={selection?.kind === 'plan' ? selection.id : undefined} /></details>
@@ -801,7 +803,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
       <div className="architecture-tree">
         {modular && <h2 className="tree-heading"><ChevronDown aria-hidden />Architecture</h2>}
         {architecture.filter(item => !modular || item.label.toLowerCase().includes(query.toLowerCase().trim())).map(({ view: target, label, Icon }) =>
-          <button key={target} aria-current={view === target ? 'page' : undefined} onClick={() => navigate(target)}><Icon aria-hidden />{label}</button>)}
+          <button key={target} aria-current={view === target ? 'page' : undefined} onClick={() => navigate(target)}><Icon aria-hidden />{label}{target === 'review' && <span className="count">{review.count}</span>}</button>)}
         {!modular && <button aria-current={view === 'unknowns' ? 'page' : undefined} onClick={() => navigate('unknowns')}><TriangleAlert aria-hidden />Unknowns <span className="count">{unknownCount}</span></button>}
       </div>
       <FeatureExplorer facts={facts} areas={system.areas} grouped={modular} query={query}
@@ -828,6 +830,14 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
           {appearance.update && <section className="full-panel"><h2>Appearance</h2><button onClick={() => appearance.setOpen(true)}><Palette aria-hidden /> Customize</button></section>}
           {onExport && <section className="full-panel"><h2>Export</h2><p>The HTML file contains code from this project and works offline.{project.aiFacts?.length ? ' This export also contains AI-read claims, labelled as such.' : ''}</p>
             <button disabled={saving} onClick={onExport}>Download HTML</button></section>}</> :
+        view === 'review' ? <div className="workspace-document-area"><div className="diagram-column">{documentHeader}<ReviewDocument state={review} open={e=>{
+          if (e.feature) { navigate('feature',e.feature); setFeatureMode('steps'); if(e.node) { setSelection({kind:'step',ids:[e.node]}); setSupportingId(e.node) } }
+          else if(e.model) { navigate('database'); setModelFocus(e.model); setSelection({kind:'model',id:e.model}) }
+          else if(e.variable) { navigate('infrastructure'); const service=facts.infrastructure?.variables.find(v=>v.name===e.variable)?.service
+            setSelection({kind:'infra',id:service==='database'?'database:'+(facts.infrastructure?.database[0]?.id??'none'):service?'service:'+service:'app'}) }
+          else { navigate('pipeline'); setSelection({kind:'pipeline',id:'script:test'}) }
+          setDiagnostic(e); showInspector()
+        }}/></div></div> :
         view === 'unknowns' ? findingsPanel :
           <div className={'workspace-document-area' + (split ? ' has-comparison' : '')}>
           <CanvasSession.Provider value={modular ? canvasSession(viewportKey) : undefined}><div className="diagram-layout">
