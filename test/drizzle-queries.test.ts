@@ -89,3 +89,11 @@ test('Promise.all consumes direct builders while a nested object stays unexecute
   const get = await features(`export async function parallel() { await Promise.all([Promise.resolve(1),db.update(users).set({id:1}),{pending:db.delete(posts)}]) }`)
   expect(get('parallel').writes).toEqual([{model:'users',op:'update',conditional:false}])
 })
+
+test('Promise.all observes alternative builders without turning conditional writes into unconditional ones', async () => {
+  const get = await features(`export async function choose(flag: boolean) {
+    const q = flag ? db.update(users).set({id:1}) : db.delete(posts)
+    await Promise.all([q])
+  }`)
+  expect(get('choose').writes).toEqual([{model:'users',op:'update',conditional:true},{model:'posts',op:'delete',conditional:true}])
+})
