@@ -22,6 +22,8 @@ export type Value =
   | { kind: 'client' }
   | { kind: 'drizzle'; sqlite: boolean; transaction?: boolean; schema?: Value }
   | { kind: 'drizzle-table'; model: string }
+  | import('../drizzle/queries.js').Builder
+  | { kind: 'drizzle-expression'; queries: import('../drizzle/queries.js').Builder[] }
   | { kind: 'delegate'; model?: string }
   | { kind: 'operation'; model?: string; name: string; client?: boolean }
   | { kind: 'map' }
