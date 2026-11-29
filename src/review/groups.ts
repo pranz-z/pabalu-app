@@ -22,7 +22,7 @@ export function groupFindings(ordered: Finding[], features: Feature[]): Finding[
       continue
     }
     const cause = finding.check === 'write-without-auth' ? site.model : feature.unknowns.find(u => u.dataReach && u.file === site.file && u.line === site.line)?.reason
-    const key = JSON.stringify([finding.check,areaOf(feature),site.file,site.line,cause])
+    const key = JSON.stringify([finding.check,areaOf(feature),site.file,site.line,cause,...(finding.check==='write-with-unknowns' && !finding.confidence ? ['traced'] : [])])
     const list = groups.get(key)
     if (list) list.push(finding)
     else groups.set(key,[finding])

@@ -34,3 +34,21 @@ test('a write with only a render gap has no unresolved-write finding',()=>{
   expect(review.partiallyRead).toBe(1)
   expect(review.findings.some(r=>r.check==='write-with-unknowns')).toBe(false)
 })
+
+test('promote an unresolved data call followed by a write on its path',()=>{
+  const gap=node('unknown',3,{text:'Unresolved query'})
+  const unknowns=[{file:gap.file,line:gap.line,reason:gap.text,dataReach:true as const}]
+  const f=feature([entry,gap,a],[[1,3],[3,2]],{unknowns,writes:[{model:'A',op:'update',conditional:false}]})
+  const r=reviewProject(facts(f)).findings.find(r=>r.check==='write-with-unknowns')
+  expect(r).toBeDefined()
+  expect(r?.confidence).toBeUndefined()
+})
+test('parallel branches and reference-sweep links cannot promote a data gap',()=>{
+  const gap=node('unknown',3,{text:'Unresolved query'})
+  const unknowns=[{file:gap.file,line:gap.line,reason:gap.text,dataReach:true as const}]
+  for(const links of [[[1,3],[1,2]],[[1,3],[3,2]]] as [number,number][][]){
+    const f=feature([entry,gap,a],links,{unknowns,writes:[{model:'A',op:'update',conditional:false}]})
+    if(links[1][0]===3)f.edges[0].label='may reach'
+    expect(reviewProject(facts(f)).findings.find(r=>r.check==='write-with-unknowns')?.confidence).toBe('low')
+  }
+})
