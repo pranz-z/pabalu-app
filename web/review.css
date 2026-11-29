@@ -1,0 +1,5 @@
+.review-document { padding: 1rem; overflow: auto; min-height: 0; }
+.review-document article { padding: .75rem 1rem; margin: .75rem 0; border-inline-start: 3px solid var(--warning); }
+.review-document ul { padding-inline-start: 1.25rem; }
+.review-document li { margin-block: .25rem; overflow-wrap: anywhere; }
+.review-document summary { cursor: pointer; }

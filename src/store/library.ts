@@ -19,7 +19,7 @@ const sourceSchema = z.discriminatedUnion('kind', [
 
 const documentId = z.string().min(1).max(4096)
 const documentSchema = z.strictObject({
-  view: z.enum(['feature', 'map', 'database', 'structure', 'infrastructure', 'pipeline']),
+  view: z.enum(['feature', 'map', 'database', 'structure', 'infrastructure', 'pipeline', 'review']),
   featureId: z.string().max(4096).optional(),
   state: z.strictObject({
     selection: z.union([
@@ -33,7 +33,7 @@ const documentSchema = z.strictObject({
 })
 
 export const resumeSchema = z.strictObject({
-  view: z.enum(['feature', 'map', 'database', 'unknowns', 'structure', 'infrastructure', 'pipeline']),
+  view: z.enum(['feature', 'map', 'database', 'unknowns', 'structure', 'infrastructure', 'pipeline', 'review']),
   mode: z.enum(['learn', 'design']),
   title: z.string().max(1024).optional(),
   featureId: z.string().max(4096).optional(),

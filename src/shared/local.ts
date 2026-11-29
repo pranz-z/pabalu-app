@@ -26,7 +26,7 @@ export type ProjectSource =
   | { kind: 'sample' }
   | { kind: 'github'; owner: string; repo: string; ref?: string; signIn: boolean }
 
-export type ProjectViewId = 'feature' | 'map' | 'database' | 'unknowns' | 'structure' | 'infrastructure' | 'pipeline'
+export type ProjectViewId = 'feature' | 'map' | 'database' | 'unknowns' | 'structure' | 'infrastructure' | 'pipeline' | 'review'
 
 export const singleSelectionKinds = ['step-summary', 'feature', 'model', 'group', 'page', 'plan', 'data-group', 'outside', 'file', 'folder', 'infra', 'pipeline'] as const
 export type DiagramSelection = { kind: 'step'; ids: string[] } | { kind: typeof singleSelectionKinds[number]; id: string }

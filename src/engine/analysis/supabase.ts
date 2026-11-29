@@ -76,7 +76,7 @@ function literals(value: Value | undefined): string[] | undefined {
 
 export function newClient(walk: Walker, args: Value[], site: Node, frame: Frame): Frame[] {
   walk.covered.add(site)
-  if (args.some(arg => capabilities(arg, frame))) walk.report(site, 'A client is passed into another Supabase client', frame)
+  if (args.some(arg => capabilities(arg, frame))) walk.reportData(site, 'A client is passed into another Supabase client', frame)
   let schema: string | undefined = 'public'
   const options = args[2]
   if (options && options !== empty) {
@@ -103,7 +103,7 @@ export function supabaseMember(walk: Walker, ref: Ref, key: string | undefined, 
 
 export function supabaseCall(walk: Walker, ref: Ref, args: Value[], site: Node, frame: Frame, observe: boolean): Frame[] {
   function unclear(reason: string): Frame[] {
-    walk.report(site, reason + '. It may read or write data', frame)
+    walk.reportData(site, reason + '. It may read or write data', frame)
     return [settle(frame, external)]
   }
   if (ref.at !== 'method') return unclear('A Supabase object is called as a function')
@@ -195,7 +195,7 @@ function beyond(walk: Walker, site: Node, frame: Frame, effects: Effects) {
   for (const { table, op, via } of effects.writes) walk.flow.write(site, table, op, frame, undefined, { via })
   // One unknown at a call is enough, and the first reason is the nearest cause.
   const problem = effects.problems[0]
-  if (problem) walk.report(site, problem.reason + (problem.file ? ` (${problem.file}:${problem.line})` : ''), frame)
+  if (problem) walk.reportData(site, problem.reason + (problem.file ? ` (${problem.file}:${problem.line})` : ''), frame)
 }
 
 export function sendQuery(walk: Walker, query: Query, frame: Frame): Frame[] {
@@ -227,12 +227,12 @@ export function sendQuery(walk: Walker, query: Query, frame: Frame): Frame[] {
   for (const value of query.columns) {
     const selected = value === empty ? [] : literals(value)
     if (!selected) {
-      walk.report(site, "The selected columns can't be resolved, so the query may read other tables", frame)
+      walk.reportData(site, "The selected columns can't be resolved, so the query may read other tables", frame)
       continue
     }
     for (const columns of selected) {
       const tables = catalog.embedded(op === 'rpc' ? undefined : key, columns)
-      if (!tables) walk.report(site, "An embedded table in select can't be resolved from your SQL files", frame)
+      if (!tables) walk.reportData(site, "An embedded table in select can't be resolved from your SQL files", frame)
       for (const table of tables ?? []) {
         walk.flow.read(site, catalog.label(table), 'include', frame, { relatedTo: id })
         beyond(walk, site, frame, catalog.effects(table, ['select']))
@@ -291,11 +291,12 @@ function authCall(walk: Walker, method: string, site: Node, frame: Frame): Frame
     walk.flow.step(site, 'external', call.name, frame, { call })
     // These refresh an expired session, which updates the auth tables.
     if (method === 'getUser' || method === 'getSession' || method === 'getClaims') {
+      walk.flow.sessions.reads.set(site,'supabase')
       beyond(walk, site, frame, walk.context.supabase.effects('auth.sessions', ['update']))
       beyond(walk, site, frame, walk.context.supabase.effects('auth.users', ['update']))
     }
   } else {
-    walk.report(site, `Supabase auth.${method} isn't read. It may read or write data`, frame)
+    walk.reportData(site, `Supabase auth.${method} isn't read. It may read or write data`, frame)
     return [settle(frame, external)]
   }
   return [settle(frame, promise(frame, external))]
@@ -307,6 +308,6 @@ export function reportUnsent(walk: Walker) {
   for (const query of walk.builtQueries) {
     if (query.discarded || sent.has(query.site)) continue
     sent.add(query.site)
-    walk.report(query.site, `A Supabase query is built here, and the scan didn't see whether it is sent (${location(query.site).file})`)
+    walk.reportData(query.site, `A Supabase query is built here, and the scan didn't see whether it is sent (${location(query.site).file})`)
   }
 }
