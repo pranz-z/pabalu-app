@@ -91,6 +91,8 @@ Review derives a deterministic report from existing project facts. It ranks chec
 | `variable-not-listed` | Recorded read sites by filename, where the name is absent from example-file facts. Exempts NODE_ENV, VERCEL, VERCEL_ENV, VERCEL_URL, VERCEL_GIT_COMMIT_SHA, CI, PORT and NEXT_RUNTIME. |
 | `ci-skips-tests` | The test script in package.json and recorded workflow files when none directly invokes it. Unreadable workflows make this check inconclusive. Other CI services and wrappers may run tests. |
 
+Review uses parser facts only. An AI fill leaves the parser's unknown visible, and an AI-only write cannot create a finding. Repeated sign-in and unresolved-effect prompts share one row per route area when their primary source location and cause match. Each feature keeps its own evidence links.
+
 File-only evidence opens line 1 with an explicit file-start label. Variable values are never part of the report. Stable finding IDs combine the check, subject and first source location. Accept stores an optional note outside the project. CLI, MCP and offline HTML present static findings independently of personal acceptance. [Validation](review-validation.md)
 
 ## Explanations without AI

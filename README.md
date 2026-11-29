@@ -58,6 +58,8 @@ Pabalu opens in its own window when Chrome or Edge is installed, and closing tha
 
 Open **Architecture → Review** in Learn or Design for a ranked structure check. Start with **Open** to inspect the feature step, schema field, infrastructure setting or pipeline behind a finding. Each row explains when the behavior might be fine. Choose **Accept** and optionally add a note after checking it. Accepted findings stay folded on later scans while their IDs and evidence locations match. Acceptance is stored per user and project, including for GitHub projects. HTML exports show the findings read-only.
 
+Review uses parser facts only. An AI fill leaves the parser's unknown visible, and an AI-only write cannot create a finding. Repeated sign-in and unresolved-effect prompts share one row per route area when their primary source location and cause match. Each feature keeps its own evidence links.
+
 Review checks sign-in before writes, writes across tables, writes with unknown effects, possible database links, environment variable names and CI test scripts. The header reports partially read features. Security scanning, application logic, UI and test quality are outside its scope.
 
 ```sh
