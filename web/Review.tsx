@@ -38,8 +38,8 @@ export function ReviewDocument({state,open}:{state:ReturnType<typeof useReview>;
   const reviewed=report.findings.filter(f=>Object.hasOwn(accepted,f.id))
   function row(f:Finding,done:boolean) {
     return <article key={f.id}><h3>{f.title}</h3><p>{f.explanation}</p><p>Might be fine if: {f.mightBeFine}</p>
-      {f.evidence[0].feature && <p className="location">{f.evidence[0].feature}</p>}
-      <ul>{f.evidence.map((e,i)=><li key={i}><button onClick={()=>open(e)}>Open</button> <code>{e.file}:{e.line}</code> {e.fileStart && '(start of file; exact line unavailable)'}</li>)}</ul>
+      {!f.grouped && f.evidence[0].feature && <p className="location">{f.evidence[0].feature}</p>}
+      <ul>{f.evidence.map((e,i)=><li key={i}><button onClick={()=>open(e)}>Open</button> {f.grouped && <span>{e.feature} · </span>}<code>{e.file}:{e.line}</code> {e.fileStart && '(start of file; exact line unavailable)'}</li>)}</ul>
       {done ? <p>{accepted[f.id]}</p> : state.canAccept && <div><label>Optional note <input maxLength={2000} value={notes[f.id]??''}
         onChange={event=>setNotes({...notes,[f.id]:event.target.value})}/></label> <button disabled={busy} onClick={async()=>{
           setBusy(true); try {await state.accept(f.id,notes[f.id]??'')} finally {setBusy(false)}

@@ -1,3 +1,4 @@
+import { groupFindings } from './groups.js'
 import { projectFindings } from './project.js'
 import { writeFindings } from './writes.js'
 import { authFinding } from './auth.js'
@@ -16,6 +17,6 @@ export function reviewProject(facts: ProjectFacts): Review {
   const notes: string[] = []
   const nextApp = Boolean(facts.stack?.some(s => s.id === 'nextjs'))
   const findings = facts.features.flatMap(f => [...authFinding(f,hasMiddleware,nextApp), ...writeFindings(f,notes)])
-  return { findings: orderFindings([...findings,...projectFindings(facts)]), notes, hasMiddleware, partiallyRead: facts.features.filter(f => f.unknowns.length).length,
+  return { findings: orderFindings([...groupFindings(orderFindings(findings),facts.features),...projectFindings(facts)]), notes, hasMiddleware, partiallyRead: facts.features.filter(f => f.unknowns.length).length,
     notChecked: ['security scanning', 'logic', 'UI', 'tests'] }
 }
