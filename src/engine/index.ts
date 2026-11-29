@@ -33,25 +33,26 @@ export interface ShardResult {
 
 export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<string, string>) => void, fixedRoot = false, options: ScanOptions = {}): Promise<ProjectFacts> {
   const diagnostics: ProjectFacts['diagnostics'] = []
-  const { files, config } = await discover(root, diagnostics, fixedRoot)
+  const { files, config, others } = await discover(root, diagnostics, fixedRoot)
   onFiles?.(files)
   const workers = workerCount(files, options.workers)
   if (workers > 1) {
     try {
       const facts = await inWorkers(files, diagnostics, workers)
       options.onWorkers?.(workers)
-      return withInfrastructure(facts, files, config)
+      return withInfrastructure(facts, files, config, others)
     } catch {
       // A worker that fails or can't start leaves the scan to this thread.
     }
   }
-  return withInfrastructure(finish(await analyze(files, [...diagnostics], () => true)), files, config)
+  return withInfrastructure(finish(await analyze(files, [...diagnostics], () => true)), files, config, others)
 }
 
 /** Config files never reach the feature analysis. The reader runs once, after it, in this thread. */
-function withInfrastructure(facts: ProjectFacts, files: ReadonlyMap<string, string>, config: ReadonlyMap<string, string>) {
+function withInfrastructure(facts: ProjectFacts, files: ReadonlyMap<string, string>, config: ReadonlyMap<string, string>, others: string[]) {
   facts.infrastructure = readInfrastructure(files, config, facts.stack)
   facts.pipeline = readPipeline(files, config)
+  if (others.length) facts.unparsedFiles = others
   return facts
 }
 

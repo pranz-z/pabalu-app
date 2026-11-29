@@ -13,7 +13,7 @@ import type { WorkspaceActions } from '../useWorkspace.js'
 import { ChecklistDialog } from './ChecklistDialog.js'
 import { createEditor, pasteOperations, steps, type EditorApi } from './commands.js'
 import { grid, nudge, snapPoint } from './geometry.js'
-import { freeName, paletteFor, shapeOperation, connectorOperation, type BoxRef, type EditorView, type PaletteId, type PaletteItem } from './palette.js'
+import { aiRefusal, freeName, paletteFor, shapeOperation, connectorOperation, type BoxRef, type EditorView, type PaletteId, type PaletteItem } from './palette.js'
 import { ShapePalette } from './ShapePalette.js'
 import { Properties, type Action } from './Properties.js'
 import { Toolbar } from './Toolbar.js'
@@ -100,7 +100,7 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
 
   const boxes = useMemo(() => {
     const all = known()
-    const map = new Map(live.current.graph.nodes.flatMap(node => { const box = boxOfNode(view, node, all, live.current.feature); return box ? [[node.id, box] as const] : [] }))
+    const map = new Map(live.current.graph.nodes.flatMap(node => { const box = boxOfNode(view, node, all, live.current.feature); return box ? [[node.id, node.data.ai ? { ...box, ai: true } : box] as const] : [] }))
     for (const node of graph.nodes) for (const field of node.data.drafts ?? []) {
       const id = 'plan:' + field.id
       map.set(id, { id, kind: 'field', name: field.name, changeId: field.id, planned: true })
@@ -117,6 +117,8 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
     start(entry, snap ? snapPoint(position) : position, onto && boxes.get(onto) || undefined, client)
   }
   function start(item: PaletteItem, position: Position, onto: BoxRef | undefined, client: { x: number; y: number }) {
+    const refused = aiRefusal([onto])
+    if (refused) { setNotice(refused); return }
     // On one page's diagram the page is the only box a shape can belong to.
     if (view === 'flow' && !onto && item.onto?.includes('page')) onto = [...boxes.values()].find(box => box.kind === 'page')
     if (view === 'flow' && item.id === 'table') { setTablePick({ position, client, value: '', use: 'shows' }); return }
@@ -152,6 +154,8 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
   function connectBoxes(source: string, target: string, at: { x: number; y: number }) {
     const from = boxes.get(source), to = boxes.get(target)
     if (!from || !to || from.id === to.id) { setNotice('A line needs a box at each end.'); return }
+    const refused = aiRefusal([from, to])
+    if (refused) { setNotice(refused); return }
     if (view === 'database' && (from.planned || to.planned)) { setNotice(plannedTableLimit); return }
     if (view === 'feature') { reconnect(from, to, at); return }
     let a = from, b = to
@@ -210,6 +214,7 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
     const box = boxes.get(id)
     const value = name.trim()
     if (!box || !value || value === box.name) return
+    if (box.ai) { setNotice(aiRefusal([box])!); return }
     const change = box.changeId ? known().find(item => item.id === box.changeId) : undefined
     if (change) {
       const operation = renameOperation(change.operation, value)
@@ -221,6 +226,7 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
     } else setNotice('Only planned boxes and tables can be renamed here.')
   }
   const planRemoval = (box: BoxRef) => {
+    if (box.ai) { setNotice(aiRefusal([box])!); return Promise.resolve() }
     if (box.kind === 'step') {
       if (box.entry || !box.feature) { setNotice('The first step cannot be removed.'); return Promise.resolve() }
       return perform(() => editor.run('Plan a removal', [steps.create({ kind: 'remove_step', feature: box.feature!, step: box.id })]))
@@ -235,6 +241,8 @@ export function EditorShell({ view, graph, graphKey, label, workspaceId, actions
   }
 
   async function removeSelected() {
+    const refused = aiRefusal(chosen)
+    if (refused) { setNotice(refused); return }
     const planned = chosen.flatMap(box => known().find(change => change.id === box.changeId) ?? [])
     if (planned.length) { await act(planned, 'delete'); return }
     const [only] = chosen

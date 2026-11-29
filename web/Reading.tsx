@@ -81,10 +81,10 @@ export function ModelDetails({ model, facts, onFeature }: { model: Model; facts:
     <h3>{model.name}</h3>
     <p className="muted">{model.kind === 'model' ? 'Model' : model.kind === 'view' ? 'Database view' : 'Composite type'}{model.mappedName && ' · Stored as ' + model.mappedName}</p>
     <dl className="field-list">{model.fields.map(field => <div key={field.name}>
-      <dt>{field.name}</dt><dd>{field.type}{field.list ? '[]' : ''}{field.optional ? ' · Optional' : ''}{field.default && ' · Default: ' + field.default}</dd>
+      <dt>{field.name}{field.ai && <> <span className="ai-chip">AI-read</span></>}</dt><dd>{field.type}{field.list ? '[]' : ''}{field.optional ? ' · Optional' : ''}{field.default && ' · Default: ' + field.default}</dd>
     </div>)}</dl>
     {relations.length > 0 && <><h4>Declared relations</h4><ul>{relations.map((link, index) => <li key={index}>{link.from}.{link.field} → {link.to}</li>)}</ul></>}
-    {links.length > 0 && <><h4>Possible links</h4><ul>{links.map((link, index) => <li key={index}>{link.from}.{link.field} → {link.to}. Possible link, not enforced by the database.</li>)}</ul></>}
+    {links.length > 0 && <><h4>Possible links</h4><ul>{links.map((link, index) => <li key={index}>{link.ai && <><span className="ai-chip">AI-read</span> </>}{link.from}.{link.field} → {link.to}. {link.ai ? 'Your agent says these are linked. Pabalu checked only the cited code.' : 'Possible link, not enforced by the database.'}</li>)}</ul></>}
     {uses.length > 0 && <><h4>Features using this model</h4><ul className="link-list">{uses.map(feature => <li key={feature.id}>
       <button className="text-button" onClick={() => onFeature(feature.id)}>{featureName(feature)}</button>
     </li>)}</ul></>}

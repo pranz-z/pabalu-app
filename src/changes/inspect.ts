@@ -1,3 +1,4 @@
+import type { AiFactView } from '../shared/ai.js'
 import type { Field, Location, ProjectFacts } from '../shared/index.js'
 import { hash } from '../store/files.js'
 import { normalType } from '../engine/supabase/ast.js'
@@ -25,6 +26,7 @@ function fieldText(field: Pick<Field, 'name' | 'type' | 'optional' | 'list' | 'd
 
 function noteSite(facts: ProjectFacts, target: NoteTarget) {
   switch (target.kind) {
+    case 'ai_fact': case 'plan': return undefined
     case 'feature': return facts.features.find(feature => feature.id === target.id)
     case 'model': return facts.models.find(model => model.name === target.id)
     case 'page': return facts.pages.find(page => page.file === target.id)
@@ -139,7 +141,18 @@ function describe(base: unknown, site: Location | undefined, before: string, aft
   return { baseHash: hash(base ?? null), before, after, location: location(site), valid, matches, human }
 }
 
-export function inspect(facts: ProjectFacts, op: Operation, plan?: { location: Location; hash: string }, planned = noPlans()): Inspection {
+/** A note on an AI-read fact. It always needs a person, and turns into a conflict once the fact is no longer drawn. */
+function aiNote(op: Extract<Operation, { kind: 'note' }>, id: string, ai: AiFactView[]): Inspection {
+  const view = ai.find(item => item.fact.id === id)
+  const live = view && (view.state === 'checked' || view.state === 'outdated')
+  const fact = view?.fact
+  const site = fact && ('citations' in fact ? fact.citations[0] : fact.nodes[0].citations[0])
+  const result = describe(live ? [op.target, fact!.codeHash] : undefined, live ? site : undefined, 'Note on an AI-read fact', op.text, !!live, false, true)
+  return view && !live ? { ...result, uncertain: true, note: 'The AI-read fact this note is on is ' + view.state + '. Review it and write a new note.' } : result
+}
+
+export function inspect(facts: ProjectFacts, op: Operation, plan?: { location: Location; hash: string }, planned = noPlans(), ai: AiFactView[] = []): Inspection {
+  if (op.kind === 'note' && op.target.kind === 'ai_fact') return aiNote(op, op.target.id, ai)
   if (op.kind === 'add_service') return serviceChange(facts, op)
   if (op.kind === 'add_script') {
     return describe(['add_script', op.name], { file: 'package.json', line: 1 }, 'There is no script ' + op.name, 'There is a script ' + op.name, true,

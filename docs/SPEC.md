@@ -4,17 +4,20 @@
 
 ## Intent
 
-Developers who build with AI end up with software that works and that they can't explain. This tool scans a project, draws it, and explains each part from the code itself. Experienced developers use the same diagrams to plan changes, and their own AI agent reads those changes through MCP. The tool never calls a model.
+Developers who build with AI end up with software that works and that they can't explain. This tool scans a project, draws it, and explains each part from the code itself. Experienced developers use the same diagrams to plan changes, and their own AI agent reads those changes through MCP. The tool never calls a model itself. A connected agent can add AI-read facts for code Pabalu can't parse; they are always labelled.
 
-## Three layers that never mix
+## Four layers that never mix
 
 | Layer | Holds | Written by | Looks like |
 |---|---|---|---|
 | Code | What exists | Parser only | Solid |
+| AI-read | What the agent says exists, with checked citations | The user's agent, over MCP | Dotted, AI-read chip, never solid |
 | Decisions | Why: choice, reason, alternatives, trade-off | Agent or human, always labelled | Note badge |
 | Plan | What should change | Human, or agent as a proposal | Dashed |
 
 Editing a diagram never edits Code. It adds to Plan. Only a rescan can say a change matches the code.
+
+AI-read facts never enter the scanned facts. Views draw a merged copy in which every AI item carries an `ai` mark; plans, checks and decisions use parser facts alone, so an AI item, or a plan on one, can never match code. See [AI-read facts](superpowers/specs/2026-11-27-ai-read-facts-design.md).
 
 ## The one rule above all others
 
@@ -188,12 +191,16 @@ Each change stores a hash of what it was based on. "Matches code" is only for st
 | `propose_change` | Adds a proposal, can't approve |
 | `record_decision` | Adds a decision, can't confirm or choose its label |
 | `check_changes` | Rescans and returns states |
+| `get_gaps` | Unparsed files by folder, current unknowns, AI facts needing a refresh; names and locations only |
+| `add_ai_facts` | Up to 50 facts per call; each citation needs file, line and an exact quote; rejected items come back with reasons |
+| `list_ai_facts` | Stored AI facts with state: checked, outdated, broken or retired |
+| `remove_ai_facts` | By id or by client; never touches parser facts, decisions or plans |
 
-No shell, no path arguments outside the root. Repo text is labelled as untrusted data. Pull-based: the agent sees edits when it calls.
+No shell, no path arguments outside the root. Repo text is labelled as untrusted data, and every AI item in a reply carries `source: "ai-read"`. Pull-based: the agent sees edits when it calls.
 
 ## Storage
 
-`.pabalu/` in the project: one JSON file per decision and change, plus layout, meant for git. Scan cache is gitignored. Approvals, confirmations and the trusted scan baseline are per-user, outside the repo, keyed by project root and bound to a hash of the record's content, so a cloned or edited record starts unapproved. A process with shell access could forge them: document this as a guard, not a security boundary.
+`.pabalu/` in the project: one JSON file per decision and change, plus layout, meant for git. AI-read facts are in `.pabalu/ai-facts/`, one `<uuid>.json` batch per accepted call; every file is re-checked on load, and files that fail are listed, never drawn. Scan cache is gitignored. Approvals, confirmations and the trusted scan baseline are per-user, outside the repo, keyed by project root and bound to a hash of the record's content, so a cloned or edited record starts unapproved. A process with shell access could forge them: document this as a guard, not a security boundary.
 
 ## Safety
 

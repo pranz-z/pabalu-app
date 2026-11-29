@@ -1,3 +1,6 @@
+import type { AiMark } from './ai.js'
+export type { AiMark }
+
 export interface Location {
   file: string
   line: number
@@ -9,6 +12,8 @@ export interface Diagnostic extends Location {
 
 export interface Unknown extends Location {
   reason: string
+  /** What the user's agent says happens here. The unknown itself stays. */
+  fill?: AiMark & { text: string }
 }
 
 export interface Trigger extends Location {
@@ -70,12 +75,14 @@ export interface FlowNode extends Location {
   attempt?: boolean
   postgres?: true
   via?: Write['via']
+  ai?: AiMark
 }
 
 export interface FlowEdge {
   from: string
   to: string
   label?: string
+  ai?: AiMark
 }
 
 export type NextEntryKind = 'page-render' | 'layout-render' | 'metadata'
@@ -98,6 +105,7 @@ export interface Feature extends Location {
   outside?: Unknown[]
   /** Reads that access rules, views or database functions can add. */
   mayRead?: string[]
+  ai?: AiMark
 }
 
 export function framesFor(feature: Feature, node: FlowNode): CallFrame[] {
@@ -115,6 +123,7 @@ export interface Field extends Location {
   structureHash?: string
   default?: string
   mappedName?: string
+  ai?: AiMark
 }
 
 export interface Model extends Location {
@@ -122,17 +131,20 @@ export interface Model extends Location {
   kind: 'model' | 'view' | 'type'
   fields: Field[]
   mappedName?: string
+  ai?: AiMark
 }
 
 export interface Relation extends Location {
   from: string
   field: string
   to: string
+  ai?: AiMark
 }
 
 export interface Page extends Location {
   route: string
   featureIds: string[]
+  ai?: AiMark
 }
 
 export interface StackDetection {
@@ -176,4 +188,6 @@ export interface ProjectFacts {
   pages: Page[]
   symbolHashes: Record<string, string>
   schemaFiles?: string[]
+  /** Files that passed every skip rule but no reader parsed. Names only. */
+  unparsedFiles?: string[]
 }

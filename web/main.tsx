@@ -130,7 +130,8 @@ function LocalApp() {
     </div>
     {error && <button onClick={() => setRefresh(refresh + 1)}>Retry connection</button>}
   </main>
-  else if (state.scan.project.folder?.supported === false) content = <NotAnApp project={state.scan.project} busy={busy}
+  // A folder no reader supports still opens when the user's agent has drawn some of it.
+  else if (state.scan.project.folder?.supported === false && !state.scan.project.aiFacts?.some(view => view.state === 'checked' || view.state === 'outdated')) content = <NotAnApp project={state.scan.project} busy={busy}
     onChoose={choice => void perform(() => choose(choice))} onOpenProject={showProjects} />
   else content = <Workspace key={state.scan.project.workspaceId ?? state.scan.project.library?.id ?? state.scan.project.name} project={state.scan.project} settings={state.settings} saving={busy}
     save={settings => void perform(() => save(settings), 'Settings saved.')} onOpenProject={showProjects}
