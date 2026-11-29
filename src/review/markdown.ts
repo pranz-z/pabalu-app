@@ -13,7 +13,7 @@ export function reviewMarkdown(review: Review) {
     lines.push('','### '+plain(finding.title),'',plain(finding.explanation),'','Might be fine if: '+plain(finding.mightBeFine),'')
     for (const e of finding.evidence) {
       const link = './'+e.file.split('/').map(s=>encodeURIComponent(s).replace(/\(/g,'%28').replace(/\)/g,'%29')).join('/')+'#L'+e.line
-      lines.push('- ['+plain(e.file)+':'+e.line+']('+link+')'+(e.fileStart?' (start of file; exact line unavailable)':''))
+      lines.push('- '+(finding.grouped && e.feature ? plain(e.feature)+' — ' : '')+'['+plain(e.file)+':'+e.line+']('+link+')'+(e.fileStart?' (start of file; exact line unavailable)':''))
     }
   }
   if (!review.findings.length) lines.push('','No findings.')
