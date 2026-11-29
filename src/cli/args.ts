@@ -1,9 +1,12 @@
+import { checks, type CheckId } from '../review/types.js'
+
 export type Arguments =
   | { command: 'help' | 'version' }
   | { command: 'github'; action: 'login' | 'logout' | 'repos' }
   | { command: 'open'; path?: string; port: number; open: boolean; browser: boolean }
   | { command: 'mcp'; path?: string }
   | { command: 'init'; path?: string; yes: boolean }
+  | { command: 'review'; path?: string; output?: string; json: boolean; failOn?: CheckId }
   | { command: 'export'; path?: string; output: string }
 
 export function parseArgs(args: string[]): Arguments {
@@ -16,11 +19,13 @@ export function parseArgs(args: string[]): Arguments {
     return { command: 'github', action }
   }
   const first = args[0]
-  const command = first === 'export' || first === 'mcp' || first === 'init' ? first : 'open'
+  const command = first === 'review' || first === 'export' || first === 'mcp' || first === 'init' ? first : 'open'
   let index = command === 'open' ? 0 : 1
+  let json = false
+  let failOn: CheckId | undefined
   let yes = false
   let path: string | undefined
-  let output = 'pabalu.html'
+  let output: string | undefined
   let port = 0
   let open = true
   let browser = false
@@ -40,7 +45,14 @@ export function parseArgs(args: string[]): Arguments {
         port = Number(raw)
         continue
       }
-      if ((arg === '-o' || arg === '--output') && command === 'export') {
+      if (command === 'review' && arg === '--json') { json = true; continue }
+      if (command === 'review' && arg === '--fail-on') {
+        const value = args[++index]
+        failOn = checks.find(id => id === value)
+        if (!failOn) throw new Error('Give --fail-on a known review check id.')
+        continue
+      }
+      if ((arg === '-o' || arg === '--output') && (command === 'export' || command === 'review')) {
         output = args[++index]
         if (!output || output.startsWith('-')) throw new Error('Give -o an output file path.')
         continue
@@ -52,11 +64,13 @@ export function parseArgs(args: string[]): Arguments {
   }
   if (command === 'mcp') return { command, path }
   if (command === 'init') return { command, path, yes }
-  return command === 'open' ? { command, path, port, open, browser } : { command, path, output }
+  if (command === 'review') return { command, path, output, json, failOn }
+  return command === 'open' ? { command, path, port, open, browser } : { command, path, output: output ?? 'pabalu.html' }
 }
 
 export const help = `Usage
   pabalu [path|github-url] [--port <number>] [--browser | --no-open]
+  pabalu review [path|github-url] [-o file] [--json] [--fail-on <check-id>]
   pabalu export [path|github-url] [-o pabalu.html]
   pabalu github <login|logout|repos>
   pabalu mcp [path]

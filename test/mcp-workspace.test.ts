@@ -8,6 +8,8 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { expect, test } from 'vitest'
 import type { openServer as OpenServer } from '../src/server/index.js'
 import { defaults } from '../src/shared/preferences.js'
+import { reviewProject } from '../src/review/index.js'
+import { scanProject } from '../src/engine/index.js'
 import { fixture } from './fixture.js'
 
 test('HTTP and a real stdio client share fresh states and reject forged trust', async () => {
@@ -48,12 +50,27 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
       await new Promise(resolve => setTimeout(resolve, 30))
     }
     await client.connect(transport)
+    expect(client.getInstructions()).toContain('get_review')
+    expect(client.getInstructions()).toContain('get_gaps')
     expect(client.getInstructions()).toMatch(/list_changes.*check_changes.*record_decision/s)
     expect((await client.listTools()).tools.map(tool => tool.name).sort()).toEqual([
-      'add_ai_facts', 'check_changes', 'get_feature', 'get_gaps', 'get_infrastructure', 'get_map', 'get_page_flow', 'get_pipeline', 'get_sequence', 'get_structure', 'get_system', 'list_ai_facts', 'list_changes', 'move_page', 'name_area', 'name_group', 'propose_change', 'record_decision', 'remove_ai_facts',
+      'add_ai_facts', 'check_changes', 'get_feature', 'get_gaps', 'get_infrastructure', 'get_map', 'get_page_flow', 'get_pipeline', 'get_review', 'get_sequence', 'get_structure', 'get_system', 'list_ai_facts', 'list_changes', 'move_page', 'name_area', 'name_group', 'propose_change', 'record_decision', 'remove_ai_facts',
     ])
 
     const call = async (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args })
+    const run = promisify(execFile)
+    const keyed = await run(process.execPath,[cli,'review',resolve('sample'),'--json','--fail-on','ci-skips-tests'])
+    expect(JSON.parse(keyed.stdout).findings.map((f: {check:string})=>f.check)).toEqual([
+      'write-without-auth','write-without-auth','write-without-auth','unenforced-link'])
+    await expect(run(process.execPath,[cli,'review',resolve('sample'),'--fail-on','write-without-auth'])).rejects.toMatchObject({code:1,stdout:expect.stringContaining('# Structure check')})
+    const expectedReview=reviewProject(await scanProject(root))
+    expect((await call('get_review')).structuredContent).toMatchObject({trust:'untrusted',...expectedReview})
+    for (const path of ['review','review/accept']) {
+      const response=await fetch(server.origin+'/api/'+path,{method:path==='review'?'GET':'POST',headers:{Origin:server.origin}})
+      expect(response.status).toBe(403)
+    }
+    expect((await http('review')).data.review).toMatchObject(expectedReview)
+    expect((await http('review/accept',{project:'outdated',id:'missing'})).status).toBe(409)
     const feature = 'app/api/books/route.ts#GET'
     const map = await call('get_map')
     expect(map.structuredContent).toMatchObject({ trust: 'untrusted', features: expect.arrayContaining([expect.objectContaining({ id: feature })]), tables: [{ name: 'Book' }], unexplained: expect.any(Array) })
@@ -132,6 +149,38 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
     const page = await http('workspace')
     expect(page.data.changes.find((item: { id: string }) => item.id === id)).toMatchObject({ state: 'matches_code' })
     expect(page.data.decisions[0].label).toBe('Outdated')
+    // Read tools draw checked AI facts. Review must keep the parser's original uncertainty.
+    const routeFile = 'app/api/books/route.ts'
+    const aiFile = 'worker.py'
+    await writeFile(join(root, routeFile), [
+      "import { db } from '../../../lib/db'",
+      "import { notify } from 'unread-provider'",
+      "export async function POST() {",
+      "  await db.book.create({data:{title:'Review'}})",
+      "  await notify()",
+      "}",
+    ].join('\n'))
+    await writeFile(join(root, aiFile), 'def archive():\n    save_book()\n')
+    const parserId = routeFile + '#POST'
+    const before = (await call('get_review')).structuredContent
+    expect(before).toMatchObject({findings:expect.arrayContaining([
+      expect.objectContaining({check:'write-with-unknowns',confidence:'low',evidence:expect.arrayContaining([expect.objectContaining({feature:parserId})])}),
+    ])})
+    const parserView = (await call('get_feature',{id:parserId})).structuredContent as {feature:{unknowns:{file:string;line:number;reason:string}[]}}
+    const unknown = parserView.feature.unknowns.find(u => u.file === routeFile && u.line === 5)!
+    expect(unknown).toBeDefined()
+    const added = (await call('add_ai_facts',{facts:[
+      {kind:'fill',unknown,text:'Calls the notification provider',citations:[{file:routeFile,line:5,quote:'await notify()'}]},
+      {kind:'feature',name:'archive',method:'POST',route:'/archive',citations:[{file:aiFile,line:1,quote:'def archive():'}],
+        nodes:[{key:'save',kind:'write',model:'Book',op:'create',text:'Writes a book',citations:[{file:aiFile,line:2,quote:'save_book()'}]}],edges:[]},
+    ]})).structuredContent as {accepted:{id:string}[];rejected:unknown[]}
+    expect(added.rejected).toEqual([])
+    expect(added.accepted).toHaveLength(2)
+    expect((await call('get_feature',{id:parserId})).structuredContent).toMatchObject({feature:{unknowns:expect.arrayContaining([
+      expect.objectContaining({fill:expect.objectContaining({text:'Calls the notification provider'})})])}})
+    expect((await call('get_feature',{id:'ai:'+added.accepted[1].id})).structuredContent).toMatchObject({
+      feature:{writes:[expect.objectContaining({model:'Book'})]}})
+    expect((await call('get_review')).structuredContent).toEqual(before)
     expect(errors).toEqual([])
   } finally {
     await client.close()

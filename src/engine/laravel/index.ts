@@ -82,8 +82,8 @@ export function scanLaravel(files: ReadonlyMap<string, string>, diagnostics: Dia
         if (predecessor !== undefined) feature.edges.push({ from:predecessor, to:id })
         predecessor = id
       }
-      function unknown(site: Location, reason: string) {
-        feature.unknowns.push({ ...site, reason })
+      function unknown(site: Location, reason: string, dataReach?: true) {
+        feature.unknowns.push({ ...site, reason, ...(dataReach && {dataReach}) })
         add('unknown', reason, site)
       }
       add('entry', verb + ' ' + path, at)
@@ -114,7 +114,7 @@ export function scanLaravel(files: ReadonlyMap<string, string>, diagnostics: Dia
         } else {
           const model = labels.get(query.table)
           if (!model || incomplete || unreadableMigration) {
-            unknown(site, 'Pabalu could not verify this Laravel table in the migration catalog')
+            unknown(site, 'Pabalu could not verify this Laravel table in the migration catalog', true)
           } else if (query.op === 'select') {
             if (!feature.reads.includes(model)) feature.reads.push(model)
             add('read', model + '.select', site, { model, op:query.op })

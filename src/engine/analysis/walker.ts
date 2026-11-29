@@ -214,7 +214,13 @@ export class Walker {
   report(node: Node, reason: string, frame?: Frame) {
     // Use database-neutral wording for projects with non-Prisma clients.
     const text = (this.context.usesSupabase || this.context.postgres) && !this.models.size ? reason.replace(/\bPrisma\b/g, 'database') : reason
-    this.flow.step(node, 'unknown', text, frame)
+    return this.flow.step(node, 'unknown', text, frame)
+  }
+
+  reportData(node: Node, reason: string, frame?: Frame) {
+    const id = this.report(node, reason, frame)
+    const unknown = this.flow.unknownByNodeId.get(id)
+    if (unknown) unknown.dataReach = true
   }
 
   recordTail(paths: Frame[]) {

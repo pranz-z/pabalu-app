@@ -7,6 +7,7 @@ import { GitHubError, parseRepository, type Repository } from '../github/network
 import type { LocalState, ProjectSource, SavedProject, ScanStatus } from '../shared/local.js'
 import { parseAppearance } from '../shared/appearance.js'
 import { parseSettings } from '../shared/preferences.js'
+import { reviewRoute } from './review.js'
 import { presence } from './presence.js'
 import { appearanceStore } from '../store/appearance.js'
 import { projectLibrary, resumeLimit, resumeSchema } from '../store/library.js'
@@ -177,6 +178,8 @@ export async function openServer(options: Options) {
         try { projects = await library.list() } catch { libraryUnavailable = true }
         const state: LocalState = { settings, scan: status, hasPath: !!options.path, folder: basename(options.cwd) || options.cwd, githubConfigured: github.configured, projects, libraryUnavailable }
         json(200, state)
+      } else if ((method === 'GET' && path === '/api/review') || (method === 'POST' && path === '/api/review/accept')) {
+        json(200,await reviewRoute(req,method === 'POST',snapshot,preferencesFile))
       } else if (method === 'GET' && path === '/api/alive') {
         pages.hold(res)
       } else if (method === 'GET' && path === '/api/appearance') {
