@@ -257,7 +257,7 @@ test('abort removes the checkout even when it interrupts the scan', async () => 
 })
 
 const sourceArchive = () => new Response(archive('library-root/app/api/orders/route.ts',
-  'File', "export function GET() { return Response.json({ status: 'synthetic' }) }"))
+  'File', "export function GET() { return Response.json({ status: process.env.APP_STATUS ?? 'synthetic' }) }"))
 const assets = { script: 'window.start = true', css: 'body{}', notices: '' }
 
 describe('built GitHub entry points', () => {
@@ -358,6 +358,14 @@ test('local HTTP sign-in, installation pagination, private scan, export and logo
       body: JSON.stringify({ kind: 'add_table', table: 'Book' }),
     })
     expect(readOnly.status).toBe(403)
+    const review = JSON.parse(await request('review'))
+    expect(review.review.findings).toHaveLength(1)
+    const [finding] = review.review.findings
+    expect(finding).toMatchObject({ check: 'variable-not-listed', evidence: [{ variable: 'APP_STATUS' }] })
+    const accepted = { [finding.id]: 'Checked deployment setup' }
+    expect(JSON.parse(await request('review/accept', {
+      project: review.project, id: finding.id, note: accepted[finding.id],
+    })).accepted).toEqual(accepted)
     const html = await request('export')
     expect(html).toContain('synthetic')
     expect(html).toContain('Read-only export')
@@ -371,6 +379,7 @@ test('local HTTP sign-in, installation pagination, private scan, export and logo
       await delay(30)
     }
     expect(state?.scan).toMatchObject({ phase:'ready', project:{ name:'example/library', readOnly:true, fromSavedScan:true } })
+    expect(JSON.parse(await request('review')).accepted).toEqual(accepted)
     expect(urls).toHaveLength(requests)
     expect(await request('export')).toContain('synthetic')
     expect(urls.filter(url => url.startsWith('/user/'))).toEqual([
