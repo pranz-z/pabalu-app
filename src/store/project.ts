@@ -10,6 +10,7 @@ import { canonical, jsonFiles, readJson, removeRecord, writeJson } from './files
 import { decisionInput, decisionRecord, id as recordId, labelInput, layoutMove, position, safeText, savedLabels,
   type Decision, type DecisionRecord, type Layout } from './records.js'
 import { projectTrust, type Trust } from './trust.js'
+import type { AiFactView } from '../shared/ai.js'
 
 export class StoreError extends Error {
   constructor(message: string, readonly status = 400) { super(message) }
@@ -35,6 +36,8 @@ export async function projectStore(path: string, userDir?: string) {
   const labelsPath = join(storage, 'labels.json')
   let layoutQueue: Promise<unknown> = Promise.resolve()
   let labelsQueue: Promise<unknown> = Promise.resolve()
+  // AI-read facts only resolve notes on them. Every other plan is checked against parser facts alone.
+  let aiViews: AiFactView[] = []
 
   async function read<T extends { id: string }>(kind: Kind, id: string, schema: z.ZodType<T>): Promise<Stored<T> | undefined> {
     const raw = await readJson(file(kind, id))
@@ -89,7 +92,7 @@ export async function projectStore(path: string, userDir?: string) {
     if (op.kind === 'add_page' || op.kind === 'connect_page' || op.kind === 'add_outside_call' || op.kind === 'add_shared_file') {
       return inspect(facts, op, undefined, planned ?? plannedFrom(await all('changes', changeRecord)))
     }
-    if (op.kind !== 'note' || op.target.kind !== 'plan') return inspect(facts, op)
+    if (op.kind !== 'note' || op.target.kind !== 'plan') return inspect(facts, op, undefined, undefined, aiViews)
     const target = await read('changes', op.target.id, changeRecord)
     return inspect(facts, op, target && { location: target.value.basis.location, hash: target.hash })
   }
@@ -128,7 +131,7 @@ export async function projectStore(path: string, userDir?: string) {
       else if (current.uncertain || moved || lostSchema || (changed && !current.human) ||
           (changed && 'table' in value.operation)) {
         state = 'conflict'
-        detail = current.uncertain ? 'The schema could not be verified. Review the scan diagnostics.' : 'The structure changed since this plan was made. Review it and create a new change.'
+        detail = current.uncertain ? current.note ?? 'The schema could not be verified. Review the scan diagnostics.' : 'The structure changed since this plan was made. Review it and create a new change.'
       } else if (current.human && !('table' in value.operation) && (checked || trust?.checked || approved)) {
         state = 'needs_human_check'
         detail = current.note ?? (changed ? 'The target changed. Compare the plan with the current source.' : undefined)
@@ -164,6 +167,8 @@ export async function projectStore(path: string, userDir?: string) {
 
   return {
     root,
+    /** The AI-read facts of the latest scan, used only to place notes on them. */
+    useAiFacts(views: AiFactView[]) { aiViews = views },
     rememberScan: (hashes: ProjectFacts['symbolHashes']) => trust.remember(hashes),
     async decisions(facts: ProjectFacts) {
       return (await all('decisions', decisionRecord)).map(record => decision(record, facts))

@@ -50,7 +50,7 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
     await client.connect(transport)
     expect(client.getInstructions()).toMatch(/list_changes.*check_changes.*record_decision/s)
     expect((await client.listTools()).tools.map(tool => tool.name).sort()).toEqual([
-      'check_changes', 'get_feature', 'get_infrastructure', 'get_map', 'get_page_flow', 'get_pipeline', 'get_sequence', 'get_structure', 'get_system', 'list_changes', 'move_page', 'name_area', 'name_group', 'propose_change', 'record_decision',
+      'add_ai_facts', 'check_changes', 'get_feature', 'get_gaps', 'get_infrastructure', 'get_map', 'get_page_flow', 'get_pipeline', 'get_sequence', 'get_structure', 'get_system', 'list_ai_facts', 'list_changes', 'move_page', 'name_area', 'name_group', 'propose_change', 'record_decision', 'remove_ai_facts',
     ])
 
     const call = async (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args })

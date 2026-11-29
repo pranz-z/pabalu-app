@@ -1,3 +1,4 @@
+import { countOf } from '../src/explain/index.js'
 import type { ProjectView } from '../src/shared/local.js'
 import type { ProjectChoice } from './Onboarding.js'
 
@@ -16,6 +17,13 @@ export function NotAnApp({ project, busy, onChoose, onOpenProject }: {
           : <button className="primary" disabled={busy} onClick={() => onChoose({ choice: 'nested', path })}>Open {path}</button>}
       </li>)}</ul>
     </>}
+    {!apps.length && !project.readOnly && <section className="ai-gaps">
+      <h2>Ask your agent to read it</h2>
+      <p>Pabalu found {project.facts.features.length ? countOf(project.facts.features.length, 'feature') + ' and ' : ''}{countOf(project.facts.unparsedFiles?.length ?? 0, 'file')} it can't parse.
+        If your coding agent is connected (File &gt; Connect AI Agent), paste this into it:</p>
+      <p><code>read the rest of my app with Pabalu</code></p>
+      <p className="muted">Pabalu draws what your agent reports and labels every part AI-read. It checks only that the code your agent cites exists. Nothing runs by itself. When your agent is done, open this folder again.</p>
+    </section>}
     <div className="button-row">
       <button disabled={busy} onClick={onOpenProject}>Open a different project</button>
       <button disabled={busy} onClick={() => onChoose({ choice: 'sample' })}>Open the sample app</button>

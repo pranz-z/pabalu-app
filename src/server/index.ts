@@ -11,6 +11,7 @@ import { presence } from './presence.js'
 import { appearanceStore } from '../store/appearance.js'
 import { projectLibrary, resumeLimit, resumeSchema } from '../store/library.js'
 import { projectStore, StoreError, type ProjectStore } from '../store/project.js'
+import { attachAiFacts } from '../ai/load.js'
 import { workspaceRoute } from './workspace.js'
 import { preferenceStore, preferencesPath } from '../store/preferences.js'
 import { csp, renderHtml, type Assets } from './html.js'
@@ -114,6 +115,11 @@ export async function openServer(options: Options) {
           if (active === current && !result.project.fromSavedScan) await persistScan(result)
         } catch { libraryWriteFailed = true }
       }
+      // A GitHub scan checked its AI facts before the archive was deleted. A saved one has no archive left to check.
+      if (!result.project.readOnly) {
+        try { await attachAiFacts(result) } catch { delete result.project.aiFacts }
+      }
+      store?.useAiFacts(result.project.aiFacts ?? [])
       if (active !== current) return
       snapshot = result
       status = { phase: 'ready', project: result.project }

@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
 import { Worker } from 'node:worker_threads'
+import { citationsOf } from '../ai/check.js'
+import { attachAiFacts } from '../ai/load.js'
 import type { GitHub } from '../github/index.js'
 import type { Repository } from '../github/network.js'
 import type { ProjectFacts } from '../shared/index.js'
@@ -73,7 +75,8 @@ export function scanRepository(github: GitHub, repo: Repository, signIn: boolean
   progress?.('Downloading the GitHub repository...')
   return github.open(repo, signIn, signal, async root => {
     progress?.('Finding project files...')
-    const snapshot = await scanFolder(root, progress, signal)
+    // The archive is deleted after this callback, so its AI facts are checked now.
+    const snapshot = await attachAiFacts(await scanFolder(root, progress, signal))
     return { ...snapshot, project: { ...snapshot.project, name: repo.owner + '/' + repo.repo, readOnly: true } }
   })
 }
@@ -92,7 +95,9 @@ export function exportView({ project, linesById, savedSnippets }: Snapshot): Pro
   const snippets: Record<string, Snippet> = { ...savedSnippets }
   const ids = new Map(project.sources.map(source => [source.file, source.id]))
   const { features, models, pages, diagnostics, declaredRelations, possibleRelations } = project.facts
+  const cited = (project.aiFacts ?? []).filter(view => view.state === 'checked' || view.state === 'outdated').flatMap(view => citationsOf(view.fact))
   const locations = [
+    ...cited,
     ...features.flatMap(feature => [feature, ...feature.nodes, ...(feature.frameTable ?? []), ...feature.triggers, ...feature.unknowns, ...(feature.outside ?? [])]),
     ...models.flatMap(model => [model, ...model.fields]),
     ...pages, ...diagnostics, ...declaredRelations, ...possibleRelations,
@@ -110,5 +115,7 @@ export function exportView({ project, linesById, savedSnippets }: Snapshot): Pro
     snippets[key] = snippet
   }
   const { workspaceId: _workspaceId, library: _library, fromSavedScan: _fromSavedScan, ...portable } = project
-  return { ...portable, readOnly: true, snippets }
+  // The names of every unparsed file stay on this machine: a shared export lists only what it shows.
+  const { unparsedFiles: _unparsed, ...facts } = portable.facts
+  return { ...portable, facts, readOnly: true, snippets }
 }

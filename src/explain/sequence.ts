@@ -1,4 +1,4 @@
-import type { Feature } from '../shared/index.js'
+import type { AiMark, Feature } from '../shared/index.js'
 import { branchCondition, featureName, flowFacts, guardFor, stopConsequence, stopDetail } from './index.js'
 
 /** Past this many shared files, the rest share one column. */
@@ -6,7 +6,9 @@ export const sequenceFileLimit = 6
 
 export type LifelineKind = 'person' | 'entry' | 'file' | 'files' | 'database' | 'outside' | 'unknown'
 export interface Lifeline { id: string; kind: LifelineKind; label: string; path?: string }
-interface Anchor { /** The flow step this item comes from, for "add a step after this". '' when the feature has no steps. */ stepId: string; file?: string; line?: number }
+interface Anchor { /** The flow step this item comes from, for "add a step after this". '' when the feature has no steps. */ stepId: string; file?: string; line?: number
+  /** Set when the item comes from an AI-read fact. */
+  ai?: AiMark }
 export interface SequenceMessage extends Anchor { type: 'message'; from: string; to: string; text: string; may: boolean; count: number }
 export interface SequenceNote extends Anchor { type: 'note'; on: string; text: string }
 export interface FeatureSequence {
@@ -96,5 +98,8 @@ export function featureSequence(feature: Feature): FeatureSequence {
     ...(used.has('outside') ? [{ id: 'outside', kind: 'outside' as const, label: 'Outside' }] : []),
     ...(used.has('unknown') ? [{ id: 'unknown', kind: 'unknown' as const, label: 'Unknown' }] : []),
   ]
-  return { id: feature.id, name: featureName(feature), lifelines: all, items, unknowns: feature.unknowns.length, otherChecks, order: 'code' }
+  // Every item of an AI-read feature, and every item that comes from an AI-read step, carries its mark.
+  const aiMarks = new Map(feature.nodes.flatMap(node => node.ai ? [[node.id, node.ai] as const] : []))
+  const marked = items.map(item => { const ai = feature.ai ?? aiMarks.get(item.stepId); return ai ? { ...item, ai } : item })
+  return { id: feature.id, name: featureName(feature), lifelines: all, items: marked, unknowns: feature.unknowns.length, otherChecks, order: 'code' }
 }

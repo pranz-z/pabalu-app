@@ -17,6 +17,7 @@ export const noteTarget = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('page'), id: symbol }),
   z.strictObject({ kind: z.literal('group'), id: symbol }),
   z.strictObject({ kind: z.literal('plan'), id }),
+  z.strictObject({ kind: z.literal('ai_fact'), id }),
 ])
 export const operation = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('add_table'), ...table }),

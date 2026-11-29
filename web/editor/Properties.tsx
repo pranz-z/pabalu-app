@@ -34,6 +34,10 @@ export function Properties({ boxes, changes, busy, onAct, onRename, onEditField,
   }
   const [box] = boxes
   const change = planned[0]
+  if (!change && box.ai) {
+    return <section className="reading-block editor-properties"><h2>{box.name}</h2><p className="muted"><span className="ai-chip">AI-read</span> Your agent says this is a {box.kind}. Pabalu checked only that the cited code exists.</p>
+      <p className="muted">Plans need code Pabalu reads. To add a note, open Advanced: create a change by form below and choose Note.</p></section>
+  }
   if (!change) {
     return <section className="reading-block editor-properties"><h2>{box.name}</h2><p className="muted">In the code: {box.kind}.</p>
       <div className="button-row">
