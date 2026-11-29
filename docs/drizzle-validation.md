@@ -1,4 +1,4 @@
-| resort-booking | 66 → 66 | 0 → 0 | 0 → 0 | 11230 → 11230 | identical || bz-fitness-hub | 41 → 41 | 136 → 136 | 49 → 49 | 27 → 27 | identical || rental-dress | 101 → 101 | 303 → 303 | 220 → 220 | 591 → 591 | identical |# Drizzle reader validation
+# Drizzle reader validation
 
 Compared baseline `84db743` and reader `d71e62f` on the same temporary source snapshots. Both builds used the locked dependencies. Scans used one worker, excluded dependencies, build artifacts and all `.env*` files, and did not execute application code. Counts sum the entries in each feature's reads, writes and unknowns. A shared helper can therefore contribute to multiple features.
 
@@ -164,3 +164,9 @@ The workshop fixture matched the six hand-keyed actions, four models and two dec
 | `src/lib/auth/actions.ts#signInAction` | rateLimits | rateLimits.upsert, rateLimits.delete | 14 → 10 |
 | `src/lib/auth/actions.ts#signOutAction` | — | — | 12 → 7 |
 | `src/lib/step-up-actions.ts#verifyPinAction` | rateLimits, users | rateLimits.upsert, rateLimits.delete | 10 → 9 |
+
+## Integration with Review mode
+
+Rebased onto main at `da46228`. On a fresh medical-store copy, the Review-only build and integrated reader both found 102 features. Reads went from 0 to 34, writes from 0 to 22, and unknowns from 1,186 to 1,720. These counts sum per-feature entries. The pinned saas-starter regression matched the recorded read and write sets on all eight actions, with zero wrong and zero missing edges. Unknowns remained.
+
+The combined regression exercises a known Drizzle write followed by unresolved raw SQL. Review links the SQL gap to the write on its traced path. The complete local check passed with 611 tests passed and three skipped.

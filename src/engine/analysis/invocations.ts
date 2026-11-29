@@ -140,7 +140,7 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
   if (target.kind === 'external' && target.module === 'drizzle-orm' && target.name === 'sql') {
     walk.covered.add(site)
     walk.rawSqlCovered.add(site)
-    walk.report(site,"Pabalu doesn't follow Drizzle raw SQL",frame)
+    walk.reportData(site,"Pabalu doesn't follow Drizzle raw SQL",frame)
     return [settle(frame,{kind:'drizzle-sql'})]
   }
   if (target.kind === 'external' && expressionHelper(target.module,target.name)) {
@@ -280,7 +280,7 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
       ...path, kind:'next', label:undefined, value:promise(path,external,path.kind === 'throw' || path.kind === 'terminate',path.label),
     }))
   }
-  if (walk.context.drizzle && args.some(arg => embedded(arg,frame).length)) walk.report(site,'Drizzle query may run elsewhere',frame)
+  if (walk.context.drizzle && args.some(arg => embedded(arg,frame).length)) walk.reportData(site,'Drizzle query may run elsewhere',frame)
   if (target.kind === 'external' || target.kind === 'builtin' || (target.kind === 'method' && externalReceiver(target.receiver))) {
     return externalCall(walk, target, args, site, frame)
   }
