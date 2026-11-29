@@ -149,3 +149,6 @@ The public-variable name check had zero occurrences across these projects. Its r
 ## Product verification
 
 The bundled workshop produced the four hand-keyed findings: three sign-in checks and a possible workshop link on WaitlistEntry. Chrome opened a finding's feature, accepted it with a note, rescanned and reloaded; the note remained in Accepted. CLI gate and JSON behavior and the real stdio MCP result are covered by integration tests.
+## Guard and data-reachability audit
+
+Preselected seed: `pabalu-review-guard-audit-2026-11-29`. Sample rental-dress and valley-portfolio without replacement, ordering grouped finding IDs by SHA-256 of UTF-8 seed, newline and ID within each check. Inspect all available rows when fewer than 15 exist.
