@@ -25,7 +25,7 @@ AI-read facts never enter the scanned facts. Views draw a merged copy in which e
 
 ## Supported
 
-- Backend architecture in Next.js App Router with Prisma, Supabase, node-postgres or Neon, plus a limited Laravel reader for HTTP controller routes, direct database calls and migrations. Client code matters when it identifies the trigger for a backend call.
+- Backend architecture in Next.js App Router with Prisma, Drizzle, Supabase, node-postgres or Neon, plus a limited Laravel reader for HTTP controller routes, direct database calls and migrations. Client code matters when it identifies the trigger for a backend call.
 - Local folders, public GitHub repos, and private GitHub repos after login.
 - Not supported: other frameworks and ORMs (detect by usage, not package names, and say so plainly), ML projects, hosting, our own accounts or backend, writing to GitHub, plugins, chat, editing source code, screen design, real-time collaboration.
 
@@ -66,6 +66,14 @@ The sweep must not reuse the walker's decisions about what is callable or harmle
 - A cascade, trigger, access rule, view or function adds a "may", never an "always".
 - A query counts when it is sent, not when it is built. One the scan loses track of is an unknown.
 - SQL that can't be accounted for makes every query unknown. So does a project with Supabase queries and no SQL files.
+
+### Drizzle
+
+- Read exported PostgreSQL, MySQL and SQLite table declarations and literal config options as source text. A static dialect can identify Turso. Schema evidence comes from the application declarations. Drizzle migrations are outside scope.
+- Declared foreign keys yield database relations. Drizzle `relations(...)` resolves nested `with` reads. A matching field name alone can only suggest a possible link.
+- Trace clients from a driver import's `drizzle(...)` call through local code. Only executed builders add effects. Selects include joined tables and resolved subqueries or CTEs. Writes retain the table, operation and branch condition.
+- Relational queries read the root and resolved nested relations. Transaction callbacks share the tracked client and group their steps. Batches execute their constituent queries.
+- Raw SQL, `$count`, unresolved tables and unsupported client methods report an unknown with a location. A builder passed to unknown code can execute elsewhere. See the [reader design](superpowers/specs/2026-11-28-drizzle-reader-design.md).
 
 ### External calls
 A package is **unknown unless known safe**. Using one that isn't on the data-free list in `src/engine/sweep/foreign.ts` is an unknown: it may be an ORM, an SDK or a workspace package that writes data. So are raw SQL, runtime loaders and values only the platform provides (declared globals, environment bindings).

@@ -1,4 +1,6 @@
 import { virtualRoot } from '../project/compiler.js'
+import { drizzleFactory } from '../drizzle/client.js'
+import { tableKey } from '../drizzle/schema.js'
 import { Node, type BindingName, type BindingElement, type ArrayBindingPattern, type ObjectBindingPattern } from 'ts-morph'
 import { annotatedTransaction, prismaModule } from '../project/prisma.js'
 import { accessedKey, bindingSource, functionNode, importSite, references, staticKey, type FunctionNode } from '../project/syntax.js'
@@ -24,6 +26,8 @@ export function identifier(walk: Walker, site: Node, frame: Frame): Frame[] {
     return [settle(frame, { kind: 'external', module: '@prisma/client', name: specifier.name })]
   }
   const rawFactory = walk.context.postgres && importedFactory(site, postgresFactory)
+  const drizzle = walk.context.drizzle && importedFactory(site, drizzleFactory)
+  if (drizzle) return [settle(frame, { kind:'external', ...drizzle })]
   if (rawFactory) return [settle(frame, { kind:'external', ...rawFactory })]
   const decls = references(site).filter(node => node.getSourceFile().getFilePath().startsWith(virtualRoot + '/'))
   if (decls.length) {
@@ -64,6 +68,8 @@ export function resolveDeclaration(walk: Walker, node: Node, frame: Frame): Fram
     return walk.resolve(node,path)
   })
   const fn = functionNode(node)
+  const table = walk.context.drizzle?.tables.get(tableKey(node) ?? '')
+  if (table) return [settle(frame,{kind:'drizzle-table',model:table})]
   if (fn) return [settle(frame, functionValue(fn,frame))]
   if ((Node.isClassDeclaration(node) || Node.isClassExpression(node))) return [settle(frame, { kind: 'class', node })]
   if (Node.isSourceFile(node)) return [settle(frame, { kind: 'namespace', node })]

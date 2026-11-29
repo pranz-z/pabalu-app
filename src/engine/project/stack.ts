@@ -13,7 +13,12 @@ export function postgresFactory(module?: string, name?: string, construct?: bool
   if (module === '@neondatabase/serverless' && name === 'neon' && construct !== true) return 'neon'
 }
 
+export function drizzleModule(name: string) {
+  return name === 'drizzle-orm' || name.startsWith('drizzle-orm/')
+}
+
 function packageStack(name: string): Id | undefined {
+  if (drizzleModule(name)) return 'drizzle'
   if (name === 'next' || name.startsWith('next/')) return 'nextjs'
   if (name === 'prisma' || name === '@prisma/client' || name.startsWith('@prisma/client/')) return 'prisma'
   if (supabaseModule(name)) return 'supabase'
@@ -38,7 +43,7 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
     const manifest = JSON.parse(files.get('package.json') ?? '{}')
     for (const section of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
       for (const name of Object.keys(manifest?.[section] ?? {})) {
-        add(packageStack(name), { file: 'package.json', line: 1, kind: 'dependency', detail: name })
+        add(name === 'drizzle-kit' ? 'drizzle' : packageStack(name), { file: 'package.json', line: 1, kind: 'dependency', detail: name })
       }
     }
   } catch {
@@ -60,6 +65,7 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
   }
   for (const file of files.keys()) {
     const at = { file, line: 1, detail: file }
+    if (/^drizzle\.config\.(?:ts|js|mjs|cjs)$/.test(file)) add('drizzle', { ...at, kind: 'config' })
     if (/^next\.config\.[cm]?[jt]s$/i.test(file)) add('nextjs', { ...at, kind: 'config' })
     if (file.endsWith('.prisma')) add('prisma', { ...at, kind: 'schema' })
     if (supabaseSql(file)) add('supabase', { ...at, kind: 'schema' })
@@ -67,7 +73,7 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
       for (const id of ['pg', 'neon'] as const) if (found.has(id)) add(id, { ...at, kind: 'schema' })
     }
   }
-  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'laravel'] as const).flatMap(id => {
+  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'laravel'] as const).flatMap(id => {
     const evidence = found.get(id)
     return evidence ? [{ id, evidence }] : []
   })

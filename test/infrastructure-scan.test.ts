@@ -7,6 +7,11 @@ const source = {
   'app/page.tsx': "export default function Page() { return <p>{process.env.STRIPE_KEY}</p> }\n",
 }
 
+test('a static Drizzle dialect identifies its database with config evidence', async () => {
+  const facts = await scanProject(fixture({ ...source, 'drizzle.config.ts': "export default {\n dialect: 'postgresql' }" }))
+  expect(facts.infrastructure?.database).toContainEqual({id:'drizzle:postgresql',label:'PostgreSQL via Drizzle',evidence:[{file:'drizzle.config.ts',line:2}]})
+})
+
 test('a scan reads config files and variable names', async () => {
   const facts = await scanProject(fixture({ ...source, 'wrangler.jsonc': '{}', '.env.example': 'STRIPE_KEY=\n' }))
   expect(facts.infrastructure?.hosting.map(item => item.id)).toEqual(['cloudflare'])
