@@ -27,14 +27,16 @@ export function useReview(project: ProjectView) {
     catch(e) {setError(e instanceof Error ? e.message : 'Could not save the note.')}
   }
   return {report,accepted,canAccept:!!id && saved?.project===id,accept,error,
-    count:report.findings.filter(f=>!Object.hasOwn(accepted,f.id)).length}
+    count:report.findings.filter(f=>f.confidence!=='low' && !Object.hasOwn(accepted,f.id)).length}
 }
 
 export function ReviewDocument({state,open}:{state:ReturnType<typeof useReview>;open:(e:Evidence)=>void}) {
   const [notes,setNotes]=useState<Record<string,string>>({})
   const [busy,setBusy]=useState(false)
   const {report,accepted}=state
-  const rows=report.findings.filter(f=>!Object.hasOwn(accepted,f.id))
+  const pending=report.findings.filter(f=>!Object.hasOwn(accepted,f.id))
+  const rows=pending.filter(f=>f.confidence!=='low')
+  const low=pending.filter(f=>f.confidence==='low')
   const reviewed=report.findings.filter(f=>Object.hasOwn(accepted,f.id))
   function row(f:Finding,done:boolean) {
     return <article key={f.id}><h3>{f.title}</h3><p>{f.explanation}</p><p>Might be fine if: {f.mightBeFine}</p>
@@ -48,8 +50,9 @@ export function ReviewDocument({state,open}:{state:ReturnType<typeof useReview>;
   return <section className="review-document" aria-label="Structure check">
     <p>Outside scope: {report.notChecked.join(', ')}. Partially read features: {report.partiallyRead}.</p>
     {state.error && <p role="alert">{state.error}</p>}{report.notes.map(n=><p key={n}>{n}</p>)}
-    {!rows.length && <p>No open findings.</p>}
+    {!pending.length && <p>No open findings.</p>}
     {[...new Set(rows.map(f=>f.check))].map(check=><section key={check}><h2>{check}</h2>{rows.filter(f=>f.check===check).map(f=>row(f,false))}</section>)}
+    {!!low.length && <details><summary>Low-confidence checks ({low.length})</summary><p>These checks are often wrong. Review the cited code before acting.</p>{low.map(f=>row(f,false))}</details>}
     {!!reviewed.length && <details><summary>Accepted ({reviewed.length})</summary>{reviewed.map(f=>row(f,true))}</details>}
   </section>
 }

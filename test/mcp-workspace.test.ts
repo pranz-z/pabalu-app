@@ -164,7 +164,7 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
     const parserId = routeFile + '#POST'
     const before = (await call('get_review')).structuredContent
     expect(before).toMatchObject({findings:expect.arrayContaining([
-      expect.objectContaining({check:'write-with-unknowns',evidence:expect.arrayContaining([expect.objectContaining({feature:parserId})])}),
+      expect.objectContaining({check:'write-with-unknowns',confidence:'low',evidence:expect.arrayContaining([expect.objectContaining({feature:parserId})])}),
     ])})
     const parserView = (await call('get_feature',{id:parserId})).structuredContent as {feature:{unknowns:{file:string;line:number;reason:string}[]}}
     const unknown = parserView.feature.unknowns.find(u => u.file === routeFile && u.line === 5)!

@@ -6,8 +6,8 @@ The compiled `pabalu review --json` command scanned frozen source copies of all 
 
 | Project | write-without-auth | writes-outside-transaction | write-with-unknowns | public-variable-looks-secret | unenforced-link | variable-not-listed | ci-skips-tests |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| bz-fitness-hub | 1 | 0 | 2 | 0 | 4 | 4 | 1 |
-| rental-dress | 31 | 0 | 43 | 0 | 0 | 5 | 0 |
+| bz-fitness-hub | 2 | 0 | 1 | 0 | 4 | 4 | 1 |
+| rental-dress | 7 | 0 | 11 | 0 | 0 | 5 | 0 |
 | medical-clinic-web | 0 | 0 | 0 | 0 | 0 | 3 | 0 |
 | valley-portfolio | 2 | 0 | 2 | 0 | 0 | 9 | 0 |
 | lfg-platform | 4 | 1 | 0 | 0 | 0 | 4 | 1 |
@@ -152,3 +152,80 @@ The bundled workshop produced the four hand-keyed findings: three sign-in checks
 ## Guard and data-reachability audit
 
 Preselected seed: `pabalu-review-guard-audit-2026-11-29`. Sample rental-dress and valley-portfolio without replacement, ordering grouped finding IDs by SHA-256 of UTF-8 seed, newline and ID within each check. Inspect all available rows when fewer than 15 exist.
+
+The two audited projects had fewer than 15 grouped rows for each check. Every row was reviewed once. Verdicts describe the usefulness of the prompt after reading the cited code and its callers. They do not estimate recall.
+
+| Project | Check | Before | After | Audited | Short of 15 | Useful | Fine | Noise |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| rental-dress | write-without-auth | 31 | 7 | 7 | 8 | 0 | 5 | 2 |
+| rental-dress | write-with-unknowns | 43 | 11 | 11 | 4 | 5 | 0 | 6 |
+| valley-portfolio | write-without-auth | 2 | 2 | 2 | 13 | 0 | 1 | 1 |
+| valley-portfolio | write-with-unknowns | 2 | 2 | 2 | 13 | 0 | 0 | 2 |
+
+**Shipping decision.** Six noise rows were observed in the complete rental-dress unresolved-write pool. That exceeds five even without filling fifteen slots. The workbench collapses this check under **Low-confidence checks** and excludes it from the default badge. MCP keeps its evidence and marks each row with `confidence: "low"`. Sign-in stays in the default list.
+
+#### rental-dress · write-without-auth
+
+| Entry or grouped entries | Primary evidence | Verdict | Source judgment |
+| --- | --- | --- | --- |
+| `src/app/(storefront)/checkout/actions.ts#placeOrderAction` | `src/lib/storefront/orders.ts:324` | fine | Guest checkout deliberately matches or creates a guest customer before opening a booking. |
+| `src/app/api/stripe/webhook/route.ts#POST` | `src/app/api/stripe/webhook/route.ts:49` | fine | The Stripe webhook checks its own signature before updating payments. |
+| `src/app/(storefront)/actions.ts#sendInquiryAction` | `src/lib/inquiries.ts:206` | fine | Public inquiry intake creates a guest contact when no matching email exists. |
+| `src/app/(storefront)/actions.ts#subscribeAction` | `src/lib/storefront/account.ts:203` | fine | The newsletter subscription intentionally accepts guests and rate-limits submissions. |
+| `src/app/api/email/inbound/route.ts#POST` | `src/lib/inquiries.ts:283` | fine | Inbound email uses a provider signature or shared credential before recording replies in production. |
+| `src/app/studio/login/actions.ts#signInAction` | `src/app/studio/login/actions.ts:42` | noise | Enrollment writes the second-factor secret after password comparison and an active-staff check. |
+| `src/app/(storefront)/account/actions.ts#signInAction`, `src/app/(storefront)/account/magic/route.ts#GET` | `src/lib/storefront/session.ts:60` | noise | Password sign-in and the magic-link handler validate credentials before creating the session and touching customer activity. |
+
+#### rental-dress · write-with-unknowns
+
+| Entry or grouped entries | Primary evidence | Verdict | Source judgment |
+| --- | --- | --- | --- |
+| `src/app/(storefront)/checkout/confirmation/page.tsx#default@render` | `src/lib/payments.ts:65` | useful | Checkout confirmation can synchronize a payment through the opaque Stripe client. |
+| `src/app/(storefront)/account/page.tsx#default@render` | `src/app/(storefront)/account/page.tsx:28` | noise | The account page joins already recorded bookings, favorites, lists, measurements and catalog reads. Its write is the session activity touch. |
+| `src/app/(storefront)/shop/page.tsx#default@render` | `src/app/(storefront)/shop/page.tsx:171` | noise | Pagination constructs page numbers. The other site joins catalog and current-customer loads already visible in the diagram. |
+| `src/app/(storefront)/dress/[slug]/page.tsx#default@render` | `src/app/(storefront)/dress/[slug]/page.tsx:70` | noise | The detail page joins occupancy, accessory, related-dress and optional customer reads. The listed tables are already visible. |
+| `src/app/studio/(shell)/bookings/actions.ts#confirmBookingAction`, `src/app/studio/(shell)/bookings/actions.ts#extendBookingAction` | `src/lib/dates.ts:39` | noise | Both booking actions cite in-memory date arithmetic and range overlap. Those values influence availability but the cited operations cannot access a table. |
+| `src/app/studio/(shell)/bookings/page.tsx#default@render` | `src/app/studio/(shell)/bookings/page.tsx:75` | noise | The booking list counts, groups and pages bookings with customer and dress reads. Those tables are already represented and the primary count adds no hidden effect. |
+| `src/app/studio/(shell)/inventory/actions.ts#createDressAction` | `src/lib/inventory.ts:173` | useful | The dress create contains a nested size creation. Check the generated size rows alongside the parent insert. |
+| `src/app/(storefront)/page.tsx#default@render` | `src/app/(storefront)/page.tsx:30` | noise | The storefront joins catalog, customer and published review reads. The cited join adds no hidden data effect. |
+| `src/app/studio/(shell)/page.tsx#default@render` | `src/app/studio/(shell)/page.tsx:115` | useful | The dashboard directly queries inquiries at line 101. Inquiry is missing from the recorded read list. |
+| `src/app/(storefront)/checkout/actions.ts#placeOrderAction` | `src/lib/storefront/orders.ts:261` | useful | Order placement executes a raw locking query and assembles booking and payment writes. Several secondary sites only append to in-memory arrays. |
+| `src/app/studio/(shell)/inventory/actions.ts#updateDressAction` | `src/lib/inventory.ts:236` | useful | The conditional size replacement can delete and recreate child rows inside the parent dress update. |
+
+#### valley-portfolio · write-without-auth
+
+| Entry or grouped entries | Primary evidence | Verdict | Source judgment |
+| --- | --- | --- | --- |
+| `app/admin/actions.ts#publishSite`, `app/admin/actions.ts#saveSite` | `lib/site/neon-http.ts:25` | noise | Both actions await requireSession. Its local HMAC and timing-safe comparison fall outside the recognized session sources. |
+| `app/admin/setup/actions.ts#setUp` | `lib/site/neon-http.ts:25` | fine | First-owner setup checks owner existence before creating the initial account. |
+
+#### valley-portfolio · write-with-unknowns
+
+| Entry or grouped entries | Primary evidence | Verdict | Source judgment |
+| --- | --- | --- | --- |
+| `app/admin/actions.ts#publishSite`, `app/admin/actions.ts#saveSite` | `lib/site/schema.ts:196` | noise | Both actions validate a schema with Object.entries before writing. The secondary readVersion method belongs to a separate adapter operation. |
+| `app/admin/setup/actions.ts#setUp` | `lib/auth-backend.ts:82` | noise | Setup calls the backend create method. The cited owner update belongs to a different adapter method. |
+
+#### Misses and limits
+
+Of the 13 previously noisy rental-dress sign-in entries, 12 no longer appear and 1 still appears: `src/app/(storefront)/account/actions.ts#signInAction`. The signed-cookie rule requires a verified identity and an exit on absence. It does not classify password comparisons or custom HMAC implementations as session helpers.
+
+The new bz-fitness-hub sign-in prompt for the community lock also misses a membership guard through a transaction callback. The narrower unresolved-write check loses the previously useful bz-fitness-hub event-editor prompt. Generic unresolved calls, unsupported render components and analysis limits stay visible in the diagram. The reference sweep can still confuse data derived from queries with a client, or include an unused adapter method. Old saved scans need a rescan for the new evidence.
+
+#### Main parser comparison
+
+Scanned identical sanitized source snapshots with the pre-AI revision `84db743` and main revision `8815568`. Compared SHA-256 of the complete serialized parser feature array, including order, nodes, edges and unknowns. This measures the AI-layer change separately from the new Review evidence.
+
+| Project | Pre-AI features | Main features | SHA-256 (identical on both) |
+| --- | ---: | ---: | --- |
+| bz-fitness-hub | 41 | 41 | `fcc6bc1e2d9a2b8eb9fe11351195d6d218e73225a4afdecc87f0e178c01b7882` |
+| lfg-platform | 26 | 26 | `b3a453d56d62a81eba35af93e585b622c75e7ccb35ae281e94d9fbb99a1ff67f` |
+| medical-clinic-web | 38 | 38 | `045f5089bb1bc09f62a69c790a3c05fffafe9bac3f43399d12e9677a0e464898` |
+| medical-store | 102 | 102 | `1d420288026a65f24ef267189952142b7aeb27c2846e09f5fc2c94f9ec2a67c4` |
+| rental-dress | 101 | 101 | `eead593fb49dc2239a4811d49a7074762e7ace28fbab9d4628b29b008d6dd513` |
+| resort-booking | 66 | 66 | `1423c02fa2da57398a8d8fbcaca7a37e322b10be3fbd9eb3a6c9064040333f0c` |
+| valley-portfolio | 22 | 22 | `0818dba7094a867b753ee67028456ccb254bb2153b1e4760d6445482fe46e197` |
+
+Supabase public Storage/Edge Function holdout · **not run**. No retained copy of that holdout was present in the review worktree. The real stdio AI-fill regression uses its own fixture and is separate from this holdout.
+
+Final local verification: npm run check completed with 62 test files passed, 589 tests passed, 0 failed and 3 skipped (592 total). Chrome verified the low-confidence list starts collapsed, expands with the warning, and preserves the existing evidence and acceptance workflow.

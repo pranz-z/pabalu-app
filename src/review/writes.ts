@@ -41,10 +41,12 @@ function outsideTransaction(f: Feature, notes: string[]): Finding[] {
 export function writeFindings(feature: Feature, notes: string[]): Finding[] {
   const result = outsideTransaction(feature,notes)
   if (!feature.writes.length || !feature.unknowns.length) return result
-  const bySite = new Map(feature.nodes.filter(n => n.kind === 'unknown').map(n => [n.file+':'+n.line,n.id]))
-  const evidence = feature.unknowns.map(u => ({file:u.file,line:u.line,feature:feature.id,node:bySite.get(u.file+':'+u.line)}))
-  result.push({check:'write-with-unknowns',id:findingId('write-with-unknowns',feature.id,evidence[0]),
-    title:'Check unresolved effects in '+feature.name,explanation:'The feature writes data and has calls Pabalu could not fully read.',
+  const bySite = new Map(feature.nodes.filter(n => n.kind === 'unknown').map(n => [JSON.stringify([n.file,n.line,n.text]),n.id]))
+  const dataGaps = feature.unknowns.filter(u => u.dataReach)
+  if (!dataGaps.length) return result
+  const evidence = dataGaps.map(u => ({file:u.file,line:u.line,feature:feature.id,node:bySite.get(JSON.stringify([u.file,u.line,u.reason]))}))
+  result.push({check:'write-with-unknowns',confidence:'low',id:findingId('write-with-unknowns',feature.id,evidence[0]),
+    title:'Check unresolved effects in '+feature.name,explanation:'The feature writes data and has unresolved calls that could reach data.',
     mightBeFine:'The unresolved code may have no additional database effects.',evidence})
   return result
 }

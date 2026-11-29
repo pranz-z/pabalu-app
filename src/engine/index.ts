@@ -50,6 +50,7 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
 
 /** Config files never reach the feature analysis. The reader runs once, after it, in this thread. */
 function withInfrastructure(facts: ProjectFacts, files: ReadonlyMap<string, string>, config: ReadonlyMap<string, string>, others: string[]) {
+  facts.reviewEvidenceVersion = 1
   facts.infrastructure = readInfrastructure(files, config, facts.stack)
   facts.pipeline = readPipeline(files, config)
   if (others.length) facts.unparsedFiles = others
@@ -139,7 +140,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
       walker.report(entry.site,'Unable to complete precise analysis. Additional effects may be reachable.')
     }
     try {
-      sweep.scan(entry,{covered:walker.covered,unreachable:walker.unreachable,externalCalls:walker.externalCalls,queryResults:walker.queryResults,escapedAssignments:walker.escapedAssignments, renderRoots:walker.renderRoots}, (node,reason) => walker.report(node,reason),
+      sweep.scan(entry,{covered:walker.covered,unreachable:walker.unreachable,externalCalls:walker.externalCalls,queryResults:walker.queryResults,escapedAssignments:walker.escapedAssignments, renderRoots:walker.renderRoots}, (node,reason,dataReach) => dataReach ? walker.reportData(node,reason) : walker.report(node,reason),
         node => {
           walker.dependencySources.add(node.getSourceFile())
           foreign.inspect(node, walker.rawSqlCovered.has(node))
@@ -153,7 +154,11 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
       else {
         const { file, line } = location(found.node)
         // The walk may already have reported this very call.
-        if (!walker.flow.unknowns.some(item => item.file === file && item.line === line)) walker.report(found.node, found.reason)
+        const previous = walker.flow.unknowns.find(item => item.file === file && item.line === line)
+        if (previous) {
+          if (previous.reason === found.reason) previous.dataReach = true
+        }
+        else walker.reportData(found.node, found.reason)
       }
     }
     if (!entry.kind && !models.length && !supabase.schemaFiles.length && !postgres?.schemaFiles.length) walker.report(entry.site, noSchemaReason)

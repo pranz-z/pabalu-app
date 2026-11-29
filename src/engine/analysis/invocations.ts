@@ -112,7 +112,7 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
     const factory = postgresFactory(target.module, target.name, construct)
     if (factory) {
       walk.covered.add(site)
-      if (args.some(arg => capabilities(arg, frame))) walk.report(site, 'PostgreSQL client options may use another data capability', frame)
+      if (args.some(arg => capabilities(arg, frame))) walk.reportData(site, 'PostgreSQL client options may use another data capability', frame)
       return [settle(frame, { kind:'postgres', mode:factory === 'Pool' ? 'pool' : factory === 'Client' ? 'client' : 'http' })]
     }
   }
@@ -127,7 +127,7 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
   }
   if (target.kind === 'builtin' && target.name === 'Error.super') {
     walk.externalCalls.add(site)
-    if (args.some(arg => capabilities(arg,frame))) walk.report(site,'Error constructor receives a Prisma capability',frame)
+    if (args.some(arg => capabilities(arg,frame))) walk.reportData(site,'Error constructor receives a Prisma capability',frame)
     return [settle(frame,frame.receiver ?? data)]
   }
   if (target.kind === 'operation' && !['call','bind','apply'].includes(target.name)) return prismaCall(walk, target, args, site, frame, observe)
@@ -396,7 +396,7 @@ function externalCall(walk: Walker, target: Value, args: Value[], site: AstNode,
   // A package participates in app database effects only through capabilities the app hands it.
   // The independent reference sweep checks callback bodies originating in those arguments.
   const risk = args.some(arg => capabilities(arg, frame)) || capabilities(target, frame)
-  if (risk) walk.report(site, 'External call may reach Prisma effects through a passed or retained client', frame)
+  if (risk) walk.reportData(site, 'External call may reach Prisma effects through a passed or retained client', frame)
   const call = describe(() => externalDetail(site, target, args, risk))
   walk.flow.step(site, 'external', site.getText().slice(0,180), frame, { call })
   const value = risk ? { kind:'external' as const, risk:true } : dataResult(target,site)
@@ -436,7 +436,8 @@ function dataResult(target: Value, site: AstNode): Value {
 }
 
 function auth(walk: Walker, boundary: NonNullable<Extract<Value,{kind:'external'}>['auth']>, args: Value[], site: AstNode, frame: Frame): Frame[] {
-  if (args.some(arg => capabilities(arg,frame))) walk.report(site,'NextAuth call receives a Prisma client',frame)
+  if (args.some(arg => capabilities(arg,frame))) walk.reportData(site,'NextAuth call receives a Prisma client',frame)
+  if (boundary.key === 'auth') walk.flow.sessions.reads.set(site,'session')
   const display = callFrame(site, site, boundary.key, frame, 'auth')
   walk.flow.step(site,'external','NextAuth.' + boundary.key,frame, { call: { module: 'next-auth', name: boundary.key, boundaryKey: display.key } })
   const config = shape(boundary.config,frame)
