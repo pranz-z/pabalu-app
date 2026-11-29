@@ -138,11 +138,12 @@ test('extensions, nested writes and raw or escaped operations are never silently
 })
 
 test('reports unsupported frameworks and ORMs by observed use', async () => {
-  const result = await scan(`import express from 'express'; import {drizzle} from 'drizzle-orm/postgres-js'; import mongoose from 'mongoose'; const server = express(); const other = drizzle(''); import unused from 'koa'; mongoose.connect('');`)
+  const result = await scan(`import express from 'express'; import {drizzle} from 'drizzle-orm/postgres-js'; import {DataSource} from 'typeorm'; import mongoose from 'mongoose'; const server = express(); const other = drizzle(''); new DataSource({}); import unused from 'koa'; mongoose.connect('');`)
   expect(result.diagnostics.map(item => item.message)).toEqual(expect.arrayContaining([
-    'Unsupported framework used through express','Unsupported ORM used through drizzle-orm/postgres-js','Unsupported ORM used through mongoose',
+    'Unsupported framework used through express','Unsupported ORM used through typeorm','Unsupported ORM used through mongoose',
   ]))
   expect(result.diagnostics.map(item => item.message)).not.toContain('Unsupported framework used through koa')
+  expect(result.diagnostics.map(item => item.message)).not.toContain('Unsupported ORM used through drizzle-orm/postgres-js')
 })
 
 test('depth limits surface uncertainty without aborting a scan', async () => {

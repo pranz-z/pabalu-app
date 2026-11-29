@@ -10,12 +10,14 @@ import { execute, sequence } from './statements.js'
 import { invoke, member } from './invocations.js'
 import { renderResult } from './render.js'
 import { observePostgres } from './postgres.js'
+import { executeDrizzle, embedded } from '../drizzle/queries.js'
 import { reportUnsent, sendValue, type Query } from './supabase.js'
 import type { Catalog } from '../supabase/catalog.js'
 import { bindPattern, resolveDeclaration } from './bindings.js'
 import { alternatives, capabilities, clone, empty, hasPendingEdge, settle, unknown, type Frame, type Value } from './values.js'
 
 export interface Context {
+  drizzle?: ReturnType<typeof import('../drizzle/schema.js').readDrizzleSchema>
   models: Map<string, Model>
   generated: Set<string>
   globals: Map<string, Node[]>
@@ -72,7 +74,7 @@ export class Walker {
   invoke(target: Value, args: Value[], site: Node, frame: Frame, observe: boolean, receiver?: Value, construct = false) {
     return this.dispatch(site, target, frame, (item, path) => {
       const outcomes = invoke(this, item, args, site, path, observe, receiver, construct)
-      return observe ? outcomes.flatMap(outcome => this.observe(outcome)) : outcomes
+      return observe ? outcomes.flatMap(outcome => this.observe(outcome,site)) : outcomes
     })
   }
 
@@ -139,6 +141,7 @@ export class Walker {
       })
     }))
     for (const path of paths) {
+      if (this.context.drizzle && embedded(path.value,path).length) this.report(entry.site,'Drizzle query may run elsewhere',path)
       if (path.kind === 'next' && capabilities(path.value,path)) this.report(entry.site,'Entry result may expose a Prisma client or capability',path)
     }
     reportUnsent(this)
@@ -148,24 +151,27 @@ export class Walker {
     this.flow.finish(paths,this.tails)
   }
 
-  observe(frame: Frame): Frame[] {
+  observe(frame: Frame, site?: Node): Frame[] {
     if (frame.kind !== 'next') return [frame]
     if (this.builtQueries.length) return sendValue(this, frame).flatMap(path => {
       if (path.kind !== 'next') return [path]
       // A promise can also resolve to a builder, which is then sent.
-      return this.unwrapPromises(path).flatMap(done => done.kind === 'next' ? sendValue(this, done) : [done])
+      return this.unwrapPromises(path,site).flatMap(done => done.kind === 'next' ? sendValue(this, done) : [done])
     })
-    return this.unwrapPromises(frame)
+    return this.unwrapPromises(frame,site)
   }
 
-  private unwrapPromises(frame: Frame): Frame[] {
+  private unwrapPromises(frame: Frame, site?: Node): Frame[] {
     const items = alternatives(frame.value)
     return items.flatMap(value => {
       const path = items.length === 1 ? frame : clone(frame)
+      const execution = site && (Node.isCallExpression(site) || Node.isAwaitExpression(site)) ? site : undefined
+      if (value.kind === 'drizzle-query') return executeDrizzle(this,value,path,execution)
       if (value.kind === 'postgres-query') return observePostgres(this, value, path)
       if (value.kind !== 'promise') return [settle(path,value)]
       const outcome: Frame = { ...path, kind:value.terminator ? 'terminate' : value.rejected ? 'throw' : 'next',
         label:value.terminator, value:value.value, writes:new Set([...frame.writes,...value.writes]) }
+      if (outcome.kind === 'next' && outcome.value.kind === 'drizzle-query') return executeDrizzle(this,outcome.value,outcome,execution)
       return outcome.kind === 'next' && outcome.value.kind === 'postgres-query'
         ? observePostgres(this, outcome.value, outcome) : [outcome]
     })
@@ -213,7 +219,7 @@ export class Walker {
 
   report(node: Node, reason: string, frame?: Frame) {
     // Use database-neutral wording for projects with non-Prisma clients.
-    const text = (this.context.usesSupabase || this.context.postgres) && !this.models.size ? reason.replace(/\bPrisma\b/g, 'database') : reason
+    const text = (this.context.usesSupabase || this.context.postgres || this.context.drizzle) && !this.models.size ? reason.replace(/\bPrisma\b/g, 'database') : reason
     return this.flow.step(node, 'unknown', text, frame)
   }
 

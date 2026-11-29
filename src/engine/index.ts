@@ -12,6 +12,7 @@ import { readInfrastructure } from './infrastructure/index.js'
 import { readPipeline } from './pipeline/index.js'
 import { accessedKey, importSite } from './project/syntax.js'
 import { readSchema } from './schema/index.js'
+import { readDrizzleSchema } from './drizzle/schema.js'
 import { readSupabase } from './supabase/catalog.js'
 import { detectStack } from './project/stack.js'
 import { createSweep } from './sweep/index.js'
@@ -25,6 +26,7 @@ export interface ScanOptions {
 
 /** Part of a scan, for features whose index is kept. */
 export interface ShardResult {
+  drizzleDatabase?: import('../shared/index.js').InfraItem
   facts: ProjectFacts
   /** Entries this part analysed, including ones dropped from the features. */
   ran: string[]
@@ -45,13 +47,14 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
       // A worker that fails or can't start leaves the scan to this thread.
     }
   }
-  return withInfrastructure(finish(await analyze(files, [...diagnostics], () => true)), files, config, others)
+  return withInfrastructure(await analyze(files, [...diagnostics], () => true), files, config, others)
 }
 
 /** Config files never reach the feature analysis. The reader runs once, after it, in this thread. */
-function withInfrastructure(facts: ProjectFacts, files: ReadonlyMap<string, string>, config: ReadonlyMap<string, string>, others: string[]) {
+function withInfrastructure(result: ShardResult, files: ReadonlyMap<string, string>, config: ReadonlyMap<string, string>, others: string[]) {
+  const facts = finish(result)
   facts.reviewEvidenceVersion = 1
-  facts.infrastructure = readInfrastructure(files, config, facts.stack)
+  facts.infrastructure = readInfrastructure(files, config, facts.stack, result.drizzleDatabase)
   facts.pipeline = readPipeline(files, config)
   if (others.length) facts.unparsedFiles = others
   return facts
@@ -70,7 +73,7 @@ function workerCount(files: ReadonlyMap<string, string>, requested: number | und
   return Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2), Math.floor(sources / 40)))
 }
 
-async function inWorkers(files: Map<string, string>, diagnostics: ProjectFacts['diagnostics'], count: number): Promise<ProjectFacts> {
+async function inWorkers(files: Map<string, string>, diagnostics: ProjectFacts['diagnostics'], count: number): Promise<ShardResult> {
   const shared = [...files]
   const parts = await Promise.all(Array.from({ length: count }, (_, shard) => new Promise<ShardResult>((resolve, reject) => {
     const worker = new Worker(new URL('./shard.js', import.meta.url), { workerData: { files: shared, diagnostics, shard, count } })
@@ -88,7 +91,7 @@ async function inWorkers(files: Map<string, string>, diagnostics: ProjectFacts['
     .sort((a, b) => a.at - b.at).map(item => item.feature)
   const symbolHashes = { ...first.facts.symbolHashes }
   for (const part of parts) for (const id of part.ran) symbolHashes[id] = part.facts.symbolHashes[id]
-  return finish({ ...first, facts: { ...first.facts, features: [...features, ...first.facts.features.slice(first.index.length)], symbolHashes } })
+  return { ...first, facts: { ...first.facts, features: [...features, ...first.facts.features.slice(first.index.length)], symbolHashes } }
 }
 
 /** Runs in a worker: the part of a scan whose entries fall in this shard. */
@@ -114,12 +117,18 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
     ? await readSupabase(files, diagnostics, new Set([...prisma.models, ...supabase.models].map(model => model.name)), 'postgres')
     : undefined
   const models = [...prisma.models, ...supabase.models, ...(postgres?.models ?? [])]
+  const drizzle = enabled.has('drizzle') ? readDrizzleSchema(project, files, diagnostics, new Set(models.map(model => model.name))) : undefined
+  if (drizzle) {
+    models.push(...drizzle.models)
+    possibleRelations.push(...drizzle.possibleLinks)
+  }
   const laravel = enabled.has('laravel') ? scanLaravel(files, diagnostics, new Set(models.map(model => model.name))) : undefined
-  const declaredRelations = [...prisma.declaredRelations, ...supabase.relations, ...(postgres?.relations ?? [])]
-  const schemaFiles = [...prisma.schemaFiles, ...supabase.schemaFiles, ...(postgres?.schemaFiles ?? [])]
-  const schemaHashes = { ...prisma.symbolHashes, ...supabase.symbolHashes, ...postgres?.symbolHashes }
+  const declaredRelations = [...prisma.declaredRelations, ...supabase.relations, ...(postgres?.relations ?? []), ...(drizzle?.relations ?? [])]
+  const schemaFiles = [...prisma.schemaFiles, ...supabase.schemaFiles, ...(postgres?.schemaFiles ?? []), ...(drizzle?.schemaFiles ?? [])]
+  const schemaHashes = { ...prisma.symbolHashes, ...supabase.symbolHashes, ...postgres?.symbolHashes, ...drizzle?.symbolHashes }
   const { entries, pages, symbolHashes } = discoverEntries(project)
   const analysis = context(project, prisma.models, generated, supabase, enabled.has('supabase'), postgres)
+  analysis.drizzle = drizzle
   const sweep = createSweep(project, generated)
   const sourceHashes = new Map<string, string>()
   const fingerprint = (file: string) => {
@@ -183,6 +192,10 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   detectUnsupported(project.getSourceFiles(), diagnostics)
   return {
     ran, index: shown.map(item => item.at),
+    ...(drizzle?.dialect && drizzle.dialectEvidence && {drizzleDatabase: {
+      id:'drizzle:' + drizzle.dialect, label:({postgresql:'PostgreSQL',sqlite:'SQLite',mysql:'MySQL',turso:'Turso'})[drizzle.dialect] + ' via Drizzle',
+      evidence:[drizzle.dialectEvidence],
+    }}),
     facts: {
       features: [...shown.map(item => item.feature), ...(extras ? laravel?.features ?? [] : [])], models: [...models, ...(laravel?.models ?? [])],
       declaredRelations, possibleRelations, pages, schemaFiles: [...schemaFiles, ...(laravel?.schemaFiles ?? [])],
@@ -202,7 +215,7 @@ function detectUnsupported(sources: import('ts-morph').SourceFile[], diagnostics
       if (!imported) return
       const module = imported.module
       const name = root ? accessedKey(target) ?? imported.name : imported.name
-      const unknownOrm = /^(?:drizzle-orm(?:\/|$)|typeorm$|sequelize$|@mikro-orm\/|mongoose$|knex$)/.test(module) &&
+      const unknownOrm = /^(?:typeorm$|sequelize$|@mikro-orm\/|mongoose$|knex$)/.test(module) &&
         /^(?:drizzle|DataSource|Sequelize|MikroORM|connect|createConnection|createPool|default|knex)$/.test(name)
       const framework = /^(?:express|fastify|koa|@nestjs\/core|@sveltejs\/kit|nuxt|hono)$/.test(module) &&
         /^(?:default|fastify|Hono|NestFactory|create|defineNuxtConfig)$/.test(name)

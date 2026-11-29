@@ -6,6 +6,8 @@ import { joinValues } from './join.js'
 import { errorBuiltins, functionScope, functionValue, parameterValue } from './bindings.js'
 import { isModelQuery, prismaCall } from './queries.js'
 import { postgresFactory } from '../project/stack.js'
+import { drizzleFactory, expressionHelper } from '../drizzle/client.js'
+import { drizzleCall, drizzleQueryCall, embedded, executeDrizzle, relationalQuery } from '../drizzle/queries.js'
 import { postgresCall, observePostgres } from './postgres.js'
 import { factoryExport } from '../project/supabase.js'
 import { newClient, sendArguments, sendValue, supabaseCall, supabaseMember } from './supabase.js'
@@ -17,6 +19,21 @@ const arrayMutators = new Set(['push','unshift','splice','fill'])
 const authKeys = new Set(['auth','signIn','signOut','handlers'])
 
 export function member(walk: Walker, receiver: Value, key: string | undefined, site: AstNode, frame: Frame, read = true): Frame[] {
+  if (receiver.kind === 'drizzle-table') return [settle(frame,data)]
+  if (receiver.kind === 'drizzle' && key === 'query') {
+    walk.covered.add(site)
+    return [settle(frame,{kind:'drizzle-relations',client:receiver})]
+  }
+  if (receiver.kind === 'drizzle-relations') {
+    walk.covered.add(site)
+    const schema = receiver.client.schema
+    const resolved = schema && key ? walk.member(schema,key,site,frame) : [settle(frame,unknown)]
+    return resolved.map(path => settle(path,{kind:'drizzle-relational',sqlite:receiver.client.sqlite,model:path.value.kind === 'drizzle-table' ? path.value.model : undefined}))
+  }
+  if (receiver.kind === 'drizzle' || receiver.kind === 'drizzle-query') {
+    walk.covered.add(site)
+    return [settle(frame,{kind:'method',receiver,name:key ?? '[dynamic]'})]
+  }
   if (receiver.kind === 'supabase') return supabaseMember(walk, receiver.ref, key, site, frame)
   if (receiver.kind === 'client' || receiver.kind === 'delegate') {
     walk.covered.add(site)
@@ -106,6 +123,36 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
 
 export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode, frame: Frame, observe: boolean, receiver?: Value, construct = false): Frame[] {
   if (!isModelQuery(walk,target)) walk.otherInvocations.add(site)
+  if (walk.context.drizzle && target.kind === 'method' && target.name === 'all' && target.receiver.kind === 'builtin' && target.receiver.name === 'Promise') {
+    const list = args[0]
+    const isBuilder = (item: Value) => item.kind === 'drizzle-query'
+    if (list?.kind === 'array' && !list.open && !frame.objects.has(list) && list.entries.some(item => alternatives(item).some(isBuilder))) {
+      let paths = [frame]
+      for (const item of list.entries) if (alternatives(item).some(isBuilder)) {
+        paths = paths.flatMap(path => path.kind === 'next' ? walk.dispatch(site,item,path,(value,branch) =>
+          value.kind === 'drizzle-query' ? executeDrizzle(walk,value,branch) : [branch]) : [path])
+      }
+      const rest: Value = {kind:'array',entries:list.entries.map(item =>
+        joinValues(alternatives(item).map(value => isBuilder(value) ? data : value),undefined,frame))}
+      return paths.flatMap(path => path.kind === 'next' ? invoke(walk,target,[rest],site,path,observe) : [settle({...path,kind:'next'},promise(path,path.value,true))])
+    }
+  }
+  if (target.kind === 'external' && target.module === 'drizzle-orm' && target.name === 'sql') {
+    walk.covered.add(site)
+    walk.rawSqlCovered.add(site)
+    walk.reportData(site,"Pabalu doesn't follow Drizzle raw SQL",frame)
+    return [settle(frame,{kind:'drizzle-sql'})]
+  }
+  if (target.kind === 'external' && expressionHelper(target.module,target.name)) {
+    const queries = args.flatMap(arg => embedded(arg,frame))
+    walk.covered.add(site)
+    return [settle(frame,queries.length ? {kind:'drizzle-expression',queries} : data)]
+  }
+  if (walk.context.drizzle && !construct && target.kind === 'external' && drizzleFactory(target.module,target.name)) {
+    walk.covered.add(site)
+    const options = args.find(value => shape(value,frame)?.has('schema'))
+    return [settle(frame,{kind:'drizzle',sqlite:/\/(?:libsql(?:\/.*)?|d1|.*sqlite.*)$/.test(target.module!),schema:options && shape(options,frame)?.get('schema')})]
+  }
   if (target.kind === 'supabase') return supabaseCall(walk, target.ref, args, site, frame, observe)
   if (target.kind === 'external' && factoryExport(target.module, target.name)) return newClient(walk, args, site, frame)
   if (walk.context.postgres && target.kind === 'external') {
@@ -135,6 +182,13 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
   if (target.kind === 'class' && construct) return instantiate(walk, target, args, site, frame)
   if (target.kind === 'method') {
     const { receiver: base, name } = target
+    if (base.kind === 'drizzle') return drizzleCall(walk,base,name,args,site,frame,observe)
+    if (base.kind === 'drizzle-relational') return relationalQuery(walk,base,name,args,site,frame)
+    if (base.kind === 'drizzle-cte-name' && name === 'as' && args[0]?.kind === 'drizzle-query' && args[0].op === 'select') {
+      walk.covered.add(site)
+      return [settle(frame,{kind:'drizzle-cte',query:args[0]})]
+    }
+    if (base.kind === 'drizzle-query') return drizzleQueryCall(walk,base,name,args,site,frame,observe)
     if (base.kind === 'map') {
       const [key, stored] = args
       const index = key?.kind === 'primitive' && typeof key.value === 'string' ? 'key:' + key.value : undefined
@@ -226,6 +280,7 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
       ...path, kind:'next', label:undefined, value:promise(path,external,path.kind === 'throw' || path.kind === 'terminate',path.label),
     }))
   }
+  if (walk.context.drizzle && args.some(arg => embedded(arg,frame).length)) walk.reportData(site,'Drizzle query may run elsewhere',frame)
   if (target.kind === 'external' || target.kind === 'builtin' || (target.kind === 'method' && externalReceiver(target.receiver))) {
     return externalCall(walk, target, args, site, frame)
   }
