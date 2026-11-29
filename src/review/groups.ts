@@ -21,7 +21,7 @@ export function groupFindings(ordered: Finding[], features: Feature[]): Finding[
       result.push(finding)
       continue
     }
-    const cause = finding.check === 'write-without-auth' ? site.model : feature.unknowns[0]?.reason
+    const cause = finding.check === 'write-without-auth' ? site.model : feature.unknowns.find(u => u.dataReach && u.file === site.file && u.line === site.line)?.reason
     const key = JSON.stringify([finding.check,areaOf(feature),site.file,site.line,cause])
     const list = groups.get(key)
     if (list) list.push(finding)

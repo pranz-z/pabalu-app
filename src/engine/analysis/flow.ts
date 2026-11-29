@@ -1,10 +1,12 @@
 import { Node } from 'ts-morph'
 import type { CallFrame, FlowEdge, FlowNode, QueryDetail, Unknown, Write } from '../../shared/index.js'
+import { SessionGuards } from './session.js'
 import { location } from '../project/compiler.js'
 import { condition, describe } from './teaching.js'
 import type { Frame } from './values.js'
 
 export class Flow {
+  readonly sessions = new SessionGuards()
   readonly exits = new Set<string>()
   readonly frameTable: CallFrame[] = []
   readonly nodes: FlowNode[] = []
@@ -14,6 +16,7 @@ export class Flow {
   readonly mayRead = new Set<string>()
   readonly unknowns: Unknown[] = []
   private readonly nodeIds = new Map<Node, Map<string, string>>()
+  readonly unknownByNodeId = new Map<string, Unknown>()
   private readonly unknownSites = new Map<string, string>()
   private readonly edgeIds = new Set<string>()
   private readonly contextIds = new Map<Node, number>()
@@ -61,7 +64,9 @@ export class Flow {
       })
       if (position) {
         this.unknownSites.set(position,id)
-        this.unknowns.push({ ...location(site), reason: text })
+        const unknown = { ...location(site), reason: text }
+        this.unknowns.push(unknown)
+        this.unknownByNodeId.set(id,unknown)
       }
     } else {
       const existing = this.nodes[Number(id)]
@@ -103,7 +108,11 @@ export class Flow {
     this.writes.set(key, { model, op, conditional: true, ...how })
     frame.writes.add(key)
     frame.mayWrites.add(key)
-    return this.step(site, 'write', key, frame, { model, op, query, ...how })
+    const id = this.step(site, 'write', key, frame, { model, op, query, ...how })
+    const write = this.nodes[Number(id)]
+    write.sessionGuarded = write.sessionGuarded !== false &&
+      (this.sessions.guarded(site) || frame.stack.some(call => this.sessions.guarded(call)))
+    return id
   }
 
   finish(paths: Frame[], tails: Frame[]) {

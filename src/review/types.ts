@@ -12,6 +12,7 @@ export interface Evidence extends Location {
   fileStart?: true
 }
 export interface Finding {
+  confidence?: 'low'
   grouped?: number
   id: string
   check: CheckId

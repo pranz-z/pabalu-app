@@ -22,8 +22,15 @@ test('exclude ambiguous SQL transaction membership and optional side effects',()
   const writes=[{model:'A',op:'update',conditional:true},{model:'B',op:'create',conditional:false}]
   expect(rows(feature([entry,{...a,op:'update'},{...b,op:'create'}],undefined,{writes}))).toEqual([])
 })
-test('all unknown locations are included when the feature writes',()=>{
-  const unknowns=[{file:'a.ts',line:10,reason:'opaque'},{file:'b.ts',line:20,reason:'dynamic'}]
+test('data-reaching unknowns keep every location and render-only unknowns stay out',()=>{
+  const unknowns=[{file:'a.ts',line:10,reason:'opaque',dataReach:true as const},{file:'b.ts',line:20,reason:'dynamic',dataReach:true as const},{file:'view.tsx',line:31,reason:'Unresolved server component may reach additional database effects'}]
   const review=reviewProject(facts(feature([entry,a],undefined,{unknowns,writes:[{model:'A',op:'create',conditional:false}]})))
   expect(review.findings.find(r=>r.check==='write-with-unknowns')?.evidence.map(e=>[e.file,e.line])).toEqual([['a.ts',10],['b.ts',20]])
+})
+
+test('a write with only a render gap has no unresolved-write finding',()=>{
+  const unknowns=[{file:'view.tsx',line:7,reason:'Unresolved server component may reach additional database effects'}]
+  const review=reviewProject(facts(feature([entry,a],undefined,{unknowns,writes:[{model:'A',op:'create',conditional:false}]})))
+  expect(review.partiallyRead).toBe(1)
+  expect(review.findings.some(r=>r.check==='write-with-unknowns')).toBe(false)
 })

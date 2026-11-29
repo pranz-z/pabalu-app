@@ -6,7 +6,7 @@ test('review groups a repeated parser cause in one route area, retaining every f
   const save=(id:string,route:string,reason:string)=>feature([
     node('entry',1,{file:'app/'+id+'.ts'}),node('write',8,{file:'lib/save.ts',model:'Order'}),
     node('unknown',12,{file:'lib/provider.ts',text:reason}),
-  ],undefined,{id,route,writes:[{model:'Order',op:'update',conditional:false}],unknowns:[{file:'lib/provider.ts',line:12,reason}]})
+  ],undefined,{id,route,writes:[{model:'Order',op:'update',conditional:false}],unknowns:[{file:'lib/provider.ts',line:12,reason,dataReach:true}]})
   const features=[save('a','/staff/orders','opaque'),save('b','/staff/jobs','opaque'),save('c','/shop','opaque'),save('d','/staff/edit','dynamic')]
   const report=reviewProject(facts(...features))
   const auth=report.findings.filter(f=>f.check==='write-without-auth')

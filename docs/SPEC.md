@@ -83,9 +83,9 @@ Review derives a deterministic report from existing project facts. It ranks chec
 
 | Check | Evidence |
 |---|---|
-| `write-without-auth` | The first write reachable from a person-triggerable entry without a recognized sign-in call, plus the entry. Recognizes auth frames, NextAuth auth and Supabase getUser/getSession/getClaims. Skips renders and virtual Auth operations. Middleware is untraced and Supabase access rules can protect writes. |
+| `write-without-auth` | The first write reachable from a person-triggerable entry without a recognized sign-in call, plus the entry. Follows awaited local helpers that enforce a missing-session exit. A session read alone is insufficient. Recognized sources include NextAuth, Supabase identities and certain verified identity cookies. Skips renders and virtual Auth operations. Middleware is untraced and Supabase access rules can protect writes. |
 | `writes-outside-transaction` | A pair of direct writes to distinct tables on the same path outside a recorded transaction. Excludes database-side writes, failed writes on catch edges, PostgreSQL operations with uncertain transaction membership, and optional non-attempt operations. Ambiguous batches or excessive traversal get coverage notes. |
-| `write-with-unknowns` | Every recorded unknown location in a feature with a known write. |
+| `write-with-unknowns` | A known write and an unresolved data operation, client reference or opaque data boundary. Generic render and analysis-limit gaps stay in the feature diagram. This check is often wrong and appears collapsed under Low-confidence checks. MCP findings carry `confidence: "low"`. |
 | `public-variable-looks-secret` | Source files reading a public variable whose name contains SECRET, PRIVATE or PASSWORD, or ends in _KEY or _TOKEN. Exempts the NEXT_PUBLIC_ names for SUPABASE_ANON_KEY, SUPABASE_PUBLISHABLE_KEY, STRIPE_PUBLISHABLE_KEY, POSTHOG_KEY, RECAPTCHA_SITE_KEY and GOOGLE_MAPS_API_KEY. |
 | `unenforced-link` | Schema location of each inferred possible relation. |
 | `variable-not-listed` | Recorded read sites by filename, where the name is absent from example-file facts. Exempts NODE_ENV, VERCEL, VERCEL_ENV, VERCEL_URL, VERCEL_GIT_COMMIT_SHA, CI, PORT and NEXT_RUNTIME. |

@@ -27,7 +27,7 @@ function deferredRenderReference(node: Node) {
 
 export function createSweep(project: Project, generated: ReadonlySet<string>) {
   const origins = buildOrigins(project, generated)
-  function scan(entry: Entry, coverage: Coverage, report: (node: Node, reason: string) => void, inspect?: (node: Node) => void) {
+  function scan(entry: Entry, coverage: Coverage, report: (node: Node, reason: string, dataReach?: true) => void, inspect?: (node: Node) => void) {
     const calls: { node:Node; target:Node; args:Node[]; eager:boolean }[] = []
     const inspected: Node[] = []
     const providers = new Map<Node, string>()
@@ -129,7 +129,7 @@ export function createSweep(project: Project, generated: ReadonlySet<string>) {
     for (const {node, target, args, eager} of calls) {
       if (!coverage.covered.has(node) || coverage.externalCalls.has(node)) {
         if (capability(target) || args.some(arg => capability(arg, true))) {
-          report(node, 'Reference sweep may reach a Prisma effect or pass a Prisma client')
+          report(node, 'Reference sweep may reach a Prisma effect or pass a Prisma client', true)
         } else if (!eager && args.some(reachesCallback)) {
           report(node, 'Escaped callback may reach a Prisma effect')
         }
@@ -145,7 +145,7 @@ export function createSweep(project: Project, generated: ReadonlySet<string>) {
         const partOfCall = (Node.isCallExpression(parent) && parent.getExpression() === node) ||
           (Node.isTaggedTemplateExpression(parent) && parent.getTag() === node)
         const partOfAccess = (Node.isPropertyAccessExpression(parent) || Node.isElementAccessExpression(parent)) && parent.getExpression() === node
-        if (!partOfCall && !partOfAccess) report(node, 'Reference sweep may reach an untracked Prisma client access')
+        if (!partOfCall && !partOfAccess) report(node, 'Reference sweep may reach an untracked Prisma client access', true)
       }
     }
   }

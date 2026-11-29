@@ -11,6 +11,8 @@ export interface Diagnostic extends Location {
 }
 
 export interface Unknown extends Location {
+  /** The reader found a data-client path or an opaque external data boundary here. */
+  dataReach?: true
   reason: string
   /** What the user's agent says happens here. The unknown itself stays. */
   fill?: AiMark & { text: string }
@@ -62,6 +64,7 @@ export interface FlowNode extends Location {
   comments?: string[]
   condition?: { yes?: string; no?: string }
   checkMode?: 'value' | 'optional' | 'nullish' | 'loop' | 'switch'
+  sessionGuarded?: boolean
   transactionKey?: string
   stopValue?: string
   stopTarget?: string
@@ -177,6 +180,7 @@ export interface PipelineSchedule { source: 'workflow' | 'vercel' | 'wrangler'; 
 export interface Pipeline { workflows: PipelineWorkflow[]; scripts: PipelineScript[]; schedules: PipelineSchedule[]; unreadFiles: string[] }
 
 export interface ProjectFacts {
+  reviewEvidenceVersion?: 1
   stack?: StackDetection[]
   infrastructure?: Infrastructure
   pipeline?: Pipeline
