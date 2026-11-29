@@ -1,20 +1,81 @@
 # Review mode validation
 
-All seven local projects were scanned with the compiled `pabalu review --json` command. Each pair of runs used one frozen temporary copy containing source and configuration. Dependencies, build output, Git metadata, symlinks and every `.env*` file were excluded. A second walk checked each copy before scanning. No application was run. The large resort-booking project completed.
+## Current results
 
-## Findings after audit
+The compiled `pabalu review --json` command scanned frozen source copies of all seven projects. Each kept only the exact example filenames `.env.example`, `.env.sample`, `.env.template` and `.env.dist`. Real environment files, dependencies, build artifacts, symbolic links and Git metadata were excluded. No application was executed. The reader compares variable names. The follow-up audit did not inspect example values.
 
 | Project | write-without-auth | writes-outside-transaction | write-with-unknowns | public-variable-looks-secret | unenforced-link | variable-not-listed | ci-skips-tests |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| bz-fitness-hub | 1 | 0 | 2 | 0 | 4 | 6 | 1 |
-| rental-dress | 51 | 0 | 53 | 0 | 0 | 23 | 0 |
-| medical-clinic-web | 0 | 0 | 0 | 0 | 0 | 4 | 0 |
-| valley-portfolio | 3 | 0 | 3 | 0 | 0 | 9 | 0 |
+| bz-fitness-hub | 1 | 0 | 2 | 0 | 4 | 4 | 1 |
+| rental-dress | 31 | 0 | 43 | 0 | 0 | 5 | 0 |
+| medical-clinic-web | 0 | 0 | 0 | 0 | 0 | 3 | 0 |
+| valley-portfolio | 2 | 0 | 2 | 0 | 0 | 9 | 0 |
 | lfg-platform | 4 | 1 | 0 | 0 | 0 | 4 | 1 |
-| medical-store | 0 | 0 | 0 | 0 | 0 | 2 | 0 |
-| resort-booking | 0 | 0 | 0 | 0 | 0 | 11 | 0 |
+| medical-store | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| resort-booking | 0 | 0 | 0 | 0 | 0 | 9 | 0 |
 
-## Findings before narrowing
+### Variable unlisted
+
+Removing only those four example filenames from the same copies and rerunning the same CLI produced the comparison below. Retaining them makes additional code-read names visible as listed, reducing the total from 59 to **34**. This measures documentation present in the scan; it does not check the deployed environment.
+
+| Project | Examples excluded | Examples retained | Fewer prompts |
+| --- | --- | --- | --- |
+| bz-fitness-hub | 6 | 4 | 2 |
+| rental-dress | 23 | 5 | 18 |
+| medical-clinic-web | 4 | 3 | 1 |
+| valley-portfolio | 9 | 9 | 0 |
+| lfg-platform | 4 | 4 | 0 |
+| medical-store | 2 | 0 | 2 |
+| resort-booking | 11 | 9 | 2 |
+| Total | 59 | 34 | 25 |
+
+### Rental-dress random sample
+
+Seed: `pabalu-review-2026-11-29`. Within each check, rank the pre-grouping finding IDs by SHA-256 of UTF-8 `seed + newline + finding ID` in ascending byte order. Take the first 15 without replacement. The verdicts below are source judgments by the implementation agent. A useful prompt identifies a consequential question, fine means expected behavior worth confirming, and noise means the cited evidence gives the reviewer little to investigate.
+
+| Check | Useful | Fine | Noise | Rows before grouping | Rows after grouping |
+| --- | --- | --- | --- | --- | --- |
+| write-without-auth | 0 | 2 | 13 | 51 | 31 |
+| write-with-unknowns | 5 | 3 | 7 | 53 | 43 |
+
+Both samples crossed the requested threshold. Review now groups identical primary causes within the same route area. For sign-in, a cause is the write location and model. For unknowns, it is the first unknown location and parser reason. The area is the first route segment outside route groups, with the owning App Router directory as fallback for actions. Secondary locations and their individual feature links stay accessible. The before/after numbers count report rows. The sample rates describe the original findings; a post-grouping noise rate was not measured.
+
+| Check | Feature | Primary evidence | Verdict | Reason |
+| --- | --- | --- | --- | --- |
+| write-without-auth | `src/app/studio/(shell)/inventory/actions.ts#blockDatesAction` | `src/lib/auth/session.ts:73` | noise | The inventory capability gate resolves a verified staff session before the activity touch. |
+| write-without-auth | `src/app/studio/(shell)/settings/actions.ts#saveHoursAction` | `src/lib/auth/session.ts:73` | noise | The settings capability gate reaches the same verified-session timestamp. |
+| write-without-auth | `src/app/studio/(shell)/bookings/actions.ts#deliverBookingAction` | `src/lib/bookings.ts:292` | noise | The delivery capability is required before the booking transaction runs. |
+| write-without-auth | `src/app/studio/(shell)/bookings/actions.ts#returnBookingAction` | `src/lib/auth/session.ts:73` | noise | The return capability check reaches the shared session timestamp. |
+| write-without-auth | `src/app/studio/(shell)/bookings/actions.ts#shipBookingAction` | `src/lib/auth/session.ts:73` | noise | Shipping requires the shipping capability; the flagged write refreshes staff activity. |
+| write-without-auth | `src/app/studio/(shell)/inquiries/actions.ts#assignInquiryAction` | `src/lib/inquiries.ts:138` | noise | The entry requires the assignment capability before updating the inquiry. |
+| write-without-auth | `src/app/(storefront)/account/actions.ts#signInAction` | `src/lib/storefront/session.ts:60` | noise | Password comparison succeeds before session creation updates customer activity. |
+| write-without-auth | `src/app/studio/login/actions.ts#verifyTwoFactorAction` | `src/app/studio/login/actions.ts:30` | noise | The timestamp follows completion of the two-factor sign-in flow. |
+| write-without-auth | `src/app/studio/(shell)/inventory/actions.ts#removeBlockAction` | `src/lib/inventory.ts:369` | noise | The inventory capability is checked before deleting the block. |
+| write-without-auth | `src/app/(storefront)/actions.ts#toggleFavoriteAction` | `src/lib/storefront/account.ts:25` | noise | The action returns before changing favorites when currentCustomer is absent. |
+| write-without-auth | `src/app/studio/(shell)/schedule/actions.ts#returnFromScheduleAction` | `src/lib/auth/session.ts:73` | noise | The schedule action checks the return capability through the same session helper. |
+| write-without-auth | `src/app/(storefront)/account/actions.ts#removeEventListItemAction` | `src/lib/storefront/account.ts:182` | noise | The action returns before deleting an item when the customer is absent. |
+| write-without-auth | `src/app/(storefront)/checkout/actions.ts#placeOrderAction` | `src/lib/storefront/session.ts:88` | fine | Guest checkout is intentional; this particular activity write occurs only for a resolved customer. |
+| write-without-auth | `src/app/studio/(shell)/bookings/actions.ts#cancelBookingAction` | `src/lib/auth/session.ts:73` | noise | Cancellation requires the cancellation capability; the cited write is the session touch. |
+| write-without-auth | `src/app/api/stripe/webhook/route.ts#POST` | `src/app/api/stripe/webhook/route.ts:49` | fine | The webhook checks its signature and refuses to proceed without the configured signing secret. |
+| write-with-unknowns | `src/app/studio/(shell)/customers/page.tsx#default@render` | `src/app/studio/(shell)/customers/page.tsx:40` | noise | The unknowns point to search-string normalization, icons and list rendering. |
+| write-with-unknowns | `src/app/studio/(shell)/inventory/actions.ts#updateDressAction` | `src/lib/inventory.ts:236` | useful | An unresolved operation reaches the dress update in the transaction. Review the delegated changes. |
+| write-with-unknowns | `src/app/(storefront)/actions.ts#sendInquiryAction` | `src/lib/rate-limit.ts:25` | useful | Inquiry acknowledgement reaches the filesystem outbox or an external mail provider. |
+| write-with-unknowns | `src/app/studio/(shell)/settings/actions.ts#saveHoursAction` | `src/lib/settings.ts:128` | fine | The cited loop and prior-day lookup build the business-hours change set. |
+| write-with-unknowns | `src/app/studio/(shell)/bookings/actions.ts#returnBookingAction` | `src/lib/bookings.ts:414` | useful | Returning the booking also dispatches mail. Its effects warrant reading independently. |
+| write-with-unknowns | `src/app/(storefront)/page.tsx#default@render` | `src/lib/dates.ts:40` | noise | The cited date helpers, catalog maps, icons and list renders build storefront presentation. |
+| write-with-unknowns | `src/app/studio/(shell)/inventory/[id]/edit/page.tsx#default@render` | `src/lib/inventory.ts:135` | noise | The cited operations format cents and draw edit-form icons. |
+| write-with-unknowns | `src/app/studio/(shell)/customers/[id]/page.tsx#default@render` | `src/app/studio/(shell)/customers/[id]/page.tsx:111` | noise | Icons, initials and booking/inquiry lists account for the customer detail warnings. |
+| write-with-unknowns | `src/app/studio/(shell)/inventory/actions.ts#createDressAction` | `src/lib/inventory.ts:173` | fine | The unresolved site is the create call itself; the inventory write is already visible. |
+| write-with-unknowns | `src/app/(storefront)/checkout/page.tsx#default@render` | `src/lib/dates.ts:40` | noise | The warnings cover date and zone conversion, cart display and price formatting. |
+| write-with-unknowns | `src/app/studio/(shell)/schedule/run-sheet/page.tsx#default@render` | `src/app/studio/(shell)/schedule/run-sheet/page.tsx:18` | useful | The run-sheet render can enter a booking transition transaction. |
+| write-with-unknowns | `src/app/studio/(shell)/inventory/actions.ts#blockDatesAction` | `src/lib/inventory.ts:294` | useful | The block transaction checks booking overlap. Its unresolved branch matters for availability. |
+| write-with-unknowns | `src/app/api/email/inbound/route.ts#POST` | `src/lib/rate-limit.ts:25` | noise | Each cited site manipulates in-memory rate-limit buckets. |
+| write-with-unknowns | `src/app/studio/(shell)/settings/staff/page.tsx#default@render` | `src/app/studio/(shell)/settings/staff/page.tsx:47` | noise | The staff page warnings cover icons and mapping the member list. |
+| write-with-unknowns | `src/app/studio/(shell)/settings/actions.ts#saveRentalRulesAction` | `src/lib/settings.ts:89` | fine | Money, percentage and property conversions build the rental rule changes. |
+
+The secret-name positive control scans a client component. It expects findings for `NEXT_PUBLIC_WIDGET_SECRET` and `NEXT_PUBLIC_WIDGET_KEY`, and verifies that the scanned `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` produces no such finding. No real-project positive was observed in this run.
+
+## Historical baseline before the first narrowing (all examples excluded)
 
 | Project | write-without-auth | writes-outside-transaction | write-with-unknowns | public-variable-looks-secret | unenforced-link | variable-not-listed | ci-skips-tests |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -26,7 +87,7 @@ All seven local projects were scanned with the compiled `pabalu review --json` c
 | medical-store | 0 | 0 | 0 | 0 | 0 | 2 | 0 |
 | resort-booking | 0 | 0 | 0 | 0 | 0 | 11 | 0 |
 
-## Source audit
+## Original purposive source audit (all examples excluded)
 
 Reviewed 33 individual findings across 7 projects. This is a purposive source audit by the implementation agent, not an independent human review or a population error estimate. “Useful” identifies a specific question worth checking. “Fine” means the behavior appears intentional but the question is reasonable. “Noise” adds little after reading the source. Retained counts use the same audited finding IDs after narrowing.
 
