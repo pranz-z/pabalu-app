@@ -38,6 +38,28 @@ function outsideTransaction(f: Feature, notes: string[]): Finding[] {
   return []
 }
 
+/** Only traced control flow can connect a gap to a write. A sweep link is a possibility. */
+function onWritePath(f: Feature): Set<string> {
+  const next=new Map<string,string[]>(), previous=new Map<string,string[]>()
+  for(const {from,to,label} of f.edges) {
+    if(label==='may reach') continue
+    if(!next.has(from)) next.set(from,[])
+    if(!previous.has(to)) previous.set(to,[])
+    next.get(from)!.push(to)
+    previous.get(to)!.push(from)
+  }
+  function reachable(starts:string[], edges:Map<string,string[]>) {
+    const pending=[...starts], seen=new Set(starts)
+    for(const id of pending) for(const other of edges.get(id) ?? []) {
+      if(!seen.has(other)) {seen.add(other);pending.push(other)}
+    }
+    return seen
+  }
+  const entered=reachable(f.nodes.filter(n=>n.kind==='entry').map(n=>n.id),next)
+  const writes=f.nodes.filter(n=>n.kind==='write' && entered.has(n.id)).map(n=>n.id)
+  return new Set([...reachable(writes,next),...reachable(writes,previous)].filter(id=>entered.has(id)))
+}
+
 export function writeFindings(feature: Feature, notes: string[]): Finding[] {
   const result = outsideTransaction(feature,notes)
   if (!feature.writes.length || !feature.unknowns.length) return result
@@ -45,8 +67,11 @@ export function writeFindings(feature: Feature, notes: string[]): Finding[] {
   const dataGaps = feature.unknowns.filter(u => u.dataReach)
   if (!dataGaps.length) return result
   const evidence = dataGaps.map(u => ({file:u.file,line:u.line,feature:feature.id,node:bySite.get(JSON.stringify([u.file,u.line,u.reason]))}))
-  result.push({check:'write-with-unknowns',confidence:'low',id:findingId('write-with-unknowns',feature.id,evidence[0]),
+  const path=onWritePath(feature)
+  const traced=evidence.filter(e=>e.node && path.has(e.node))
+  const ordered=traced.length ? [...traced,...evidence.filter(e=>!e.node || !path.has(e.node))] : evidence
+  result.push({check:'write-with-unknowns',...(traced.length ? {} : {confidence:'low' as const}),id:findingId('write-with-unknowns',feature.id,ordered[0]),
     title:'Check unresolved effects in '+feature.name,explanation:'The feature writes data and has unresolved calls that could reach data.',
-    mightBeFine:'The unresolved code may have no additional database effects.',evidence})
+    mightBeFine:'The unresolved code may have no additional database effects.',evidence:ordered})
   return result
 }

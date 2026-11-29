@@ -6,10 +6,10 @@ The compiled `pabalu review --json` command scanned frozen source copies of all 
 
 | Project | write-without-auth | writes-outside-transaction | write-with-unknowns | public-variable-looks-secret | unenforced-link | variable-not-listed | ci-skips-tests |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| bz-fitness-hub | 2 | 0 | 1 | 0 | 4 | 4 | 1 |
+| bz-fitness-hub | 1 | 0 | 1 | 0 | 4 | 4 | 1 |
 | rental-dress | 7 | 0 | 11 | 0 | 0 | 5 | 0 |
 | medical-clinic-web | 0 | 0 | 0 | 0 | 0 | 3 | 0 |
-| valley-portfolio | 2 | 0 | 2 | 0 | 0 | 9 | 0 |
+| valley-portfolio | 1 | 0 | 2 | 0 | 0 | 9 | 0 |
 | lfg-platform | 4 | 1 | 0 | 0 | 0 | 4 | 1 |
 | medical-store | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | resort-booking | 0 | 0 | 0 | 0 | 0 | 9 | 0 |
@@ -229,3 +229,46 @@ Scanned identical sanitized source snapshots with the pre-AI revision `84db743` 
 Supabase public Storage/Edge Function holdout · **not run**. No retained copy of that holdout was present in the review worktree. The real stdio AI-fill regression uses its own fixture and is separate from this holdout.
 
 Final local verification: npm run check completed with 62 test files passed, 589 tests passed, 0 failed and 3 skipped (592 total). Chrome verified the low-confidence list starts collapsed, expands with the warning, and preserves the existing evidence and acceptance workflow.
+
+## Follow-up on traced write paths and session guards
+
+The same seven sanitized copies were scanned with the previous build and the candidate. A data-reaching unknown returns to the default list when a directed parser path connects it to a write in either order. Both must be reachable from the entry after removing reference-sweep edges labeled `may reach`. A write on a sibling branch is insufficient. The graph can still merge paths or overstate what an external call can do.
+
+| Project | Sign-in before | Sign-in after | Unresolved writes, default | Unresolved writes, low |
+| --- | ---: | ---: | ---: | ---: |
+| bz-fitness-hub | 2 | 1 | 1 | 0 |
+| lfg-platform | 4 | 4 | 0 | 0 |
+| medical-clinic-web | 0 | 0 | 0 | 0 |
+| medical-store | 0 | 0 | 0 | 0 |
+| rental-dress | 7 | 7 | 3 | 8 |
+| resort-booking | 0 | 0 | 0 | 0 |
+| valley-portfolio | 2 | 1 | 1 | 1 |
+
+### Complete unresolved-write census
+
+| Project | Primary evidence | Tier | Verdict |
+| --- | --- | --- | --- |
+| bz-fitness-hub | `src/auth.ts:9` | default | useful |
+| rental-dress | `src/app/(storefront)/account/page.tsx:28` | low | noise |
+| rental-dress | `src/app/(storefront)/dress/[slug]/page.tsx:70` | low | noise |
+| rental-dress | `src/app/(storefront)/page.tsx:30` | low | noise |
+| rental-dress | `src/app/(storefront)/shop/page.tsx:171` | low | noise |
+| rental-dress | `src/app/studio/(shell)/bookings/page.tsx:75` | low | noise |
+| rental-dress | `src/app/studio/(shell)/page.tsx:115` | low | useful |
+| rental-dress | `src/lib/dates.ts:39` | low | noise |
+| rental-dress | `src/lib/inventory.ts:173` | default | useful |
+| rental-dress | `src/lib/inventory.ts:236` | default | useful |
+| rental-dress | `src/lib/payments.ts:65` | low | useful |
+| rental-dress | `src/lib/storefront/orders.ts:261` | default | useful |
+| valley-portfolio | `lib/auth-backend.ts:82` | low | noise |
+| valley-portfolio | `lib/site/schema.ts:196` | default | noise |
+
+On rental-dress the default tier recovered three of the five useful prompts: the nested size insert, nested size replacement and raw locking query. All six noise rows stayed low. The payment synchronization through Stripe and the missing dashboard Inquiry read also stayed low; their source evidence comes from the reference sweep. Being an outside call alone did not establish its relationship to the write.
+
+On bz-fitness-hub the signup credentials provider reaches a user lookup. Its prompt moved to default. The event-editor prompt remains absent: the parser traces writes inside `editEvent`, but its unknown at `src/app/staff/events/actions.ts:24` concerns merged value alternatives. Sharing a line with that helper does not establish another unresolved data operation. Valley supplied a counterexample to the confidence rule: schema validation calls `Object.entries` on a traced path, and the parser treats the argument as a possible retained client. Its default prompt is noise.
+
+Valley now recognizes the signed-cookie payload returned after the HMAC comparison and the exit on verification failure. The remaining sign-in row is first-owner setup. In bz-fitness-hub a wrapper around the membership helper redirects or rethrows. That guard precedes the transaction callback that writes the community lock. A catch that resumes normally leaves the write flagged. Signup remains. These checks recognize source structure; they do not evaluate key quality or authorization policy.
+
+### Public Supabase holdout retry
+
+Fetched [Supply Flow at the pinned revision](https://github.com/moteeb-asad/supply-flow/tree/c80b55a86ae2373aef0ff9592e98cdd22dc5ba57), also the public HEAD at the time of the check. The real stdio `get_gaps` returned 116 unknown entries on one page. Source inspection found no Supabase Storage or Edge Function invocation, and the repository tree had no Edge Function directory. Zero eligible unknowns, zero fills submitted. A fill and its original unknown appearing together could not be verified on this holdout.

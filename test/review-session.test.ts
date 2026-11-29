@@ -79,3 +79,51 @@ export async function PUT(){await theme();await db.book.delete({})}`,
   expect(scan.features.filter(f=>f.writes.length)).toHaveLength(2)
   expect(reviewProject(scan).findings.filter(f=>f.check==='write-without-auth').map(f=>f.evidence[0].feature)).toEqual(['app/api/books/route.ts#PUT'])
 })
+
+test('transaction write inherits an enforced guard through a rethrowing wrapper',async()=>{
+  const root=fixture({
+    'prisma/schema.prisma':'model Book {\n id Int @id\n}',
+    'app/api/books/route.ts':`import {getServerSession} from 'next-auth'
+import {PrismaClient} from '@prisma/client'
+const db=new PrismaClient()
+async function gate(){if(!await getServerSession())throw Error()}
+async function strict(){try{return await gate()}catch(e){throw e}}
+async function loose(){try{return await gate()}catch(e){return null}}
+export async function POST(){await db.$transaction(async tx=>{await strict();await tx.book.deleteMany({})})}
+export async function PUT(){await db.$transaction(async tx=>{await loose();await tx.book.deleteMany({})})}`,
+  })
+  const scan=await scanProject(root)
+  expect(scan.features.filter(f=>f.writes.length)).toHaveLength(2)
+  expect(reviewProject(scan).findings.filter(f=>f.check==='write-without-auth').flatMap(f=>f.evidence.filter(e=>e.model).map(e=>e.feature))).toEqual(['app/api/books/route.ts#PUT'])
+})
+
+test('session cookie requires the MAC of the same decoded payload and an exit on mismatch',async()=>{
+  const read=(compare:string)=>`async function read(){const jar=await cookies();const raw=jar.get('ticket')?.value
+if(!raw)return null
+const [encoded,signature]=raw.split('.')
+const expected=sign(encoded,await key())
+if(!timingSafeEqual(Buffer.from(signature),Buffer.from(${compare})))return null
+try {const payload=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'));if(payload.exp<Date.now())return null;return payload}catch{return null}}`
+  const head=`import {cookies} from 'next/headers'
+import {createHmac,timingSafeEqual} from 'node:crypto'
+async function key(){return process.env.SESSION_KEY}
+function sign(data,key){return createHmac('sha256',key).update(data).digest('base64url')}
+`
+  const root=fixture({
+    'prisma/schema.prisma':'model Book {\n id Int @id\n}',
+    'lib/valid.ts':head+'export '+read('expected'),
+    'lib/invalid.ts':head+'export '+read('signature'),
+    'app/api/books/route.ts':`import {PrismaClient} from '@prisma/client'
+import {read as valid} from '../../../lib/valid'
+import {read as invalid} from '../../../lib/invalid'
+const db=new PrismaClient()
+export async function POST(){if(!await valid())return;await db.book.deleteMany({})}
+export async function PUT(){if(!await invalid())return;await db.book.deleteMany({})}
+async function guard(){if(!await valid())throw Error()}
+export async function PATCH(){try{await guard()}catch{return {error:true}}await db.book.deleteMany({})}
+export async function DELETE(){try{await guard()}catch{}await db.book.deleteMany({})}`,
+  })
+  const scan=await scanProject(root)
+  expect(scan.features.filter(f=>f.writes.length)).toHaveLength(4)
+  expect(reviewProject(scan).findings.filter(f=>f.check==='write-without-auth').flatMap(f=>f.evidence.filter(e=>e.model).map(e=>e.feature)).sort()).toEqual(['app/api/books/route.ts#DELETE','app/api/books/route.ts#PUT'])
+})
