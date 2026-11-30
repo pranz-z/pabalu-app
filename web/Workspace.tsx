@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { ArrowRight, ChevronDown, CircleHelp, CodeXml, Database, Ellipsis, Folder, GitBranch, GripVertical, Layers, ListTree, Map as MapIcon, Menu, Palette, PanelRight, RotateCw, Save, Search, Server, SlidersHorizontal, SquareSplitHorizontal, TriangleAlert, Workflow, X } from 'lucide-react'
+import { ArrowRight, ChevronDown, CircleHelp, CodeXml, Database, Ellipsis, Folder, GitBranch, GripVertical, Layers, ListTree, Map as MapIcon, Menu, Palette, PanelRight, Plug, RotateCw, Save, Search, Server, SlidersHorizontal, SquareSplitHorizontal, TriangleAlert, Workflow, X } from 'lucide-react'
 import { WorkspaceBrand } from './WorkspaceBrand.js'
 import type { Viewport } from '@xyflow/react'
 import { countOf, diagramSummary, featureName, featureStory, humanName, list, scanCoverage, stepHeadline } from '../src/explain/index.js'
@@ -47,8 +47,8 @@ function documentTitle(document: ProjectDocument, features: Feature[]) {
   const feature = document.view === 'feature' && features.find(item => item.id === document.featureId)
   return feature ? featureName(feature) : viewTitles[document.view]
 }
-export function Workspace({ project, settings, save, onOpenProject, onExport, onRefresh, saving, onRescan }: {
-  project: ProjectView; settings: Settings; save: (settings: Settings) => void; onOpenProject?: () => void; onExport?: () => void; onRefresh?: (id: string) => void; saving: boolean; onRescan?: (project: ProjectView) => void
+export function Workspace({ project, settings, save, onOpenProject, onConnectAgent, onExport, onRefresh, saving, onRescan }: {
+  project: ProjectView; settings: Settings; save: (settings: Settings) => void; onOpenProject?: () => void; onConnectAgent?: () => void; onExport?: () => void; onRefresh?: (id: string) => void; saving: boolean; onRescan?: (project: ProjectView) => void
 }) {
   const actions = useWorkspace(project, onRescan)
   // Views draw AI-read facts too, each marked. Every plan still goes to the server, which checks it against parser facts alone.
@@ -782,6 +782,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
           else if (libraryId) onRefresh?.(libraryId)
         }}><RotateCw aria-hidden />Rescan</button>}
         {detailsHidden && <button aria-pressed={peek} onClick={() => { setPeek(true); if (compact) showInspector() }}><PanelRight aria-hidden /> Details</button>}
+        {onConnectAgent && <button aria-label="Connect AI agent" title="Connect AI agent" onClick={onConnectAgent}><Plug aria-hidden /></button>}
         {modular && <button aria-label="Settings" title="Settings" onClick={() => navigate('settings')}><SlidersHorizontal aria-hidden /></button>}
       </div>
       {modular && compact && <details className="compact-menu panel-menu"><summary role="button" aria-label="Workspace options"><Ellipsis aria-hidden /></summary>
