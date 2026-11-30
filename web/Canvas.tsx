@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { Background, BaseEdge, Controls, getNodesBounds, Handle, Position, ReactFlow, useViewport, ViewportPortal, type EdgeProps, type NodeProps, type OnNodesChange, type ReactFlowInstance, type Viewport } from '@xyflow/react'
+import { Background, BackgroundVariant, BaseEdge, Controls, getNodesBounds, Handle, Position, ReactFlow, useViewport, ViewportPortal, type EdgeProps, type NodeProps, type OnNodesChange, type ReactFlowInstance, type Viewport } from '@xyflow/react'
 import { ArrowRight, Database, Flag, Layers, Merge, OctagonMinus, TriangleAlert } from 'lucide-react'
 import { stateLabels } from './editor/labels.js'
+import { useAppearance } from './appearance.js'
 import type { Position as SavedPosition } from '../src/store/records.js'
 import { grid } from './editor/geometry.js'
 import type { PaletteId } from './editor/palette.js'
@@ -122,6 +123,7 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
   const [dragged, setDragged] = useState<ReadonlyMap<string, SavedPosition>>(new Map())
   const [instance, setInstance] = useState<ReactFlowInstance<DiagramNode, DiagramEdge>>()
   const session = useContext(CanvasSession)
+  const { theme } = useAppearance()
   const nodeIds = useMemo(() => new Set(graph.nodes.map(node => node.id)), [graph.nodes])
   const fitFlow = !!session && !editor && !!graph.steps && graph.nodes.length > 0 && graph.nodes.length <= 18
   const frames = useMemo(() => session && !editor && graph.steps ? transactionFrames(graph.nodes) : [], [graph, editor, !!session])
@@ -261,7 +263,7 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
         session.save(viewport)
       }}
       defaultViewport={restored ?? graph.initial(element.current?.clientWidth || 620)} proOptions={{ hideAttribution: true }} deleteKeyCode={null}>
-      <Background color="var(--grid)" gap={grid} size={1} />
+      <Background variant={theme.material === 'blueprint' ? BackgroundVariant.Lines : BackgroundVariant.Dots} color="var(--grid)" gap={grid} size={1} />
       {!!frames.length && <ViewportPortal>{frames.map(({ id, header, left, top, width, height }) => <div key={id} className="transaction-frame" style={{ left, top, width, height }}>
         {!header && <><Layers aria-hidden />Database transaction</>}</div>)}</ViewportPortal>}
       <Controls showInteractive={false} orientation={session ? 'horizontal' : 'vertical'}>{session && <ZoomPercentage />}</Controls>

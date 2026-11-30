@@ -47,8 +47,9 @@ function documentTitle(document: ProjectDocument, features: Feature[]) {
   const feature = document.view === 'feature' && features.find(item => item.id === document.featureId)
   return feature ? featureName(feature) : viewTitles[document.view]
 }
-export function Workspace({ project, settings, save, onOpenProject, onConnectAgent, onExport, onRefresh, saving, onRescan }: {
+export function Workspace({ project, settings, save, onOpenProject, onConnectAgent, onExport, onRefresh, saving, onRescan, notices }: {
   project: ProjectView; settings: Settings; save: (settings: Settings) => void; onOpenProject?: () => void; onConnectAgent?: () => void; onExport?: () => void; onRefresh?: (id: string) => void; saving: boolean; onRescan?: (project: ProjectView) => void
+  notices?: ReactNode
 }) {
   const actions = useWorkspace(project, onRescan)
   // Views draw AI-read facts too, each marked. Every plan still goes to the server, which checks it against parser facts alone.
@@ -813,6 +814,7 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
         {shownDocuments.map(item => <button key={documentKey(item)} onClick={() => navigate(item.view, item.featureId)}>{documentTitle(item, facts.features)}</button>)}</details>}
     </nav>
     <main className="content" id="workspace-content" tabIndex={-1}>
+      {notices}
       {resumeError && <p className="banner warning" role="status">This project view could not be saved.</p>}
       {actions.error && <p className="app-message warning" role="alert">{actions.error}</p>}
       {onRescan && !project.readOnly && !project.workspaceId && <p className="banner">Workspace storage is unavailable. Check the per-user storage directory.</p>}
@@ -863,7 +865,7 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
                   {flow ? <button className="text-button" onClick={() => setFlowFile('')}>{system.areas.find(item => item.id === group)?.name}</button>
                     : <span aria-current="page">{system.areas.find(item => item.id === group)?.name}</span>}
                   {flow && <><span aria-hidden>▸</span><span aria-current="page">{flow.page.route}</span></>}</nav>}
-                <span className="muted"><b style={{ color: '#2f6fed' }}>━</b> shows <b style={{ color: '#d9480f' }}>━</b> saves <b style={{ color: '#7048e8' }}>━</b> shows and saves; dashed means may</span>
+                <span className="muted"><b style={{ color: 'var(--flow-read)' }}>━</b> shows <b style={{ color: 'var(--flow-write)' }}>━</b> saves <b style={{ color: 'var(--flow-both)' }}>━</b> shows and saves; dashed means may</span>
                 {editable && !group && selection?.kind === 'group' && <button onClick={() => focusGroup(selection.id)}>Open {system.areas.find(item => item.id === selection.id)?.name ?? selection.id}</button>}
               </div>}
               {view === 'pipeline' && <div className="diagram-toolbar">
@@ -873,7 +875,7 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
                 <span className="muted">Seen in config files and code. Pabalu cannot see what is deployed, and never reads a variable value.</span>
               </div>}
               {view === 'structure' && <div className="diagram-toolbar">
-                <span className="muted"><b style={{ color: '#2f6fed' }}>━</b> shows <b style={{ color: '#d9480f' }}>━</b> saves <b style={{ color: '#7048e8' }}>━</b> shows and saves; dashed means may. A line from an area to a file means its code goes through the file.</span>
+                <span className="muted"><b style={{ color: 'var(--flow-read)' }}>━</b> shows <b style={{ color: 'var(--flow-write)' }}>━</b> saves <b style={{ color: 'var(--flow-both)' }}>━</b> shows and saves; dashed means may. A line from an area to a file means its code goes through the file.</span>
                 {openFolder && <button onClick={() => { setOpenFolder(''); setSelection(undefined) }}>Show all folders</button>}
               </div>}
               {view === 'feature' && expanded.size > 0 && <div className="diagram-toolbar"><button onClick={() => { setExpanded(new Set()); setSelection(undefined); setSupportingId('') }}>Collapse expanded steps</button></div>}

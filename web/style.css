@@ -1,42 +1,42 @@
 :root {
   color-scheme: light dark;
   --surface: #ffffff;
-  --canvas: #f7f8f8;
-  --panel: #f1f3f3;
-  --ink: #202628;
-  --muted: #515b5e;
-  --border: #aeb9ba;
-  --grid: #c4cdce;
-  --wire: #59696b;
-  --accent: #006763;
+  --canvas: #f7f7f7;
+  --panel: #eeeeee;
+  --ink: #222222;
+  --muted: #555555;
+  --border: #bdbdbd;
+  --grid: #cecece;
+  --wire: #606060;
+  --accent: #262626;
   --on-accent: #ffffff;
-  --selected: #dcefeb;
-  --warning: #854c00;
-  --warning-bg: #fff2da;
+  --selected: #dedede;
+  --warning: #424242;
+  --warning-bg: #eeeeee;
   --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
-  --ui-font: system-ui, sans-serif;
-  --text: 14px;
+  --ui-font: "Segoe UI", system-ui, sans-serif;
+  --text: 15px;
   --density: 1;
   --radius: 6px;
-  --nav-width: 220px;
-  --detail-width: 34%;
+  --nav-width: 226px;
+  --detail-width: 26%;
   font: var(--text)/1.5 var(--ui-font);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --surface: #1e2425;
-    --canvas: #181e1f;
-    --panel: #252d2e;
-    --ink: #eef3f3;
-    --muted: #becaca;
-    --border: #657477;
-    --grid: #3e4d4e;
-    --wire: #aabcbc;
-    --accent: #8ce3d6;
-    --on-accent: #142322;
-    --selected: #263e3c;
-    --warning: #ffd295;
-    --warning-bg: #392d1b;
+    --surface: #202020;
+    --canvas: #151515;
+    --panel: #292929;
+    --ink: #f0f0f0;
+    --muted: #b4b4b4;
+    --border: #595959;
+    --grid: #393939;
+    --wire: #a6a6a6;
+    --accent: #ededed;
+    --on-accent: #171717;
+    --selected: #393939;
+    --warning: #e0e0e0;
+    --warning-bg: #363636;
   }
 }
 * { box-sizing: border-box; }
@@ -274,7 +274,12 @@ html { accent-color: var(--accent); caret-color: var(--accent); scrollbar-color:
 button, input, select, textarea { border-radius: var(--radius); }
 
 /* Diagrams measure their boxes from a fixed font, so that font never follows the interface */
-.react-flow { font: 14px/1.5 system-ui, sans-serif; }
+.react-flow {
+  --xy-background-color: var(--canvas);
+  --xy-selection-background-color: color-mix(in srgb, var(--accent) 10%, transparent);
+  --xy-selection-border: 1px dashed var(--accent);
+  font: 14px/1.5 system-ui, sans-serif;
+}
 .node-card button { font: inherit; }
 
 /* Spacing */

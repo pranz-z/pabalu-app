@@ -17,6 +17,8 @@ import { NotAnApp } from './NotAnApp.js'
 import { desktop } from './desktop.js'
 import { Workspace } from './Workspace.js'
 
+if (bootstrap.mode === 'local' && desktop?.integratedTitleBar) document.documentElement.dataset.desktopFrame = 'true'
+
 function LocalApp() {
   const appearance = useAppearance()
   const [state, setState] = useState<LocalState>()
@@ -93,6 +95,12 @@ function LocalApp() {
     }), error => setError((error as Error).message))
   }
 
+  const library = !!state && (picking || state.scan.phase === 'idle' || state.scan.phase === 'error')
+  const workspace = !library && state?.scan.phase === 'ready' && state.scan.project.folder?.supported !== false
+  const notices = <>
+    {error && <p className="app-message warning" role="alert">{error}</p>}
+    {notice && <p className="app-message" role="status">{notice} <button className="text-button" onClick={() => setNotice('')}>Dismiss</button></p>}
+  </>
   let content
   if (!state) content = <main className="setup"><h1>Pabalu</h1>
     {!error ? <p role="status">Connecting to the local server…</p> : <button onClick={() => setRefresh(refresh + 1)}>Try again</button>}
@@ -103,6 +111,7 @@ function LocalApp() {
       <button onClick={() => setConnecting(true)}><Plug aria-hidden /> Connect AI agent</button>
       <button onClick={() => appearance.setOpen(true)}><SlidersHorizontal aria-hidden /> Settings</button>
     </header>
+    {notices}
     <main className="projects-page">
     <div className="projects-heading"><div><h1>Projects</h1><p>Open a saved workspace or scan a new project.</p></div>
       <ProjectPicker folder={state.folder} githubConfigured={state.githubConfigured} busy={busy} onChoose={choice => void perform(() => choose(choice))} />
@@ -139,7 +148,7 @@ function LocalApp() {
   // A folder no reader supports still opens when the user's agent has drawn some of it.
   else if (state.scan.project.folder?.supported === false && !state.scan.project.aiFacts?.some(view => view.state === 'checked' || view.state === 'outdated')) content = <NotAnApp project={state.scan.project} busy={busy}
     onChoose={choice => void perform(() => choose(choice))} onOpenProject={showProjects} />
-  else content = <Workspace key={state.scan.project.workspaceId ?? state.scan.project.library?.id ?? state.scan.project.name} project={state.scan.project} settings={state.settings} saving={busy}
+  else content = <Workspace key={state.scan.project.workspaceId ?? state.scan.project.library?.id ?? state.scan.project.name} project={state.scan.project} settings={state.settings} saving={busy} notices={notices}
     save={settings => void perform(() => save(settings), 'Settings saved.')} onOpenProject={showProjects} onConnectAgent={() => setConnecting(true)}
     onExport={() => void perform(downloadExport)}
     onRefresh={!state.scan.project.workspaceId && state.scan.project.library ? id => void perform(() => startScan('library/open', { id, refresh: true })) : undefined}
@@ -149,8 +158,8 @@ function LocalApp() {
   useEffect(() => { document.title = projectName ? projectName + ' - Pabalu' : 'Pabalu' }, [projectName])
 
   return <>
-    {error && <p className="app-message warning" role="alert">{error}</p>}
-    {notice && <p className="app-message" role="status">{notice} <button className="text-button" onClick={() => setNotice('')}>Dismiss</button></p>}
+    {desktop?.integratedTitleBar && <div className={'window-caption' + (library || workspace ? ' responsive-caption' : '')}><WorkspaceBrand /></div>}
+    {!library && !workspace && notices}
     {content}
     {connecting && <ConnectAgent onClose={() => setConnecting(false)} />}
     <Customizer />

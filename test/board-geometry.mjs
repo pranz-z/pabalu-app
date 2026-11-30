@@ -14,7 +14,7 @@ export async function verifyBoard(page, name) {
   const css = (selector, property) => page.locator(selector).first().evaluate((el, prop) => getComputedStyle(el)[prop], property)
   if (name === '01-learn') {
     near('topbar height', (await box('.topbar')).height, 56, 2)
-    near('brand type', await font('.workspace-brand'), 25, 0.5)
+    near('brand type', await font('.topbar .workspace-brand:visible'), 25, 0.5)
     near('document title', await font('.view-heading h1'), 29, 0.5)
     near('Inspector header type', await font('.inspector-heading strong'), 18, 0.5)
     near('Explorer search left edge', (await box('.navigation .search-field')).x, 15, 2)
@@ -39,7 +39,12 @@ export async function verifyBoard(page, name) {
     near('Changes document title', (await box('.changes-list h2')).y, 659, 12)
     near('field name input top', (await page.getByRole('region', { name: 'Planned change' }).getByLabel('Field name').boundingBox()).y, 307, 9)
     near('model field height', (await box('.react-flow__node[data-id="Booking"] .schema-fields > span')).height, 26, 4)
-    expect('draft evidence uses a separate blue-grey fill', await css('.inline-field', 'backgroundColor') === 'rgb(235, 241, 245)')
+    if (await page.locator('html').getAttribute('data-theme') === 'mono-light') {
+      expect('monochrome draft evidence uses a separate grey fill', await css('.inline-field', 'backgroundColor') === 'rgb(238, 238, 238)')
+    } else {
+      expect('draft evidence uses a separate blue-grey fill', await css('.inline-field', 'backgroundColor') === 'rgb(235, 241, 245)')
+    }
+    expect('planned fields carry a dashed border', await css('.inline-field', 'borderTopStyle') === 'dashed')
     expect('schema header separates the model from its fields', await font('.node-card[data-tone=model] strong') >= 17)
     near('editor toolbar left edge', (await box('.editor-toolbar')).x, 248, 3)
     expect('duplicate overview is outside the active field inspector', !await page.getByRole('heading', { name: 'Database summary' }).isVisible())
