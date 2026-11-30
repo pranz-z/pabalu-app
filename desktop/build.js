@@ -24,6 +24,15 @@ if (!npm) throw new Error('Run this through npm: npm run desktop')
 execFileSync(process.execPath, [npm, 'ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: stage, stdio: 'inherit' })
 
 const manifest = JSON.parse(readFileSync(join(stage, 'package.json'), 'utf8'))
+const preview = process.argv.includes('--preview')
+if (preview) {
+  manifest.version = '0.21.0-preview'
+  manifest.pabaluBuild = {
+    branch: execFileSync('git', ['branch', '--show-current'], { cwd: root, encoding: 'utf8' }).trim(),
+    commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
+    trackedChanges: Boolean(execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: root, encoding: 'utf8' }).trim()),
+  }
+}
 delete manifest.scripts
 delete manifest.devDependencies
 delete manifest.bin
@@ -40,7 +49,7 @@ const artifacts = await build({
     appId: 'io.github.pranz-z.pabalu',
     productName: 'Pabalu',
     copyright: 'Copyright 2026 Franz Michael Cayanan (pranz-z)',
-    directories: { output: join(here, 'release', process.argv.includes('--preview') ? 'blueprint-preview' : ''), buildResources: join(here, 'resources') },
+    directories: { output: join(here, 'release', preview ? manifest.version : ''), buildResources: join(here, 'resources') },
     electronVersion: JSON.parse(readFileSync(electronPackage, 'utf8')).version,
     // Already downloaded and checksum-verified at install time.
     electronDist: join(dirname(electronPackage), 'dist'),
