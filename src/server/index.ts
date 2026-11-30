@@ -18,7 +18,9 @@ import { preferenceStore, preferencesPath } from '../store/preferences.js'
 import { csp, renderHtml, type Assets } from './html.js'
 import { HttpError, readBody } from './request.js'
 import { exportView, resolveRoot, ScanError, scanFolder, scanRepository, snapshotSnippet, type Snapshot } from './scan.js'
-import type { SavedScan } from '../store/scan-cache.js'
+import { savedScanSchema, scanCacheLimit, type SavedScan } from '../store/scan-cache.js'
+import { readJson } from '../store/files.js'
+import { fileURLToPath } from 'node:url'
 
 interface Options {
   cwd: string
@@ -61,7 +63,7 @@ export async function openServer(options: Options) {
     if (!saved || !scannedAt || (result.project.folder?.supported === false && !result.project.sampleEdition)) return
     try {
       const { name, facts, sources, folder, snippets } = exportView(result)
-      await library.saveScan(saved.id, { scannedAt, project: { name, facts, sources, folder, ...(result.project.sampleEdition && { sampleVersion: 2 }) }, snippets: snippets ?? {} })
+      await library.saveScan(saved.id, { scannedAt, project: { name, facts, sources, folder, ...(result.project.sampleEdition && { sampleVersion: 3 }) }, snippets: snippets ?? {} })
       result.project.scanSaved = true
     } catch { libraryWriteFailed = true }
   }
@@ -86,10 +88,16 @@ export async function openServer(options: Options) {
       if (reuse) {
         const saved = !savedScan && await library.find(entry).catch(() => undefined)
         const cached = savedScan || (saved && await library.loadScan(saved.id).catch(() => undefined))
-        if (cached && (!(entry.kind === 'sample' && entry.edition) || cached.project.sampleVersion === 2)) return { entry, result: {
-          root: root ?? options.cwd, linesById: new Map(), savedSnippets: cached.snippets,
-          project: { ...cached.project, scannedAt: cached.scannedAt, fromSavedScan: true, ...(entry.kind === 'github' && { readOnly: true }) },
+        const self = entry.kind === 'sample' && entry.edition
+        const packaged = self && root === resolve(fileURLToPath(new URL('../examples/Pabalu', import.meta.url)))
+        const bundled = packaged ? savedScanSchema.safeParse((await readJson(join(root!, '../pabalu-scan.json'), scanCacheLimit))?.value).data : undefined
+        const stored = cached && (!self || (cached.project.sampleVersion === 3 && (!bundled || bundled.scannedAt === cached.scannedAt))) ? cached : undefined
+        const selected = stored || bundled
+        if (selected) return { entry, result: {
+          root: root ?? options.cwd, linesById: new Map(), savedSnippets: selected.snippets,
+          project: { ...selected.project, scannedAt: selected.scannedAt, ...(stored && { fromSavedScan: true }), ...(entry.kind === 'github' && { readOnly: true }) },
         } }
+
       }
 
       progress('Finding project files...')
@@ -102,6 +110,7 @@ export async function openServer(options: Options) {
       if (active !== current) return
       let nextStore: ProjectStore | undefined
       if (entry.kind === 'sample' && entry.edition) {
+        await attachAiFacts(result)
         result.project.sampleEdition = entry.edition
         result.project.readOnly = true
       }
