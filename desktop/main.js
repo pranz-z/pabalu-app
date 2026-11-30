@@ -142,7 +142,7 @@ async function start() {
 
   window = new BrowserWindow({
     width: state.width, height: state.height, minWidth: 360, minHeight: 480, show: false, title: 'Pabalu',
-    icon: join(here, 'icon.png'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e2425' : '#ffffff',
+    icon: join(here, 'icon.png'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#132b63' : '#fffdf8',
     webPreferences: {
       preload: join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true,
       webviewTag: false, devTools: !app.isPackaged,

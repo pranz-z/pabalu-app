@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { activeTheme, builtInThemes, contrast, contrastProblems, defaultAppearance, layoutPresets, parseAppearance, safeColors } from '../src/shared/appearance.js'
+import { blueprintInks, blueprintTokens } from '../src/shared/blueprint.js'
 import { inspectFolder } from '../src/server/apps.js'
 import { parseArgs } from '../src/cli/args.js'
 import { windowArguments, windowCandidates } from '../src/cli/window.js'
@@ -15,10 +16,9 @@ test.each(builtInThemes.map(theme => [theme.name, theme] as const))('%s is reada
   expect(safeColors(theme.colors)).toEqual(theme.colors)
 })
 
-// Parked: the Monochrome and Glass themes this describes are not built yet.
-test.skip('Match system uses neutral inks, surfaces and evidence colors in light and dark', () => {
+test('Match system uses neutral inks, surfaces and evidence colors in light and dark', () => {
   for (const dark of [false, true]) {
-    const theme = activeTheme(defaultAppearance, dark)
+    const theme = activeTheme({ ...defaultAppearance, theme:'system' }, dark)
     expect(theme.name).toBe(dark ? 'Monochrome dark' : 'Monochrome light')
     for (const color of Object.values(theme.colors)) expect(color).toMatch(/^#([a-f0-9]{2})\1\1$/i)
     expect(contrastProblems(theme.colors)).toEqual([])
@@ -27,8 +27,7 @@ test.skip('Match system uses neutral inks, surfaces and evidence colors in light
   expect(activeTheme({ ...defaultAppearance, theme: 'dark' }, false).name).toBe('Graphite dark')
 })
 
-// Parked: the Monochrome and Glass themes this describes are not built yet.
-test.skip('Glass follows the system with readable palettes and survives a settings round trip', async () => {
+test('Glass follows the system with readable palettes and survives a settings round trip', async () => {
   const glass = { ...defaultAppearance, theme: 'glass' }
   const store = appearanceStore(join(fixture({}), 'preferences.json'))
   await store.write(glass)
@@ -41,12 +40,39 @@ test.skip('Glass follows the system with readable palettes and survives a settin
   expect(contrast(light.colors.surface, dark.colors.surface)).toBeGreaterThan(7)
 })
 
-// Parked: the Monochrome and Glass themes this describes are not built yet.
-test.skip('custom Glass copies retain their material and only accept the known effect', () => {
+test('custom Glass copies retain their material and only accept the known effect', () => {
   const custom = { id: 'custom-frost', name: 'My Glass', colors: builtInThemes[0].colors, material: 'glass' }
   const setup = { ...defaultAppearance, theme: custom.id, custom: [custom] }
   expect(parseAppearance(setup)).toEqual(setup)
   expect(parseAppearance({ ...setup, custom: [{ ...custom, material: 'blur(10px)' }] })).toBeUndefined()
+})
+
+test('Blueprint uses the approved paper and ink in both schemes and round-trips its selection', async () => {
+  const setup = { ...defaultAppearance, theme: 'blueprint' }
+  const store = appearanceStore(join(fixture({}), 'preferences.json'))
+  await store.write(setup)
+  expect(await store.read()).toEqual(setup)
+  const day = activeTheme(setup, false), night = activeTheme(setup, true)
+  expect(day.colors).toMatchObject({ canvas: '#f4f1e8', panel: '#fffdf8', grid: '#e0d9c7', ink: '#121c33', muted: '#4f5a74', accent: '#1d3fd1', warning: '#8a5a00' })
+  expect(night.colors).toMatchObject({ canvas: '#0d2150', panel: '#132b63', ink: '#eef3ff', muted: '#a9b8dc', accent: '#cfe0ff', warning: '#ffd27a' })
+  for (const theme of [day, night]) {
+    expect(theme).toMatchObject({ id: 'blueprint', name: 'Blueprint', material: 'blueprint' })
+    expect(contrastProblems(theme.colors)).toEqual([])
+    const copy = { ...theme, id: 'custom-drawing', name: 'My Blueprint' }
+    const saved = { ...setup, theme: copy.id, custom: [copy] }
+    expect(parseAppearance(saved)).toEqual(saved)
+  }
+})
+
+test('Blueprint evidence matches the site moodboard and stays readable on canvas and panel', () => {
+  expect(blueprintTokens.light).toMatchObject({ redline: '#c2361a', read: '#0b6f8f', write: '#a8470f', plan: '#5a6984', conflict: '#b3202b' })
+  expect(blueprintTokens.dark).toMatchObject({ redline: '#ff9a7a', read: '#7fd3f0', write: '#ffb27a', plan: '#a9b8dc', conflict: '#ff8f96' })
+  for (const t of Object.values(blueprintTokens)) {
+    for (const role of [...blueprintInks, 'unknown'] as const) {
+      expect(contrast(t[role], t.paper)).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(t[role], t.panel)).toBeGreaterThanOrEqual(4.5)
+    }
+  }
 })
 
 test('every layout preset and the default are valid', () => {
@@ -118,4 +144,14 @@ test('quits after the last page leaves, but not on a reload', async () => {
   await new Promise(resolve => setTimeout(resolve, 90))
   expect(gone).toBe(1)
   pages.close()
+})
+test('new profiles start in Blueprint and an explicit appearance survives reopening',async()=>{
+  const path=join(fixture({}),'preferences.json')
+  const store=appearanceStore(path)
+  const first=await store.read()
+  expect(first.theme).toBe('blueprint')
+  expect(activeTheme(first,false).colors.canvas).toBe('#f4f1e8')
+  expect(activeTheme(first,true).colors.canvas).toBe('#0d2150')
+  await store.write({...first,theme:'paper'})
+  expect((await appearanceStore(path).read()).theme).toBe('paper')
 })

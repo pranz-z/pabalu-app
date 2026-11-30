@@ -48,9 +48,22 @@ try {
       { name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-transparency', value: transparency },
       { name: 'forced-colors', value: forced },
     ] })
-    await page.waitForFunction(scheme => getComputedStyle(document.documentElement).colorScheme === scheme, scheme)
+    await page.waitForFunction(scheme => document.documentElement.style.colorScheme === scheme, scheme)
   }
   await page.goto(server.url)
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'blueprint')
+  for (const [scheme,canvas] of [['light','#f4f1e8'],['dark','#0d2150']]) {
+    await media(scheme)
+    assert.equal(await page.locator('html').evaluate(el=>el.style.getPropertyValue('--canvas')),canvas)
+    assert.ok(await page.locator('.workspace-brand img').first().evaluate(img=>img.complete && img.naturalWidth > 0))
+    await capture('blueprint-first-run-' + scheme)
+  }
+  await media('light')
+  await button('Settings').click()
+  const switching=page.waitForResponse(res=>res.url().endsWith('/api/appearance') && res.request().method()==='POST' && res.ok())
+  await button('Match system').click()
+  await switching
+  await button('Close customization').click()
   await button('Try the sample').click()
   const nav = page.getByRole('navigation', { name: 'Project navigation' })
   await nav.getByRole('button', { name: /Reserve seat/ }).click({ timeout: 20000 })
@@ -59,7 +72,7 @@ try {
   for (const scheme of ['light', 'dark']) {
     await media(scheme)
     for (const selector of ['.topbar', '.navigation', '.diagram-canvas', '.mode-switch [aria-pressed=true]']) await neutral(selector, 'backgroundColor')
-    await neutral('.workspace-brand svg', 'color')
+    await neutral('.workspace-brand', 'color')
     await neutral('.workspace-status button', 'color')
     await capture('monochrome-' + scheme)
   }
@@ -80,6 +93,7 @@ try {
   await button('Close customization').click()
   await page.reload()
   await page.waitForFunction(() => document.documentElement.dataset.material === 'glass')
+  await button('Projects').click()
   assert.match(await style('.library-chrome', 'backdropFilter'), /blur/)
   await capture('glass-projects')
   await button('Reopen project').click()

@@ -1,3 +1,4 @@
+import { blueprintInks, blueprintTokens, blueprintTypography } from '../src/shared/blueprint.js'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { activeTheme, colorKeys, defaultAppearance, densities, fonts, safeColors, type Appearance, type Theme } from '../src/shared/appearance.js'
 import { api } from './api.js'
@@ -23,15 +24,27 @@ export function useAppearance() {
 function apply(value: Appearance, theme: Theme) {
   const root = document.documentElement
   const colors = safeColors(theme.colors)
+  root.dataset.theme = theme.id
+  root.dataset.material = theme.material ?? 'solid'
+  root.toggleAttribute('data-chromatic', Object.values(colors).some(color => !/^#([a-f\d]{2})\1\1$/i.test(color)))
   for (const key of colorKeys) root.style.setProperty('--' + key, colors[key])
   if (!value.dots) root.style.setProperty('--grid', 'transparent')
-  root.style.setProperty('color-scheme', parseInt(colors.surface.slice(1, 3), 16) + parseInt(colors.surface.slice(3, 5), 16) + parseInt(colors.surface.slice(5, 7), 16) < 384 ? 'dark' : 'light')
-  root.style.setProperty('--ui-font', fonts[value.font].stack)
+  const scheme = parseInt(colors.surface.slice(1, 3), 16) + parseInt(colors.surface.slice(3, 5), 16) + parseInt(colors.surface.slice(5, 7), 16) < 384 ? 'dark' : 'light'
+  const drawing = theme.material === 'blueprint'
+  root.style.setProperty('color-scheme', scheme)
+  for (const ink of blueprintInks) {
+    if (drawing) root.style.setProperty('--blueprint-' + ink, blueprintTokens[scheme][ink])
+    else root.style.removeProperty('--blueprint-' + ink)
+  }
+  root.style.setProperty('--ui-font', drawing && value.font === 'system' ? blueprintTypography.ui : fonts[value.font].stack)
+  if (drawing) root.style.setProperty('--mono', blueprintTypography.mono)
+  else root.style.removeProperty('--mono')
   root.style.setProperty('--text', value.size + 'px')
   root.style.setProperty('--density', String(densities[value.density]))
   root.style.setProperty('--radius', value.radius + 'px')
   root.style.setProperty('--nav-width', value.layout.navWidth + 'px')
   root.style.setProperty('--detail-width', value.layout.detailWidth + '%')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', colors.canvas)
 }
 
 export function AppearanceProvider({ fixed, children }: { fixed?: Appearance; children: ReactNode }) {
