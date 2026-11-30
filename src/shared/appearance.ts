@@ -1,4 +1,5 @@
 // Appearance is data only: every value is a validated enum, number or hex color, so a shared setup can't inject CSS.
+import { blueprintTheme } from './blueprint.js'
 
 export const colorKeys = ['surface', 'canvas', 'panel', 'ink', 'muted', 'border', 'grid', 'wire', 'accent', 'on-accent', 'selected', 'warning', 'warning-bg'] as const
 export type ColorKey = typeof colorKeys[number]
@@ -10,15 +11,21 @@ export const colorNames: Record<ColorKey, string> = {
   selected: 'Selection', warning: 'Unknown and warning text', 'warning-bg': 'Unknown and warning background',
 }
 
-export interface Theme { id: string; name: string; colors: Colors }
+export interface Theme { id: string; name: string; colors: Colors; material?: 'glass' | 'blueprint' }
 
-function theme(id: string, name: string, values: string): Theme {
+function theme(id: string, name: string, values: string, material?: Theme['material']): Theme {
   const list = values.split(' ')
-  return { id, name, colors: Object.fromEntries(colorKeys.map((key, index) => [key, list[index]])) as Colors }
+  return { id, name, colors: Object.fromEntries(colorKeys.map((key, index) => [key, list[index]])) as Colors, ...(material && { material }) }
 }
 
 // Values follow colorKeys order.
+const monoLight = theme('mono-light', 'Monochrome light', '#ffffff #f7f7f7 #eeeeee #222222 #555555 #bdbdbd #cecece #606060 #262626 #ffffff #dedede #424242 #eeeeee')
+const monoDark = theme('mono-dark', 'Monochrome dark', '#202020 #151515 #292929 #f0f0f0 #b4b4b4 #595959 #393939 #a6a6a6 #ededed #171717 #393939 #e0e0e0 #363636')
+const glassLight = theme('glass', 'Glass', '#f9fcff #eaf1f8 #dbe6f0 #172937 #435a6c #a4b5c5 #b4c5d5 #526c80 #225674 #ffffff #cce3f3 #6c4513 #fff0d5', 'glass')
+const glassDark = theme('glass', 'Glass', '#172432 #101a25 #243443 #eaf3fa #b6cbd9 #576c7e #354959 #98b3c7 #b2ddf8 #102638 #304d63 #ffd899 #40311e', 'glass')
+const blueprintLight = blueprintTheme('light'), blueprintDark = blueprintTheme('dark')
 export const builtInThemes: readonly Theme[] = [
+  monoLight, monoDark, blueprintLight, glassLight,
   theme('light', 'Graphite light', '#ffffff #f7faf7 #f1f5f1 #192e2b #4b625c #c5d2cb #c2d0c8 #506b60 #00695e #ffffff #ddf2e9 #854c00 #fff2da'),
   theme('dark', 'Graphite dark', '#1e2425 #181e1f #252d2e #eef3f3 #becaca #657477 #3e4d4e #aabcbc #8ce3d6 #142322 #263e3c #ffd295 #392d1b'),
   theme('midnight', 'Midnight', '#11172a #0b1020 #192139 #e8ecf8 #aab4cf #4b5878 #27314d #8e9dc4 #8fb6ff #0b1020 #223459 #ffc987 #3a2b1c'),
@@ -90,7 +97,7 @@ export const maxNamedLayouts = 12
 export const layoutNameLimit = 40
 
 export interface Appearance {
-  /** 'system' follows the operating system between Graphite light and dark. */
+  /** 'system' follows the operating system between Monochrome light and dark. */
   theme: string
   custom: Theme[]
   font: keyof typeof fonts
@@ -112,7 +119,7 @@ export const layoutPresets: readonly { name: string; layout: Layout }[] = [
 ]
 
 export const defaultAppearance: Appearance = {
-  theme: 'system', custom: [], font: 'system', size: 15, density: 'normal', radius: 6, dots: true, layout: defaultLayout,
+  theme: 'blueprint', custom: [], font: 'system', size: 15, density: 'normal', radius: 6, dots: true, layout: defaultLayout,
 }
 
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -122,10 +129,11 @@ const distinct = (values: readonly unknown[]) => new Set(values).size === values
 
 function parseTheme(value: unknown): Theme | undefined {
   if (!object(value) || !object(value.colors)) return
-  const { id, name, colors } = value
+  const { id, name, colors, material } = value
+  if (material !== undefined && material !== 'glass' && material !== 'blueprint') return
   if (typeof id !== 'string' || !/^custom-[a-z0-9]{1,24}$/.test(id) || typeof name !== 'string' || name.length > 40 || /[\x00-\x1f]/.test(name)) return
   if (!colorKeys.every(key => typeof colors[key] === 'string' && /^#[0-9a-f]{6}$/i.test(colors[key]))) return
-  return { id, name, colors: Object.fromEntries(colorKeys.map(key => [key, colors[key]])) as Colors }
+  return { id, name, colors: Object.fromEntries(colorKeys.map(key => [key, colors[key]])) as Colors, ...(material && { material }) }
 }
 
 export function parseAppearance(value: unknown): Appearance | undefined {
@@ -186,8 +194,10 @@ function parseLayout(value: unknown): Layout | undefined {
 }
 
 export function activeTheme(appearance: Appearance, prefersDark: boolean): Theme {
-  const id = appearance.theme === 'system' ? (prefersDark ? 'dark' : 'light') : appearance.theme
-  return [...appearance.custom, ...builtInThemes].find(item => item.id === id) ?? builtInThemes[0]
+  if (appearance.theme === 'system') return prefersDark ? monoDark : monoLight
+  if (appearance.theme === 'glass') return prefersDark ? glassDark : glassLight
+  if (appearance.theme === 'blueprint') return prefersDark ? blueprintDark : blueprintLight
+  return [...appearance.custom, ...builtInThemes].find(item => item.id === appearance.theme) ?? monoLight
 }
 
 function luminance(hex: string) {
@@ -218,7 +228,7 @@ export function contrastProblems(colors: Colors) {
 /** A theme may restyle an unknown, never make it disappear. */
 export function safeColors(colors: Colors): Colors {
   if (contrast(colors.warning, colors['warning-bg']) >= 3 && contrast(colors.warning, colors.surface) >= 3) return colors
-  const source = builtInThemes[contrast(colors.surface, '#000000') > contrast(colors.surface, '#ffffff') ? 0 : 1].colors
+  const source = (contrast(colors.surface, '#000000') > contrast(colors.surface, '#ffffff') ? monoLight : monoDark).colors
   const warning = contrast(source.warning, colors.surface) >= 3 ? source.warning
     : contrast('#000000', colors.surface) > contrast('#ffffff', colors.surface) ? '#000000' : '#ffffff'
   return { ...colors, warning, 'warning-bg': contrast(warning, source['warning-bg']) >= 3 ? source['warning-bg'] : colors.surface }

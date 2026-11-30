@@ -1,3 +1,4 @@
+import { brandIcon } from '../shared/brand.js'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type { Bootstrap } from '../shared/local.js'
@@ -27,10 +28,6 @@ export function csp(assets: Assets, mode: Bootstrap['mode']) {
 
 const escapeText = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-const icon = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
-  '<rect width="32" height="32" rx="6" fill="#006763"/><g fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round">' +
-  '<path stroke-linejoin="round" d="M9 22V10h10a4 4 0 0 1 0 8H9"/></g><circle cx="9" cy="24" r="3" fill="#ffc53d"/></svg>')
-
 export function renderHtml(assets: Assets, data: Bootstrap) {
   if (/<\/(?:script|style)/i.test(assets.script + assets.css) || /<!--/.test(assets.script)) {
     throw new Error('The application bundle cannot be safely inlined.')
@@ -40,8 +37,9 @@ export function renderHtml(assets: Assets, data: Bootstrap) {
   const policy = csp(assets, data.mode).replace("; frame-ancestors 'none'", '')
   return '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<meta name="theme-color" content="#f4f1e8">' +
     '<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="' + policy + '">' +
-    '<link rel="icon" href="' + icon + '"><title>Pabalu</title><style>' + assets.css + '</style></head><body>' +
+    '<link rel="icon" href="' + brandIcon + '"><title>Pabalu</title><style>' + assets.css + '</style></head><body>' +
     (data.mode === 'export' ? '<p class="export-notice">Read-only export. This file contains code from the scanned project.</p>' : '') +
     '<div id="root"></div><noscript>Enable JavaScript to read the diagrams.</noscript>' +
     (data.mode === 'export' ? '<details class="license-notices"><summary>Licenses for this viewer (they do not apply to the scanned project)</summary><pre>' +

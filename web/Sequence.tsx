@@ -2,7 +2,7 @@ import type { KeyboardEvent } from 'react'
 import type { FeatureSequence } from '../src/explain/sequence.js'
 import { sequenceLayout } from './sequenceLayout.js'
 
-const colour = { shows: '#2f6fed', saves: '#d9480f', plain: 'currentColor' } as const
+const colour = { shows: 'var(--flow-read)', saves: 'var(--flow-write)', plain: 'currentColor' } as const
 
 /** The sequence as an SVG, with the same items as a text list under it. */
 export function Sequence({ sequence, selected, onSelect }: { sequence: FeatureSequence; selected?: number; onSelect: (index: number) => void }) {
@@ -29,10 +29,10 @@ export function Sequence({ sequence, selected, onSelect }: { sequence: FeatureSe
           const ai = sequence.items[row.index]?.ai
           return <g key={row.index} role="button" tabIndex={0} aria-label={row.text} aria-pressed={chosen} style={{ cursor: 'pointer' }}
             onClick={() => onSelect(row.index)} onKeyDown={press(row.index)}>
-            <rect x={Math.min(row.fromX, row.toX) - 70} y={row.y - 26} width={Math.abs(row.toX - row.fromX) + 140} height={40} fill={chosen ? 'var(--accent-soft, #e7f0ff)' : 'transparent'} />
+            <rect x={Math.min(row.fromX, row.toX) - 70} y={row.y - 26} width={Math.abs(row.toX - row.fromX) + 140} height={40} fill={chosen ? 'var(--selected)' : 'transparent'} />
             {row.type === 'note'
-              ? <><rect x={row.fromX - 70} y={row.y - 18} width={140} height={28} rx={4} fill="#fff4d6" stroke="#b7791f" strokeDasharray={ai ? '2 3' : undefined} />
-                <text x={row.fromX} y={row.y} textAnchor="middle" fontSize={11} fill="#5a3b00">{row.text.length > 24 ? row.text.slice(0, 23) + '\u2026' : row.text}</text></>
+              ? <><rect x={row.fromX - 70} y={row.y - 18} width={140} height={28} rx={4} fill="var(--annotation-fill)" stroke="var(--annotation)" strokeDasharray={ai ? '2 3' : undefined} />
+                <text x={row.fromX} y={row.y} textAnchor="middle" fontSize={11} fill="var(--annotation)">{row.text.length > 24 ? row.text.slice(0, 23) + '\u2026' : row.text}</text></>
               : row.fromX === row.toX
                 ? <><path d={'M' + row.fromX + ',' + (row.y - 6) + ' h30 v14 h-30'} fill="none" stroke={colour[row.tone]} markerEnd={'url(#seq-arrow-' + row.tone + ')'} />
                   <text x={row.fromX + 36} y={row.y + 2} fontSize={12} fill="currentColor">{ai ? 'AI-read: ' : ''}{row.text}</text></>

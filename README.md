@@ -45,7 +45,7 @@ The library stores project locations and view settings beside your per-user pref
 
 ## Make it yours
 
-Choose **Customize** to switch themes or edit every color, change the font, text size, spacing and corners, and move, resize or hide panels. Detail sections can be reordered. **Export setup** saves it all as a file you can share. Unknowns and warnings stay visible in every setup.
+New profiles start in Blueprint, which follows the system’s light or dark setting. Existing profiles keep their saved theme. Choose **Customize** to switch themes or edit every color, change the font, text size, spacing and corners, and move, resize or hide panels. Detail sections can be reordered. **Export setup** saves it all as a file you can share. Unknowns and warnings stay visible in every setup.
 
 Pabalu opens in its own window when Chrome or Edge is installed, and closing that window quits it. Use `--browser` for a normal tab.
 
