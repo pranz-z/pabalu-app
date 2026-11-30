@@ -272,3 +272,18 @@ Valley now recognizes the signed-cookie payload returned after the HMAC comparis
 ### Public Supabase holdout retry
 
 Fetched [Supply Flow at the pinned revision](https://github.com/moteeb-asad/supply-flow/tree/c80b55a86ae2373aef0ff9592e98cdd22dc5ba57), also the public HEAD at the time of the check. The real stdio `get_gaps` returned 116 unknown entries on one page. Source inspection found no Supabase Storage or Edge Function invocation, and the repository tree had no Edge Function directory. Zero eligible unknowns, zero fills submitted. A fill and its original unknown appearing together could not be verified on this holdout.
+
+### Blueprint PR follow-up
+
+Re-scanned sanitized copies of Valley and bz-fitness-hub before and after the enumeration change. Default and low are grouped write-with-unknowns rows.
+
+| Project | Default before | Default after | Low before | Low after |
+|---|---:|---:|---:|---:|
+| valley-portfolio | 1 | 0 | 1 | 2 |
+| bz-fitness-hub | 1 | 1 | 0 | 0 |
+
+Valley’s `lib/site/schema.ts:196` enumerates a validation schema using the built-in `Object.entries`. Enumeration can invoke an accessor or expose a stored capability. The analyzer keeps that uncertainty visible. Its presence on a write path alone now gives a low-confidence prompt. An imported implementation of `entries` can still qualify for default.
+
+The event editor still produces zero unresolved-write prompts. Its line 24 gap describes a limit on the number of value alternatives. The analyzer already records the Event update, conditional EventRsvp updateMany, and Event create across the save action. The source does not establish an additional opaque data operation at that call. Promoting that gap would make unrelated value merges look like unresolved writes. Signup remains the sole default row.
+
+On the public [Supabase Storage Guide upload handler](https://github.com/devpayoub/Supabase-Storage-Guide/blob/10ec541c46a71e256b46c41a5677d3682209a357/src/app/api/storage/upload/route.ts#L40), real stdio MCP `get_gaps` returned 19 entries with zero filled. Submitted one fill using `add_ai_facts`: one accepted, zero rejected. Fresh `get_gaps` returned 19 entries with one filled. The workbench showed the original Storage unknown, the AI-read upload explanation and the line 40 citation together. The other 18 entries were left unfilled. This verifies Storage only. No Edge Function fill was attempted.

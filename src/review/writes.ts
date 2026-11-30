@@ -1,3 +1,4 @@
+import { enumerationRisk } from '../shared/index.js'
 import { framesFor, type Feature, type FlowNode } from '../shared/index.js'
 import { graphOf, stepEvidence } from './flow.js'
 import { findingId, type Finding } from './types.js'
@@ -68,8 +69,8 @@ export function writeFindings(feature: Feature, notes: string[]): Finding[] {
   if (!dataGaps.length) return result
   const evidence = dataGaps.map(u => ({file:u.file,line:u.line,feature:feature.id,node:bySite.get(JSON.stringify([u.file,u.line,u.reason]))}))
   const path=onWritePath(feature)
-  const traced=evidence.filter(e=>e.node && path.has(e.node))
-  const ordered=traced.length ? [...traced,...evidence.filter(e=>!e.node || !path.has(e.node))] : evidence
+  const traced=evidence.filter((e, index)=>dataGaps[index].reason !== enumerationRisk && e.node && path.has(e.node))
+  const ordered=traced.length ? [...traced,...evidence.filter(e=>!traced.includes(e))] : evidence
   result.push({check:'write-with-unknowns',...(traced.length ? {} : {confidence:'low' as const}),id:findingId('write-with-unknowns',feature.id,ordered[0]),
     title:'Check unresolved effects in '+feature.name,explanation:'The feature writes data and has unresolved calls that could reach data.',
     mightBeFine:'The unresolved code may have no additional database effects.',evidence:ordered})

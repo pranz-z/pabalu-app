@@ -1,3 +1,4 @@
+import { enumerationRisk } from '../../shared/index.js'
 import { Node, type Node as AstNode } from 'ts-morph'
 import { directive, functionNode, importSite, references, staticKey, unwrap } from '../project/syntax.js'
 import { callFrame, describe, externalDetail, withDisplayFrame } from './teaching.js'
@@ -451,7 +452,11 @@ function externalCall(walk: Walker, target: Value, args: Value[], site: AstNode,
   // A package participates in app database effects only through capabilities the app hands it.
   // The independent reference sweep checks callback bodies originating in those arguments.
   const risk = args.some(arg => capabilities(arg, frame)) || capabilities(target, frame)
-  if (risk) walk.reportData(site, 'External call may reach Prisma effects through a passed or retained client', frame)
+  if (risk) {
+    const enumeration = target.kind === 'method' && target.receiver.kind === 'builtin' &&
+      target.receiver.name === 'Object' && target.name === 'entries'
+    walk.reportData(site, enumeration ? enumerationRisk : 'External call may reach Prisma effects through a passed or retained client', frame)
+  }
   const call = describe(() => externalDetail(site, target, args, risk))
   walk.flow.step(site, 'external', site.getText().slice(0,180), frame, { call })
   const value = risk ? { kind:'external' as const, risk:true } : dataResult(target,site)
