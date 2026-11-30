@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, GripVertical, X } from 'lucide-react'
 import {
-  builtInThemes, colorKeys, colorNames, contrast, contrastProblems, defaultAppearance, densities, fonts, layoutPresets, limits, parseAppearance,
+  activeTheme, builtInThemes, colorKeys, colorNames, contrast, contrastProblems, defaultAppearance, densities, fonts, layoutPresets, limits, parseAppearance,
   sectionNames, type Appearance, type Colors, type Layout, type SectionKey, type Theme,
 } from '../src/shared/appearance.js'
 import { useAppearance } from './appearance.js'
+import { AgentConnection } from './AgentConnection.js'
+import { desktop } from './desktop.js'
 
-type Tab = 'theme' | 'text' | 'layout'
+type Tab = 'theme' | 'text' | 'layout' | 'connections'
 const tabs: [Tab, string][] = [['theme', 'Colors'], ['text', 'Text and shape'], ['layout', 'Layout']]
 
-export function Customizer() {
+export function Customizer({ projectId }: { projectId?: string }) {
   const { value, theme, update, error, open, setOpen } = useAppearance()
   const [tab, setTab] = useState<Tab>('theme')
   const heading = useRef<HTMLHeadingElement>(null)
@@ -17,19 +19,21 @@ export function Customizer() {
   if (!open || !update) return null
   return <aside className="customizer" aria-label="Customize Pabalu" onKeyDown={event => { if (event.key === 'Escape') setOpen(false) }}>
     <div className="customizer-head">
-      <h2 ref={heading} tabIndex={-1}>Customize</h2>
+      <h2 ref={heading} tabIndex={-1}>{desktop ? 'Settings' : 'Customize'}</h2>
       <button aria-label="Close customization" onClick={() => setOpen(false)}><X aria-hidden /></button>
     </div>
     <div className="customizer-tabs" aria-label="What to customize">
       {tabs.map(([key, label]) => <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
+      {desktop && <button aria-pressed={tab === 'connections'} onClick={() => setTab('connections')}>Connections</button>}
     </div>
     {error && <p className="warning" role="alert">{error}</p>}
     <div className="customizer-body">
       {tab === 'theme' && <ThemeTab value={value} theme={theme} update={update} />}
       {tab === 'text' && <TextTab value={value} update={update} />}
       {tab === 'layout' && <LayoutTab layout={value.layout} update={layout => update({ ...value, layout })} />}
+      {tab === 'connections' && <AgentConnection projectId={projectId} />}
     </div>
-    <SetupFile value={value} update={update} />
+    {tab !== 'connections' && <SetupFile value={value} update={update} />}
   </aside>
 }
 
@@ -44,7 +48,7 @@ function ThemeTab({ value, theme, update }: { value: Appearance; theme: Theme; u
       update({ ...value, custom: value.custom.map(item => item.id === custom.id ? { ...item, colors, name: name ?? item.name } : item) })
     } else if (!full) {
       const id = 'custom-' + Date.now().toString(36)
-      update({ ...value, theme: id, custom: [...value.custom, { id, name: 'My ' + theme.name, colors }] })
+      update({ ...value, theme: id, custom: [...value.custom, { ...theme, id, name: 'My ' + theme.name, colors }] })
     }
   }
 
@@ -60,12 +64,15 @@ function ThemeTab({ value, theme, update }: { value: Appearance; theme: Theme; u
   return <>
     <h3>Theme</h3>
     <div className="theme-list">
-      <button aria-pressed={value.theme === 'system'} onClick={() => update({ ...value, theme: 'system' })}>
-        <Swatch colors={builtInThemes[0].colors} second={builtInThemes[1].colors} />Match system
+      <button aria-pressed={value.theme === 'system'} title="Monochrome follows your system’s light or dark setting" onClick={() => update({ ...value, theme: 'system' })}>
+        <Swatch colors={activeTheme(defaultAppearance, false).colors} second={activeTheme(defaultAppearance, true).colors} />Match system
       </button>
-      {[...builtInThemes, ...value.custom].map(item => <button key={item.id} aria-pressed={value.theme === item.id} onClick={() => update({ ...value, theme: item.id })}>
-        <Swatch colors={item.colors} />{item.name || 'Untitled theme'}
-      </button>)}
+      {[...builtInThemes, ...value.custom].map(item => {
+        const night = activeTheme({ ...value, theme: item.id }, true)
+        return <button key={item.id} aria-pressed={value.theme === item.id} onClick={() => update({ ...value, theme: item.id })}>
+          <Swatch colors={item.colors} second={night !== item ? night.colors : undefined} />{item.name || 'Untitled theme'}
+        </button>
+      })}
     </div>
     {custom && <div className="customizer-row">
       <label>Theme name<input maxLength={40} value={custom.name} onChange={event => edit(custom.colors, event.target.value)} /></label>
@@ -112,7 +119,7 @@ function TextTab({ value, update }: { value: Appearance; update: (next: Appearan
       {Object.keys(densities).map(key => <option key={key} value={key}>{key[0].toUpperCase() + key.slice(1)}</option>)}
     </select></label>
     <Slider label="Corner roundness" unit="px" value={value.radius} range={limits.radius} onChange={radius => update({ ...value, radius })} />
-    <label className="choice"><input type="checkbox" checked={value.dots} onChange={event => update({ ...value, dots: event.target.checked })} /> Dots behind diagrams</label>
+    <label className="choice"><input type="checkbox" checked={value.dots} onChange={event => update({ ...value, dots: event.target.checked })} /> Grid behind diagrams</label>
   </div>
 }
 

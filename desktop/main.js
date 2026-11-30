@@ -5,11 +5,15 @@ import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadAssets } from '../dist/server/html.js'
 import { openServer } from '../dist/server/index.js'
+import { activeTheme, defaultAppearance } from '../dist/shared/appearance.js'
 import { initProject } from '../dist/cli/init.js'
+import { preferencesPath } from '../dist/store/preferences.js'
+import { projectLibrary } from '../dist/store/library.js'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const sample = fileURLToPath(new URL('../sample/', import.meta.url))
 const maxRecent = 8
+const integratedTitleBar = process.platform === 'win32'
 
 // Lets tests run beside an installed copy without sharing its data or its single-instance lock.
 if (process.env.PABALU_DESKTOP_DATA) app.setPath('userData', resolve(process.env.PABALU_DESKTOP_DATA))
@@ -76,8 +80,10 @@ async function chooseFolder(title = 'Open a project') {
   return result.canceled ? undefined : result.filePaths[0]
 }
 
-async function connectAgent() {
-  const folder = await chooseFolder('Which project should your AI agent connect to?')
+async function connectAgent(projectId) {
+  const project = typeof projectId === 'string' ? await projectLibrary(preferencesPath()).get(projectId) : undefined
+  const folder = project?.source.kind === 'folder' && isFolder(project.source.path)
+    ? project.source.path : await chooseFolder('Choose a project for the MCP server')
   if (!folder || !window) return
   const lines = []
   let confirmed
@@ -112,8 +118,6 @@ function buildMenu() {
       ] },
       { label: 'Explore Pabalu', click: () => window?.webContents.send('pabalu:open-project', { choice: 'sample' }) },
       { type: 'separator' },
-      { label: 'Connect AI Agent…', click: () => void connectAgent() },
-      { type: 'separator' },
       { role: 'quit' },
     ] },
     { role: 'editMenu' },
@@ -128,6 +132,7 @@ function buildMenu() {
       }) },
     ] },
   ]))
+  if (integratedTitleBar) window?.setMenuBarVisibility(false)
 }
 
 async function start() {
@@ -142,15 +147,22 @@ async function start() {
 
   window = new BrowserWindow({
     width: state.width, height: state.height, minWidth: 360, minHeight: 480, show: false, title: 'Pabalu',
-    icon: join(here, 'icon.png'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#132b63' : '#fffdf8',
+    ...(integratedTitleBar && { titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#f4f4f4', height: 48 } }),
+    icon: join(here, process.platform === 'win32' ? 'blueprint.ico' : 'icon.png'), backgroundColor: activeTheme(defaultAppearance, nativeTheme.shouldUseDarkColors).colors.surface,
     webPreferences: {
       preload: join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true,
       webviewTag: false, devTools: !app.isPackaged,
       spellcheck: false, // Chromium would download dictionaries, and Pabalu works offline
     },
   })
+  if (integratedTitleBar) window.setMenuBarVisibility(false)
+  if (process.platform === 'win32') window.setAppDetails({
+    appId: 'io.github.pranz-z.pabalu', appIconPath: join(here, 'blueprint.ico'), appIconIndex: 0,
+    relaunchCommand: '"' + process.execPath + '"', relaunchDisplayName: 'Pabalu',
+  })
   const contents = window.webContents
   const { origin } = server
+  const fromApp = event => event.senderFrame === contents.mainFrame && new URL(event.senderFrame.url).origin === origin
 
   contents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://github.com/')) void shell.openExternal(url)
@@ -161,11 +173,33 @@ async function start() {
   contents.on('will-redirect', stayHome)
 
   ipcMain.handle('pabalu:choose-folder', async event => {
-    if (event.senderFrame !== contents.mainFrame || new URL(event.senderFrame.url).origin !== origin) return undefined
+    if (!fromApp(event)) return undefined
     const folder = await chooseFolder()
     if (folder) remember(folder)
     return folder
   })
+
+  let connecting
+  ipcMain.handle('pabalu:connect-agent', (event, projectId) => {
+    if (!fromApp(event)) return
+    connecting ??= connectAgent(projectId).finally(() => { connecting = undefined })
+    return connecting
+  })
+  if (integratedTitleBar) {
+    ipcMain.on('pabalu:caption-ink', (event, color) => {
+      if (fromApp(event) && typeof color === 'string' && /^#[\da-f]{6}$/i.test(color)) window.setTitleBarOverlay({ symbolColor: color })
+    })
+    ipcMain.handle('pabalu:app-menu', (event, x, y) => {
+      if (!fromApp(event) || !Number.isFinite(x) || !Number.isFinite(y)) return
+      const menu = Menu.getApplicationMenu()
+      if (!menu) return
+      const zoom = contents.getZoomFactor()
+      const [width, height] = window.getContentSize()
+      return new Promise(done => menu.popup({ window,
+        x: Math.round(Math.max(0, Math.min(width, x * zoom))),
+        y: Math.round(Math.max(0, Math.min(height, y * zoom))), callback: () => done() }))
+    })
+  }
 
   window.once('ready-to-show', () => {
     if (state.maximized) window.maximize()

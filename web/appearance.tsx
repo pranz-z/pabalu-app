@@ -1,3 +1,4 @@
+import { desktop } from './desktop.js'
 import { blueprintInks, blueprintTokens, blueprintTypography } from '../src/shared/blueprint.js'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { activeTheme, colorKeys, defaultAppearance, densities, fonts, safeColors, type Appearance, type Theme } from '../src/shared/appearance.js'
@@ -31,6 +32,7 @@ function apply(value: Appearance, theme: Theme) {
   if (!value.dots) root.style.setProperty('--grid', 'transparent')
   const scheme = parseInt(colors.surface.slice(1, 3), 16) + parseInt(colors.surface.slice(3, 5), 16) + parseInt(colors.surface.slice(5, 7), 16) < 384 ? 'dark' : 'light'
   const drawing = theme.material === 'blueprint'
+  if (desktop?.integratedTitleBar) desktop.setCaptionInk(scheme === 'light' ? colors.surface : colors.ink)
   root.style.setProperty('color-scheme', scheme)
   for (const ink of blueprintInks) {
     if (drawing) root.style.setProperty('--blueprint-' + ink, blueprintTokens[scheme][ink])

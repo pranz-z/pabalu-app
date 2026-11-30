@@ -1,3 +1,4 @@
+import { AgentConnection } from './AgentConnection.js'
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ArrowRight, ChevronDown, CircleHelp, CodeXml, Database, Ellipsis, Folder, GitBranch, GripVertical, Layers, ListTree, Map as MapIcon, Menu, Palette, PanelRight, RotateCw, Save, Search, Server, SlidersHorizontal, SquareSplitHorizontal, TriangleAlert, Workflow, X } from 'lucide-react'
 import { WorkspaceBrand } from './WorkspaceBrand.js'
@@ -89,7 +90,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
   const detailsPlace = detailsHidden ? 'hidden' : (dock?.floating ?? namedLayout?.floating) ? 'floating' : dock?.side ?? inheritedSide
   useEffect(() => { if (detailsPlace !== 'floating') setFullFloating(false) }, [detailsPlace])
   const groupedInspector = modular && !compact && toolsDock.inspectorGrouped && !detailsHidden && detailsPlace !== 'floating'
-  const defaultView = project.sampleEdition === 'pabalu' ? 'pipeline' : facts.features.length ? 'feature' : facts.models.length ? 'database' : 'map'
+  const defaultView = facts.features.length ? 'feature' : project.sampleEdition === 'pabalu' ? 'pipeline' : facts.models.length ? 'database' : 'map'
   const [view, setView] = useState<View>(resume?.view === 'feature' && !facts.features.length ? defaultView : resume?.view ?? defaultView)
   // Ranking every feature is slow on large projects, so it runs once per scan, not on every render.
   const preferred = useMemo(() => preferredFeature(facts.features), [facts])
@@ -826,7 +827,7 @@ export function Workspace({ project, settings, save, onOpenProject, onExport, on
       <div className={'workspace-docks tools-' + (compact ? 'bottom' : toolsDock.place) + (view === 'unknowns' || view === 'settings' ? ' utility-page' : '')}
         style={modular ? { '--tools-width': (toolsDock.width ?? 300) + 'px', '--tools-height': (toolsDock.height ?? defaultToolHeight) + 'px', ...dockGrid(detailsPlace, toolsDock, split, !!groupedInspector, extraPanels) } as CSSProperties : undefined}>
       {(view === 'settings' || view === 'unknowns') && documentHeader}
-      {view === 'settings' ? <><SettingsPanel settings={settings} save={save} saving={saving} />
+      {view === 'settings' ? <>{modular && <AgentConnection projectId={project.library?.id} />}<SettingsPanel settings={settings} save={save} saving={saving} />
           {appearance.update && <section className="full-panel"><h2>Appearance</h2><button onClick={() => appearance.setOpen(true)}><Palette aria-hidden /> Customize</button></section>}
           {onExport && <section className="full-panel"><h2>Export</h2><p>The HTML file contains code from this project and works offline.{project.aiFacts?.length ? ' This export also contains AI-read claims, labelled as such.' : ''}</p>
             <button disabled={saving} onClick={onExport}>Download HTML</button></section>}</> :
