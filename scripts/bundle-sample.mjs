@@ -29,7 +29,8 @@ const { attachAiFacts } = await import('../dist/ai/load.js')
 const { gaps } = await import('../dist/ai/gaps.js')
 const { hash } = await import('../dist/store/files.js')
 const { savedScanSchema, scanCacheVersion } = await import('../dist/store/scan-cache.js')
-const snapshot = await attachAiFacts(await scanFolder(target))
+// The offline build can wait longer than an interactive folder scan on hosted runners.
+const snapshot = await attachAiFacts(await scanFolder(target, undefined, undefined, false, 10 * 60_000))
 const views = snapshot.project.aiFacts ?? []
 if (!views.length || snapshot.project.aiLoadFailures?.length || views.some(view => view.state !== 'checked')) {
   throw new Error('Bundled sample facts need source review: ' + JSON.stringify(views.filter(view => view.state !== 'checked').map(view => [view.fact.id, view.reason])))
