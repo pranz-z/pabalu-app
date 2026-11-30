@@ -48,6 +48,9 @@ const artifacts = await build({
     // The scanner's safety checks (realpath, inode comparison, worker threads) need real files.
     asar: false,
     files: ['**/*', '!package-lock.json'],
+    // electron-builder normally strips .github; the sample needs its real CI workflow.
+    afterPack: ({ appOutDir }) => cpSync(join(stage, 'dist/examples/Pabalu'),
+      join(appOutDir, 'resources/app/dist/examples/Pabalu'), { recursive: true }),
     electronLanguages: ['en-US'],
     electronFuses: {
       runAsNode: true, // the MCP server runs on the bundled Node, so people don't need to install Node

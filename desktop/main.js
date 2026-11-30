@@ -110,7 +110,7 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'Clear Recent', click: () => { state.recent = []; saveState(); buildMenu() } },
       ] },
-      { label: 'Open Sample App', click: () => window?.webContents.send('pabalu:open-project', { choice: 'sample' }) },
+      { label: 'Explore Pabalu', click: () => window?.webContents.send('pabalu:open-project', { choice: 'sample' }) },
       { type: 'separator' },
       { label: 'Connect AI Agent…', click: () => void connectAgent() },
       { type: 'separator' },
@@ -137,7 +137,7 @@ async function start() {
   session.defaultSession.setPermissionCheckHandler((_contents, permission) => permission === 'clipboard-sanitized-write')
 
   const path = folderArgument(launchArguments(), process.cwd())
-  server = await openServer({ cwd: app.getPath('documents'), sample, path, port: 0, assets: await loadAssets() })
+  server = await openServer({ cwd: app.getPath('documents'), sample, selfSample: fileURLToPath(new URL('../dist/examples/Pabalu/', import.meta.url)), path, port: 0, assets: await loadAssets() })
   if (path) remember(path)
 
   window = new BrowserWindow({

@@ -26,7 +26,7 @@ export function NotAnApp({ project, busy, onChoose, onOpenProject }: {
     </section>}
     <div className="button-row">
       <button disabled={busy} onClick={onOpenProject}>Open a different project</button>
-      <button disabled={busy} onClick={() => onChoose({ choice: 'sample' })}>Open the sample app</button>
+      <button disabled={busy} onClick={() => onChoose({ choice: 'sample' })}>Explore Pabalu itself</button>
     </div>
   </main>
 }

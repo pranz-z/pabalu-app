@@ -64,7 +64,7 @@ try {
   await button('Match system').click()
   await switching
   await button('Close customization').click()
-  await button('Try the sample').click()
+  await button('Explore Pabalu itself').click()
   const nav = page.getByRole('navigation', { name: 'Project navigation' })
   await nav.getByRole('button', { name: /Reserve seat/ }).click({ timeout: 20000 })
   const flow = page.getByRole('region', { name: 'Feature flowchart' })

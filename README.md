@@ -18,7 +18,7 @@ npm run build
 node dist/cli/index.js
 ```
 
-On **Projects**, open a local folder or try the bundled sample. Choose **Learn** or **Design** after the first scan. For remote projects, expand **Open a GitHub repository**. You can also pass a path or a public GitHub URL directly.
+On **Projects**, open a local folder or choose **Explore Pabalu itself** to inspect the bundled source for this build. The sample opens on **Pipeline**, showing Pabalu’s own CI workflow and npm scripts. Choose **Learn** or **Design** after the first scan. For remote projects, expand **Open a GitHub repository**. You can also pass a path or a public GitHub URL directly.
 
 ```sh
 node dist/cli/index.js sample
