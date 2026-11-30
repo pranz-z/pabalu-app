@@ -354,8 +354,8 @@ const usePhrase = (use: LinkUse) => [
   [use.mayShow && 'may show', use.maySave && 'may save'].filter(Boolean).join(', '),
 ].filter(Boolean).join(', ')
 
-// Blue shows, orange saves, purple both. Dashes and the words in the details say the same, so colour is never the only signal.
-const useColor = (use?: LinkUse) => !use ? 'var(--wire)' : use.shows && use.saves ? '#7048e8' : use.saves || use.maySave && !use.shows ? '#d9480f' : '#2f6fed'
+// The palette supplies the strokes. Labels name the effect and dashed lines mark possible effects.
+const useColor = (use?: LinkUse) => !use ? 'var(--wire)' : use.shows && use.saves ? 'var(--flow-both)' : use.saves || use.maySave && !use.shows ? 'var(--flow-write)' : 'var(--flow-read)'
 
 function systemWire(id: string, source: string, target: string, label: string | undefined, options: { dashed?: boolean; faded?: boolean; bold?: boolean; use?: LinkUse } = {}): DiagramEdge {
   const color = useColor(options.use)

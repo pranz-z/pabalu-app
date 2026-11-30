@@ -7,9 +7,10 @@ import type { Position } from '../src/store/records.js'
 import { drawn, layout, type DiagramEdge, type Graph } from './graphs.js'
 
 function wire(id: string, source: string, target: string, label?: string, planned = false): DiagramEdge {
+  const stroke = planned ? 'var(--plan-ink)' : 'var(--wire)'
   return { id, source, target, label, type: 'routed',
-    markerEnd: { type: MarkerType.ArrowClosed, color: 'var(--wire)' },
-    style: { stroke: 'var(--wire)', strokeDasharray: planned ? '7 5' : undefined },
+    markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
+    style: { stroke, strokeDasharray: planned ? '7 5' : undefined },
     labelStyle: { fill: 'var(--ink)', fontSize: 12 }, labelBgStyle: { fill: 'var(--surface)' },
   }
 }
@@ -85,7 +86,7 @@ export function withPlans(graph: Graph, view: string, feature: string | undefine
     plans = true
     nodeIds.add(id)
     cards.push({ id, data: { title: detail.length > 125 ? detail.slice(0, 124) + '…' : detail,
-      detail: note ? 'Planned note' : 'Planned', planned: true, selection: { kind: 'plan', id: id.slice('plan:'.length) } } })
+      detail: note ? 'Planned note' : 'Planned', tone: note ? 'note' : undefined, planned: true, selection: { kind: 'plan', id: id.slice('plan:'.length) } } })
     if (source !== undefined) edges.push(wire(id + ':from', source, id, label, true))
     if (target !== undefined && nodeIds.has(target)) edges.push(wire(id + ':to', id, target, undefined, true))
   }

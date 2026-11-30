@@ -1,20 +1,73 @@
+/* Match exact local faces. Windows can resolve the family "Archivo" to Archivo Black alone. */
+@font-face {
+  font-family: "Pabalu Archivo";
+  src: local("Archivo-Regular"), local("ArchivoRoman-Regular"), local("Archivo Regular");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Pabalu Archivo";
+  src: local("Archivo-SemiBold"), local("ArchivoRoman-SemiBold"), local("Archivo SemiBold");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Pabalu Archivo";
+  src: local("Archivo-ExtraBold"), local("ArchivoRoman-ExtraBold"), local("Archivo ExtraBold");
+  font-weight: 800;
+  font-display: swap;
+}
 :root {
-  --chrome: #192e2b;
-  --chrome-ink: #f3faf6;
-  --chrome-control: #304a44;
-  --plan-ink: light-dark(#3d5771, #b3d0eb);
-  --plan-fill: light-dark(#ebf1f5, #283947);
+  --chrome: light-dark(var(--ink), var(--canvas));
+  --chrome-ink: light-dark(var(--surface), var(--ink));
+  --chrome-control: color-mix(in srgb, var(--chrome) 82%, var(--chrome-ink));
+  --chrome-border: color-mix(in srgb, var(--chrome) 62%, var(--chrome-ink));
+  --chrome-muted: color-mix(in srgb, var(--chrome-ink) 85%, var(--chrome));
+  --chrome-active: light-dark(var(--selected), var(--accent));
+  --chrome-on-active: light-dark(var(--ink), var(--on-accent));
+  --plan-ink: var(--muted);
+  --plan-fill: var(--panel);
+  --flow-read: var(--muted);
+  --flow-write: var(--ink);
+  --flow-both: var(--wire);
+  --annotation: var(--warning);
+  --annotation-fill: var(--warning-bg);
   --node-border: color-mix(in srgb, var(--wire) 38%, var(--border));
   --mono: Consolas, ui-monospace, monospace;
 }
+:root[data-chromatic] {
+  --plan-ink: light-dark(#3d5771, #b3d0eb);
+  --plan-fill: light-dark(#ebf1f5, #283947);
+  --flow-read: light-dark(#2459ac, #9bbcff);
+  --flow-write: light-dark(#984014, #ffb188);
+  --flow-both: light-dark(#6243a1, #d2bcff);
+}
+:root[data-material=blueprint] {
+  --chrome-active: var(--accent);
+  --chrome-on-active: var(--on-accent);
+  --flow-read: var(--blueprint-read);
+  --flow-write: var(--blueprint-write);
+  --flow-both: var(--ink);
+  --plan-ink: var(--blueprint-plan);
+  --plan-fill: color-mix(in srgb, var(--plan-ink) 8%, var(--surface));
+  --annotation: var(--blueprint-redline);
+  --annotation-fill: var(--surface);
+}
+:root[data-material=blueprint] :is(.projects-heading, .modular-workspace .view-heading) h1 { font-weight: 800; }
+:root[data-material=blueprint] .node-card[data-tone=read] strong > svg { color: var(--flow-read); }
+:root[data-material=blueprint] .node-card[data-tone=write] strong > svg { color: var(--flow-write); }
+:root[data-material=blueprint] .node-card.node-planned { border-color: var(--plan-ink); }
+:root[data-material=blueprint] :is(.node-card[data-tone=note], .thumb-note) { border-color: var(--annotation); }
+:root[data-material=blueprint] .state-conflict { color: var(--blueprint-conflict); background: var(--surface); }
 .modular-workspace .topbar { background: var(--chrome); color: var(--chrome-ink); gap: 8px 12px; }
-.modular-workspace .topbar .muted { color: #d6e7df; }
+.modular-workspace .topbar .muted { color: var(--chrome-muted); }
 .modular-workspace .project-name strong { font-size: 1.3rem; }
 .modular-workspace .topbar > button,
 .modular-workspace .mode-switch button,
-.modular-workspace .layout-menu summary { background: var(--chrome-control); color: var(--chrome-ink); border-color: #617c73; }
-.modular-workspace .mode-switch button[aria-pressed=true] { background: #ddf2e9; color: #005c52; border-color: #99d2bf; }
-.modular-workspace .topbar :focus-visible { outline-color: #a4ebd0; }
+.modular-workspace .layout-menu summary { background: var(--chrome-control); color: var(--chrome-ink); border-color: var(--chrome-border); }
+.modular-workspace .mode-switch button[aria-pressed=true] { background: var(--chrome-active); color: var(--chrome-on-active); border-color: var(--chrome-active); }
+:is(.library-chrome, .topbar) :focus-visible { outline-color: var(--chrome-ink); }
+.topbar :is(.layout-options, .compact-menu > div) :focus-visible { outline-color: var(--accent); }
 .modular-workspace .content { min-width: 0; }
 .navigation .explorer-title { margin: 0 0 10px; padding: 4px 8px; font-size: 1.05rem; }
 .feature-area { min-width: 0; }
@@ -83,9 +136,9 @@
 .projects-page .project-record-open { border-radius: 0; border-inline: 0; }
 
 .workspace-brand { display: inline-flex; flex: none; align-items: center; gap: 10px; font-size: 1.6667rem; font-weight: 700; letter-spacing: -.025em; line-height: 1; white-space: nowrap; }
-.workspace-brand svg { color: #ace8d2; width: 24px; height: 26px; }
+.workspace-brand svg { color: var(--chrome-ink); width: 24px; height: 26px; }
 .library-chrome, .modular-workspace .topbar { display: flex; align-items: center; gap: 16px; flex-wrap: nowrap; padding: 7px 22px; min-height: 56px; color: var(--chrome-ink); background: var(--chrome); }
-.library-chrome > span, .modular-workspace .topbar .project-switcher { border: 0; border-inline-start: 1px solid #557067; border-radius: 0; padding-inline-start: 16px; }
+.library-chrome > span, .modular-workspace .topbar .project-switcher { border: 0; border-inline-start: 1px solid var(--chrome-border); border-radius: 0; padding-inline-start: 16px; }
 .library-chrome > span, .project-switcher, .topbar-actions, .workspace-status, .workspace-status button, .workspace-tab button:first-child { display: flex; align-items: center; gap: 8px; }
 .library-chrome > span { flex: 1; }
 .library-chrome button, .topbar-actions button, .modular-workspace .topbar .project-switcher, .modular-workspace .topbar .nav-toggle,
@@ -96,7 +149,7 @@
 .project-switcher span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .modular-workspace .mode-switch { border-radius: var(--radius); background: var(--chrome-control); gap: 0; padding: 2px; }
 .modular-workspace .mode-switch button { border: 0; min-height: 30px; padding-inline: 12px; background: transparent; }
-.topbar-actions { border-inline-start: 1px solid #557067; padding-inline-start: 12px; }
+.topbar-actions { border-inline-start: 1px solid var(--chrome-border); padding-inline-start: 12px; }
 .workspace-status { grid-area: status; min-width: 0; min-height: 30px; padding: 2px 16px; border-top: 1px solid var(--border); background: color-mix(in srgb, var(--panel) 90%, var(--wire)); color: var(--muted); font-size: .85rem; }
 .workspace-status time { font-size: .8rem; }
 .workspace-status .status-project { padding-inline-start: 12px; border-left: 1px solid var(--border); }
@@ -290,7 +343,7 @@
 .workspace-step-list li:has([aria-current=step]) { border-radius: 5px; }
 .library-shell .projects-library-heading .search-field { width: min(309px,100%); }
 .library-shell .sample-link { color: var(--accent); font-size: 1.0667rem; }
-.library-chrome > button:last-child { border: 1px solid #526e64; background: var(--chrome-control); }
+.library-chrome > button:last-child { border: 1px solid var(--chrome-border); background: var(--chrome-control); }
 .library-chrome, .modular-workspace .topbar { padding-inline: 23px; }
 .library-chrome > span { font-size: 1.1333rem; font-weight: 600; }
 .library-table tr[data-recent=true] { background: color-mix(in srgb, var(--selected) 52%, var(--surface)); }
@@ -324,7 +377,7 @@
 .change-row .record-label { justify-self: start; background: var(--plan-fill); color: var(--plan-ink); border: 0; }
 @media (min-width: 1180px) {
   .modular-workspace .topbar { gap: 24px; padding-right: 34px; }
-  .modular-workspace .topbar .project-switcher { border-inline-start: 1px solid #557067; }
+  .modular-workspace .topbar .project-switcher { border-inline-start: 1px solid var(--chrome-border); }
   .modular-workspace .mode-switch { display: flex; width: 144px; }
   .modular-workspace .mode-switch button { flex: 1; min-width: 0; white-space: nowrap; padding-inline: 6px; }
   .modular-workspace .layout-menu > summary { width: 120px; justify-content: center; }
@@ -428,7 +481,7 @@
   .workspace-status button { position: absolute; right: 10px; bottom: 0; min-height: 44px; padding-top: 10px; }
   .modular-workspace .workspace-tools:not(:has(.workspace-tool-content)) { display: none; }
   .modular-workspace .workspace-step-list button { min-height: 46px; }
-  .modular-workspace .inspector > div > .reading-block:has(.location) > button { background: var(--accent); color: var(--surface); }
+  .modular-workspace .inspector > div > .reading-block:has(.location) > button { background: var(--accent); color: var(--on-accent); }
   .modular-workspace .workspace-tools { position: static; }
   .modular-workspace .workspace-tools:has(.workspace-tool-content) { position: fixed; z-index: 12; inset: auto 0 44px; box-shadow: 0 -5px 20px #0002; }
   .modular-workspace .workspace-tool-content { max-height: 55dvh; }
@@ -454,4 +507,97 @@
   .library-table th:last-child { width: 55px; }
   .project-record-open > svg { display: none; }
   .projects-library-heading .search-field { width: 100%; }
+}
+
+/* Solid colors above also serve browsers and operating systems that disable transparency. */
+@supports (backdrop-filter: blur(1px)) {
+  @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+    :root[data-material=glass] {
+      --glass-light: light-dark(#fbfdff, #486681);
+      --glass-shade: light-dark(#b2cdda, #203d54);
+      --glass-rim: color-mix(in srgb, var(--glass-light) 64%, transparent);
+      --glass-surface: color-mix(in srgb, var(--surface) 84%, transparent);
+    }
+    :root[data-material=glass] :is(.library-shell, .modular-workspace) {
+      background-color: var(--canvas);
+      background-image:
+        radial-gradient(ellipse at 8% 0%, var(--glass-light), transparent 54%),
+        linear-gradient(124deg, transparent 40%, var(--glass-rim) 53%, transparent 63%),
+        linear-gradient(155deg, var(--panel), var(--canvas) 50%, var(--glass-shade));
+    }
+    :root[data-material=glass] :is(.library-chrome, .modular-workspace > .topbar) {
+      position: relative;
+      z-index: 13;
+      background: color-mix(in srgb, var(--chrome) 83%, transparent);
+      backdrop-filter: blur(14px) saturate(112%);
+      box-shadow: inset 0 -1px var(--glass-rim);
+    }
+    :root[data-material=glass] :is(.library-table, .modular-workspace .navigation, .document-bar) {
+      background: color-mix(in srgb, var(--panel) 55%, transparent);
+      box-shadow: inset 0 1px var(--glass-rim);
+    }
+    :root[data-material=glass] .library-table { background-color: var(--glass-surface); }
+    :root[data-material=glass] .workspace-tabs { background: transparent; }
+    :root[data-material=glass] .modular-workspace .view-heading { background: var(--glass-surface); }
+    :root[data-material=glass] :is(.customizer, .layout-options, .panel-menu > div, .editor-menu,
+      .extra-panels[data-place=floating], .tools-floating .workspace-tools, .modular-workspace.details-floating .inspector) {
+      background: var(--glass-surface);
+      backdrop-filter: blur(18px);
+      box-shadow: inset 0 1px var(--glass-rim), 0 6px 20px rgb(0 0 0 / .15);
+    }
+    @media (max-width: 899px) {
+      :root[data-material=glass] :is(.modular-workspace.inspect-open .inspector, .modular-workspace .navigation.is-open,
+        .modular-workspace .workspace-tools:has(.workspace-tool-content)) {
+        background: var(--glass-surface);
+        backdrop-filter: blur(18px);
+        box-shadow: inset 0 1px var(--glass-rim), 0 -4px 16px rgb(0 0 0 / .15);
+      }
+    }
+  }
+}
+@media (forced-colors: active) {
+  button[aria-pressed=true], button[aria-current=page], .workspace-tab[data-active=true] {
+    outline: 1px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* Windows draws its caption buttons over the header. The OS owns dragging, snapping and resizing. */
+:root[data-desktop-frame] {
+  --caption-height: max(40px, env(titlebar-area-height, 48px));
+  --caption-space: max(0px, min(env(titlebar-area-width, 100vw), calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))));
+}
+.window-caption {
+  display: flex; align-items: center; height: var(--caption-height); padding-inline: 12px calc(12px + var(--caption-space));
+  color: var(--chrome-ink); background: var(--chrome); app-region: drag;
+}
+:root[data-desktop-frame] .app-menu {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 2px 5px; border: 0;
+  color: var(--chrome-ink); background: transparent; app-region: no-drag;
+}
+:root[data-desktop-frame] .app-menu:is(:hover, :focus-visible) { background: var(--chrome-control); }
+.app-menu .menu-chevron { width: 12px; height: 12px; }
+.window-caption .app-menu { font-size: 1rem; }
+.window-caption .app-menu svg:first-child { width: 19px; height: 20px; }
+.agent-connection > p { color: var(--muted); }
+.agent-connection > button { display: inline-flex; align-items: center; gap: 7px; }
+.customizer-tabs { flex-wrap: wrap; }
+.customizer .agent-connection { padding: 0; }
+:root[data-desktop-frame] .customizer { top: max(56px, var(--caption-height)); }
+@media (min-width: 900px) {
+  .responsive-caption { display: none; }
+  :root[data-desktop-frame] :is(.library-chrome, .modular-workspace .topbar) {
+    min-height: max(56px, var(--caption-height)); padding-inline-end: calc(12px + var(--caption-space)); app-region: drag;
+  }
+  :root[data-desktop-frame] :is(.library-chrome, .topbar) :is(button, select, summary, details, input, a) { app-region: no-drag; }
+}
+@media (min-width: 1200px) {
+  :root[data-desktop-frame] #root:has(> .customizer) :is(.library-chrome, .modular-workspace .topbar) { margin-inline-end: -380px; }
+}
+@media (max-width: 899px) {
+  :root[data-desktop-frame] :is(.library-chrome, .topbar) > .app-menu { display: none; }
+  :root[data-desktop-frame] .modular-workspace { height: calc(100dvh - var(--caption-height)); }
+  :root[data-desktop-frame] .library-shell { min-height: calc(100dvh - var(--caption-height)); }
+  :root[data-desktop-frame] .customizer { top: var(--caption-height); }
+  :root[data-desktop-frame] .modular-workspace .navigation.is-open { top: calc(var(--caption-height) + 50px); }
 }

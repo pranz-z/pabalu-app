@@ -12,13 +12,15 @@ A well-annotated technical manual: calm, exact, legible. The diagram and the exp
 - Learn gives the explanation room. Design gives the canvas room and shows the change list. Same data, one switch.
 
 ## Visual language
-- Every color, the font, text size, spacing and radius are tokens on `:root`, so people can retheme everything. The default follows the system: neutral graphite surfaces, one teal accent. Never write a raw color in a component.
-- Meaning is carried by shape, line and words, never colour alone: code is solid, plans are dashed, possible links are dotted and labelled, decisions are badges, unknowns have an amber mark and the word "unknown".
+- Match system follows the OS between Monochrome light and Monochrome dark. Charcoal, paper and grey carry through the toolbar, diagrams, selection and warnings. Explicit palette choices, including Graphite, keep their own colors.
+- Glass is an optional cool-tinted theme that follows the OS. Frost the toolbar and floating panels, and keep diagram cards, labels and the canvas opaque. Use solid surfaces when the OS requests reduced transparency or forced colors, or the browser lacks backdrop blur.
+- Blueprint follows the Pabalu site moodboard. Drafting paper by day and blueprint blue by night sit under a square diagram grid. Cobalt marks actions. Read, write, plan, unknown, annotation and conflict each have a named ink. The theme uses Archivo for interface text and JetBrains Mono for code, with local fallbacks. The grid switch and user-selected UI font apply in both schemes. The shared palette lives in `src/shared/blueprint.ts`.
+- Express colors, font, text size, spacing and radius through tokens on `:root`. Use shape, line and words for meaning. Code is solid, plans are dashed, possible links are labelled, decisions have badges and unknowns carry an icon and a text label.
 - System sans for UI, system monospace for code. 14px minimum for body, 12px for metadata. 4px spacing grid, 6px radii, borders before shadows.
 - Icons from lucide-react only, with accessible names.
 
 ## Never
-Gradients, glass, glow, hero sections, emoji, cards inside cards, uppercase eyebrow labels, coloured side stripes, decorative motion, marketing copy, invented metrics.
+Reserve material lighting for the Glass theme. Avoid glow, hero sections, emoji, cards inside cards, uppercase eyebrow labels, coloured side stripes, decorative motion, marketing copy and invented metrics.
 
 ## Required states
 Loading, empty, no features, no schema, unsupported project, parse error with file and line, unknown, offline, login unavailable, conflict, outdated. Each says what happened and what to do next.
