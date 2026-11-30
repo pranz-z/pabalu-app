@@ -16,6 +16,8 @@ import { NotAnApp } from './NotAnApp.js'
 import { desktop } from './desktop.js'
 import { Workspace } from './Workspace.js'
 
+if (bootstrap.mode === 'local' && desktop?.integratedTitleBar) document.documentElement.dataset.desktopFrame = 'true'
+
 function LocalApp() {
   const appearance = useAppearance()
   const [state, setState] = useState<LocalState>()
@@ -139,14 +141,17 @@ function LocalApp() {
     onRefresh={!state.scan.project.workspaceId && state.scan.project.library ? id => void perform(() => startScan('library/open', { id, refresh: true })) : undefined}
     onRescan={project => setState(previous => previous && { ...previous, scan: { phase: 'ready', project } })} />
 
+  const library = !!state && (picking || state.scan.phase === 'idle' || state.scan.phase === 'error')
+  const workspace = !library && state?.scan.phase === 'ready' && (state.scan.project.folder?.supported !== false || !!state.scan.project.sampleEdition)
   const projectName = state?.scan.phase === 'ready' ? state.scan.project.name : ''
   useEffect(() => { document.title = projectName ? projectName + ' - Pabalu' : 'Pabalu' }, [projectName])
 
   return <>
+    {desktop?.integratedTitleBar && <div className={'window-caption' + (library || workspace ? ' responsive-caption' : '')}><WorkspaceBrand /></div>}
     {error && <p className="app-message warning" role="alert">{error}</p>}
     {notice && <p className="app-message" role="status">{notice} <button className="text-button" onClick={() => setNotice('')}>Dismiss</button></p>}
     {content}
-    <Customizer />
+    <Customizer projectId={workspace && state?.scan.phase === 'ready' ? state.scan.project.library?.id : undefined} />
   </>
 }
 

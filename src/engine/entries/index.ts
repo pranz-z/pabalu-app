@@ -37,6 +37,31 @@ function symbolHash(nodes: Node[]) {
   return createHash('sha256').update(JSON.stringify(nodes.map(node => node.getText()))).digest('hex')
 }
 
+// Only trust receivers whose import or constructor identifies the registration API.
+function registeredHandler(call: import('ts-morph').CallExpression) {
+  const member = call.getExpression()
+  if (!Node.isPropertyAccessExpression(member)) return
+  const method = member.getName()
+  if (method !== 'handle' && method !== 'registerTool') return
+  const receiver = member.getExpression()
+  const [name] = call.getArguments()
+  if (!Node.isStringLiteral(name)) return
+  if (method === 'handle') {
+    const api = importSite(receiver)
+    if (api?.module !== 'electron' || api.name !== 'ipcMain') return
+  } else {
+    const declaration = receiver.getSymbol()?.getDeclarations()[0]
+    if (!declaration || !Node.isVariableDeclaration(declaration) ||
+        declaration.getFirstAncestorByKind(SyntaxKind.VariableDeclarationList)?.getDeclarationKind() !== 'const') return
+    const init = declaration.getInitializer()
+    if (!init || !Node.isNewExpression(init)) return
+    const api = importSite(init.getExpression())
+    if (api?.name !== 'McpServer' || !['@modelcontextprotocol/server', '@modelcontextprotocol/sdk/server/mcp.js'].includes(api.module)) return
+  }
+  const handler = call.getArguments()[method === 'handle' ? 1 : 2]
+  return { name: name.getLiteralText(), handler, method }
+}
+
 export function discoverEntries(project: Project) {
   const entries: Entry[] = []
   const pages: Page[] = []
@@ -126,6 +151,13 @@ export function discoverEntries(project: Project) {
       }
     }
     source.forEachDescendant(node => {
+      if (Node.isCallExpression(node)) {
+        const registration = registeredHandler(node)
+        if (registration) {
+          const { name, handler, method } = registration
+          add(source, name, node, handler ? [handler] : [], undefined, undefined, '@' + method + ':' + node.getStart())
+        }
+      }
       const fn = functionNode(node)
       if (fn) {
         const body = fn.getBody()

@@ -562,3 +562,60 @@
   }
 }
 .workspace-brand img { display: block; flex: none; }
+
+/* Windows draws its caption buttons over the header. The OS owns dragging, snapping and resizing. */
+:root[data-desktop-frame] {
+  --caption-height: max(40px, env(titlebar-area-height, 48px));
+  --caption-space: max(0px, min(env(titlebar-area-width, 100vw), calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))));
+}
+.window-caption {
+  display: flex; align-items: center; height: var(--caption-height); padding-inline: 12px calc(12px + var(--caption-space));
+  color: var(--chrome-ink); background: var(--chrome); app-region: drag;
+}
+:root[data-desktop-frame] .app-menu {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 2px 5px; border: 0;
+  color: var(--chrome-ink); background: transparent; app-region: no-drag;
+}
+:root[data-desktop-frame] .app-menu:is(:hover, :focus-visible) { background: var(--chrome-control); }
+.app-menu .menu-chevron { width: 12px; height: 12px; }
+.window-caption .app-menu { font-size: 1rem; }
+.window-caption .app-menu svg:first-child { width: 19px; height: 20px; }
+.agent-connection > p { color: var(--muted); }
+.agent-connection > button { display: inline-flex; align-items: center; gap: 7px; }
+.customizer-tabs { flex-wrap: wrap; }
+.customizer .agent-connection { padding: 0; }
+:root[data-desktop-frame] .customizer { top: max(56px, var(--caption-height)); }
+@media (min-width: 900px) {
+  .responsive-caption { display: none; }
+  :root[data-desktop-frame] :is(.library-chrome, .modular-workspace .topbar) {
+    min-height: max(56px, var(--caption-height)); padding-inline-end: calc(12px + var(--caption-space)); app-region: drag;
+  }
+  :root[data-desktop-frame] :is(.library-chrome, .topbar) :is(button, select, summary, details, input, a) { app-region: no-drag; }
+}
+@media (min-width: 1200px) {
+  :root[data-desktop-frame] #root:has(> .customizer) :is(.library-chrome, .modular-workspace .topbar) { margin-inline-end: -380px; }
+}
+@media (max-width: 899px) {
+  :root[data-desktop-frame] :is(.library-chrome, .topbar) > .app-menu { display: none; }
+  :root[data-desktop-frame] .modular-workspace { height: calc(100dvh - var(--caption-height)); }
+  :root[data-desktop-frame] .library-shell { min-height: calc(100dvh - var(--caption-height)); }
+  :root[data-desktop-frame] .customizer { top: var(--caption-height); }
+  :root[data-desktop-frame] .modular-workspace .navigation.is-open { top: calc(var(--caption-height) + 50px); }
+}
+
+.project-action-popover, .project-remove-dialog {
+  color: var(--ink); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; box-shadow: 0 8px 26px #0003; font: inherit;
+}
+.project-action-popover { position: fixed; inset: auto; margin: 0; padding: 4px; width: min(208px, calc(100vw - 16px)); }
+.project-action-popover button {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px;
+  padding: 6px 10px; background: transparent; color: inherit; border: 0; text-align: left;
+}
+.project-action-popover button:is(:hover, :focus-visible) { background: var(--selected); }
+.project-action-popover svg { width: 16px; height: 16px; }
+.project-remove-dialog { width: min(370px, calc(100vw - 32px)); padding: 22px; }
+.project-remove-dialog::backdrop { background: #0006; }
+.project-remove-dialog h2 { margin: 0; overflow-wrap: anywhere; }
+.project-remove-dialog p { margin: 10px 0 20px; color: var(--muted); }
+.project-remove-dialog .button-row { justify-content: flex-end; }

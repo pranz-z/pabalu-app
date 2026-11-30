@@ -21,7 +21,7 @@ try {
     }
   }, true)
   if (Buffer.byteLength(JSON.stringify(facts)) > 16_000_000) throw new Error('The scan results exceed the local app size limit. Open a smaller folder.')
-  port.postMessage({ phase: 'ready', folder: inspectFolder(paths, facts.schemaFiles, facts.stack?.some(item => item.id === 'laravel')), facts, sourceFiles })
+  port.postMessage({ phase: 'ready', folder: inspectFolder(paths, facts.schemaFiles, facts.stack?.some(item => item.id === 'laravel') || facts.features.some(f => /@(handle|registerTool):\d+$/.test(f.id))), facts, sourceFiles })
 } catch (error) {
   const code = (error as NodeJS.ErrnoException).code
   port.postMessage({ phase: 'error', message: code === 'ENOENT' || code === 'ENOTDIR'

@@ -16,7 +16,7 @@ if (!existsSync(join(root, 'dist/cli/index.js'))) throw new Error('Build the cor
 rmSync(stage, { recursive: true, force: true })
 mkdirSync(join(stage, 'desktop'), { recursive: true })
 for (const item of ['dist', 'sample', 'LICENSE', 'NOTICE', 'licenses', 'package.json', 'package-lock.json']) cpSync(join(root, item), join(stage, item), { recursive: true })
-for (const item of ['main.js', 'preload.cjs', 'icon.png']) cpSync(join(here, item), join(stage, 'desktop', item))
+for (const item of ['main.js', 'preload.cjs', 'icon.png', 'blueprint.ico']) cpSync(join(here, item), join(stage, 'desktop', item))
 
 // The same pinned production dependencies as the core, from the same lockfile.
 const npm = process.env.npm_execpath
@@ -40,7 +40,7 @@ const artifacts = await build({
     appId: 'io.github.pranz-z.pabalu',
     productName: 'Pabalu',
     copyright: 'Copyright 2026 Franz Michael Cayanan (pranz-z)',
-    directories: { output: join(here, 'release'), buildResources: join(here, 'resources') },
+    directories: { output: join(here, 'release', process.argv.includes('--preview') ? 'blueprint-preview' : ''), buildResources: join(here, 'resources') },
     electronVersion: JSON.parse(readFileSync(electronPackage, 'utf8')).version,
     // Already downloaded and checksum-verified at install time.
     electronDist: join(dirname(electronPackage), 'dist'),
@@ -58,7 +58,7 @@ const artifacts = await build({
       enableNodeCliInspectArguments: false,
     },
     toolsets: { winCodeSign: '1.1.0' }, // the legacy bundle needs admin rights to extract
-    win: { icon: join(here, 'icon.png') },
+    win: { icon: join(here, 'blueprint.ico') },
     nsis: {
       oneClick: false,
       perMachine: false,

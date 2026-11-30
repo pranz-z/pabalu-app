@@ -61,7 +61,7 @@ export async function openServer(options: Options) {
     if (!saved || !scannedAt || (result.project.folder?.supported === false && !result.project.sampleEdition)) return
     try {
       const { name, facts, sources, folder, snippets } = exportView(result)
-      await library.saveScan(saved.id, { scannedAt, project: { name, facts, sources, folder }, snippets: snippets ?? {} })
+      await library.saveScan(saved.id, { scannedAt, project: { name, facts, sources, folder, ...(result.project.sampleEdition && { sampleVersion: 2 }) }, snippets: snippets ?? {} })
       result.project.scanSaved = true
     } catch { libraryWriteFailed = true }
   }
@@ -86,7 +86,7 @@ export async function openServer(options: Options) {
       if (reuse) {
         const saved = !savedScan && await library.find(entry).catch(() => undefined)
         const cached = savedScan || (saved && await library.loadScan(saved.id).catch(() => undefined))
-        if (cached) return { entry, result: {
+        if (cached && (!(entry.kind === 'sample' && entry.edition) || cached.project.sampleVersion === 2)) return { entry, result: {
           root: root ?? options.cwd, linesById: new Map(), savedSnippets: cached.snippets,
           project: { ...cached.project, scannedAt: cached.scannedAt, fromSavedScan: true, ...(entry.kind === 'github' && { readOnly: true }) },
         } }

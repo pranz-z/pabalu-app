@@ -1,6 +1,10 @@
 import type { ProjectChoice } from './Onboarding.js'
 
 interface DesktopBridge {
+  integratedTitleBar: boolean
+  openAppMenu(x: number, y: number): Promise<void>
+  setCaptionInk(color: string): void
+  connectAgent(projectId?: string): Promise<void>
   chooseFolder(): Promise<string | undefined>
   onOpenProject(listener: (choice: ProjectChoice) => void): () => void
 }

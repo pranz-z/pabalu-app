@@ -21,6 +21,7 @@ export const savedScanSchema = z.strictObject({
   scannedAt: z.iso.datetime(),
   project: z.strictObject({
     name: z.string(),
+    sampleVersion: z.number().int().optional(),
     facts,
     folder: z.strictObject({ supported: z.boolean(), apps: z.array(relativePath) }).optional(),
     sources: z.array(z.strictObject({ id: z.uuid(), file: relativePath, lines: z.number().int().nonnegative() })),
