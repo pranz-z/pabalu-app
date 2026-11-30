@@ -120,7 +120,7 @@ export async function runCli(argv: string[], output = console.log, options: Opti
     output('Window closed. Pabalu stopped.')
     void server.close().finally(() => process.exit(0))
   }
-  const server = await openServer({ onPagesGone, cwd: process.cwd(), sample: fileURLToPath(new URL('../../sample/', import.meta.url)),
+  const server = await openServer({ onPagesGone, cwd: process.cwd(), selfSample: fileURLToPath(new URL('../examples/Pabalu/', import.meta.url)), sample: fileURLToPath(new URL('../../sample/', import.meta.url)),
     path: args.path, port: args.port, assets, github })
   output('Open ' + server.url)
   if (args.open) {

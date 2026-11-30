@@ -22,6 +22,7 @@ import type { SavedScan } from '../store/scan-cache.js'
 
 interface Options {
   cwd: string
+  selfSample?: string
   sample: string
   path?: string
   port: number
@@ -57,7 +58,7 @@ export async function openServer(options: Options) {
 
   async function persistScan(result: Snapshot) {
     const { library: saved, scannedAt } = result.project
-    if (!saved || !scannedAt || result.project.folder?.supported === false) return
+    if (!saved || !scannedAt || (result.project.folder?.supported === false && !result.project.sampleEdition)) return
     try {
       const { name, facts, sources, folder, snippets } = exportView(result)
       await library.saveScan(saved.id, { scannedAt, project: { name, facts, sources, folder }, snippets: snippets ?? {} })
@@ -79,6 +80,7 @@ export async function openServer(options: Options) {
     async function open(): Promise<{ result: Snapshot; entry: ProjectSource }> {
       const root = typeof source === 'string' ? await resolveRoot(source) : undefined
       const entry: ProjectSource = typeof source !== 'string' ? { kind: 'github', ...source, signIn }
+        : options.selfSample && resolve(source) === resolve(options.selfSample) ? { kind: 'sample', edition: 'pabalu' }
         : resolve(source) === resolve(options.sample) ? { kind: 'sample' } : { kind: 'folder', path: root! }
 
       if (reuse) {
@@ -99,6 +101,10 @@ export async function openServer(options: Options) {
     const scan = open().then(async ({ result, entry }) => {
       if (active !== current) return
       let nextStore: ProjectStore | undefined
+      if (entry.kind === 'sample' && entry.edition) {
+        result.project.sampleEdition = entry.edition
+        result.project.readOnly = true
+      }
       if (!result.project.readOnly) {
         try {
           nextStore = await projectStore(result.root, options.userDir)
@@ -108,7 +114,7 @@ export async function openServer(options: Options) {
       if (active !== current) return
       store = nextStore
       if (store) result.project.workspaceId = randomUUID()
-      if (result.project.folder?.supported !== false) {
+      if (result.project.folder?.supported !== false || result.project.sampleEdition) {
         try {
           const { id, resume } = await library.remember(result.project.name, entry)
           result.project.library = { id, resume }
@@ -205,7 +211,7 @@ export async function openServer(options: Options) {
         const cached = input?.snapshotOnly && reuse ? await library.loadScan(saved.id).catch(() => undefined) : undefined
         if (input?.snapshotOnly && !cached) throw new HttpError(409, 'The saved scan is unavailable. Scan the project to create a new snapshot.')
         json(202, source.kind === 'github' ? start({ owner: source.owner, repo: source.repo, ref: source.ref }, source.signIn, reuse, cached)
-          : start(source.kind === 'sample' ? options.sample : source.path, false, reuse, cached))
+          : start(source.kind === 'sample' ? (source.edition ? options.selfSample ?? options.sample : options.sample) : source.path, false, reuse, cached))
       } else if (method === 'POST' && path === '/api/library/resume') {
         const input = await readBody(req, resumeLimit) as { id?: unknown; resume?: unknown } | null
         const resume = resumeSchema.safeParse(input?.resume)
@@ -227,7 +233,7 @@ export async function openServer(options: Options) {
           return
         }
         const folder = input?.choice === 'cwd' ? options.cwd
-          : input?.choice === 'nested' ? nestedApp(input.path) : input?.choice === 'sample' ? options.sample
+          : input?.choice === 'nested' ? nestedApp(input.path) : input?.choice === 'sample' ? options.selfSample ?? options.sample
           : input?.choice === 'path' && typeof input.path === 'string' && input.path.trim() &&
             input.path.length <= 4096 && !/^[\\/]{2}/.test(input.path.trim()) && !input.path.includes('\0') ? resolve(options.cwd, input.path.trim()) : undefined
         if (!folder) throw new HttpError(400, 'Choose a sample, the current folder, or a local folder path.')
