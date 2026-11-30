@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -7,10 +8,11 @@ import { chromium } from 'playwright-core'
 import { loadAssets } from '../dist/server/html.js'
 import { openServer } from '../dist/server/index.js'
 import { defaults } from '../dist/shared/preferences.js'
+import { announce, sessionsDir } from '../dist/mcp/sessions.js'
 import { largeProjectFiles } from './large-project.ts'
 
 const scenario = process.argv[2]
-assert.ok(['arrows', 'order', 'scan-error', 'large'].includes(scenario), 'Choose arrows, order, scan-error or large.')
+assert.ok(['arrows', 'order', 'scan-error', 'large', 'connect-agent'].includes(scenario), 'Choose arrows, order, scan-error, large or connect-agent.')
 assert.ok(process.env.CHROME_PATH, 'Set CHROME_PATH to a local Chromium executable.')
 
 const landingFiles = {
@@ -131,6 +133,33 @@ try {
     assert.equal((await rescan).status(), 422)
     await page.getByRole('alert').filter({ hasText: 'The project root changed. Reopen the project.' }).waitFor()
     summary = 'First-run scan error, recovery controls and a failed rescan are visible.'
+  } else if (scenario === 'connect-agent') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: server.origin })
+    await page.goto(server.url)
+    await page.getByText('No decisions for this symbol.').waitFor()
+    await page.getByRole('button', { name: 'Connect AI agent' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Connect an AI agent' })
+    await dialog.getByRole('heading', { name: 'No agent connected' }).waitFor()
+    assert.equal(await dialog.getByText('Connected', { exact: true }).count(), 0)
+    const snippet = await dialog.getByLabel('MCP configuration').inputValue()
+    const entry = JSON.parse(snippet).mcpServers.pabalu
+    assert.equal(entry.command, process.execPath)
+    assert.deepEqual(entry.args.slice(1), ['mcp', realpathSync.native(project)])
+    await dialog.getByRole('button', { name: 'Copy' }).click()
+    await dialog.getByText('Copied.', { exact: false }).waitFor()
+    // Windows clipboards turn line feeds into CRLF.
+    assert.equal((await page.evaluate(() => navigator.clipboard.readText())).split(String.fromCharCode(13)).join(''), snippet)
+    // A client that finished the handshake appears by the name it gave, then disappears when it leaves.
+    const leave = await announce(sessionsDir(join(root, 'user-state')), { client: 'browser-test-agent', version: '1.2.3', root: project })
+    await dialog.getByRole('heading', { name: 'Connected', exact: true }).waitFor({ timeout: 8000 })
+    await dialog.getByText('browser-test-agent').waitFor()
+    await dialog.getByText('1.2.3', { exact: false }).waitFor()
+    assert.equal(await dialog.getByLabel('MCP configuration').isVisible(), false)
+    await leave()
+    await dialog.getByRole('heading', { name: 'No agent connected' }).waitFor({ timeout: 8000 })
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    summary = 'Connect AI agent: copyable config with no agent, then the connected client by name, then back to none.'
   } else if (scenario === 'large') {
     await page.goto(server.url)
     await page.getByRole('button', { name: 'Show all 60 features' }).waitFor()

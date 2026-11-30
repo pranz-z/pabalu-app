@@ -1,4 +1,4 @@
-// The page gets exactly two abilities. No Node, no file access, no generic IPC.
+// The page gets exactly three abilities. No Node, no file access, no generic IPC.
 const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('pabaluDesktop', {
@@ -10,5 +10,10 @@ contextBridge.exposeInMainWorld('pabaluDesktop', {
     }
     ipcRenderer.on('pabalu:open-project', handler)
     return () => ipcRenderer.removeListener('pabalu:open-project', handler)
+  },
+  onConnectAgent(listener) {
+    const handler = () => listener()
+    ipcRenderer.on('pabalu:connect-agent', handler)
+    return () => ipcRenderer.removeListener('pabalu:connect-agent', handler)
   },
 })

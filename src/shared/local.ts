@@ -128,3 +128,13 @@ export interface LocalState {
 
 export type Bootstrap = { mode: 'local' } | { mode: 'export'; project: ProjectView; appearance?: Appearance }
 
+
+/** Who is connected to Pabalu over MCP, as far as the local MCP processes can say. */
+export interface McpStatus {
+  /** Live `pabalu mcp` processes whose client finished the handshake. Names are self-reported by the client. */
+  connected: { client: string; version: string; root: string; since: string }[]
+  /** The entry to paste into an agent's `mcpServers` settings. */
+  config: { command: string; args: string[]; env?: Record<string, string> }
+  /** True when the entry is pinned to the open project folder. */
+  pinned: boolean
+}

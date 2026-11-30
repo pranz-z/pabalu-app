@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowRight, Folder, SlidersHorizontal } from 'lucide-react'
+import { ArrowRight, Folder, Plug, SlidersHorizontal } from 'lucide-react'
 import '@xyflow/react/dist/style.css'
 import './style.css'
 import './workbench.css'
@@ -11,6 +11,7 @@ import { ProjectLibrary, ProjectPicker, type ProjectChoice } from './Onboarding.
 import { defaultAppearance } from '../src/shared/appearance.js'
 import { AppearanceProvider, useAppearance } from './appearance.js'
 import { WorkspaceBrand } from './WorkspaceBrand.js'
+import { ConnectAgent } from './ConnectAgent.js'
 import { Customizer } from './Customizer.js'
 import { NotAnApp } from './NotAnApp.js'
 import { desktop } from './desktop.js'
@@ -24,6 +25,7 @@ function LocalApp() {
   const [busy, setBusy] = useState(false)
   const [picking, setPicking] = useState(false)
   const [refresh, setRefresh] = useState(0)
+  const [connecting, setConnecting] = useState(false)
   const shouldPoll = (state: LocalState) => state.scan.phase === 'scanning'
   const poll = !state || shouldPoll(state)
 
@@ -81,6 +83,9 @@ function LocalApp() {
   // File > Open in the desktop menu, or launching Pabalu again with a folder.
   useEffect(() => desktop?.onOpenProject(choice => void perform(() => choose(choice))), [])
 
+  // File > Connect AI Agent in the desktop menu.
+  useEffect(() => desktop?.onConnectAgent(() => setConnecting(true)), [])
+
   function showProjects() {
     setPicking(true)
     void api<LocalState>('state').then(next => setState(previous => previous && {
@@ -95,6 +100,7 @@ function LocalApp() {
   else if (picking || state.scan.phase === 'idle' || state.scan.phase === 'error') content = <div className="library-shell">
     <header className="library-chrome"><WorkspaceBrand /><span><Folder aria-hidden /> Projects</span>
       {(state.scan.phase === 'ready' || state.scan.phase === 'scanning') && <button onClick={() => setPicking(false)}>Back to project</button>}
+      <button onClick={() => setConnecting(true)}><Plug aria-hidden /> Connect AI agent</button>
       <button onClick={() => appearance.setOpen(true)}><SlidersHorizontal aria-hidden /> Settings</button>
     </header>
     <main className="projects-page">
@@ -134,7 +140,7 @@ function LocalApp() {
   else if (state.scan.project.folder?.supported === false && !state.scan.project.aiFacts?.some(view => view.state === 'checked' || view.state === 'outdated')) content = <NotAnApp project={state.scan.project} busy={busy}
     onChoose={choice => void perform(() => choose(choice))} onOpenProject={showProjects} />
   else content = <Workspace key={state.scan.project.workspaceId ?? state.scan.project.library?.id ?? state.scan.project.name} project={state.scan.project} settings={state.settings} saving={busy}
-    save={settings => void perform(() => save(settings), 'Settings saved.')} onOpenProject={showProjects}
+    save={settings => void perform(() => save(settings), 'Settings saved.')} onOpenProject={showProjects} onConnectAgent={() => setConnecting(true)}
     onExport={() => void perform(downloadExport)}
     onRefresh={!state.scan.project.workspaceId && state.scan.project.library ? id => void perform(() => startScan('library/open', { id, refresh: true })) : undefined}
     onRescan={project => setState(previous => previous && { ...previous, scan: { phase: 'ready', project } })} />
@@ -146,6 +152,7 @@ function LocalApp() {
     {error && <p className="app-message warning" role="alert">{error}</p>}
     {notice && <p className="app-message" role="status">{notice} <button className="text-button" onClick={() => setNotice('')}>Dismiss</button></p>}
     {content}
+    {connecting && <ConnectAgent onClose={() => setConnecting(false)} />}
     <Customizer />
   </>
 }

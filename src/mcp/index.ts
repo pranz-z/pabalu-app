@@ -14,6 +14,7 @@ import { pageFlow } from '../explain/pageflow.js'
 import { featureSequence } from '../explain/sequence.js'
 import { structureView } from '../explain/structure.js'
 import { systemView } from '../shared/system.js'
+import { announce, clean, sessionsDir } from './sessions.js'
 import { projectStore, StoreError, unexplained } from '../store/project.js'
 import { decisionInput, safeText, symbol } from '../store/records.js'
 
@@ -57,7 +58,7 @@ function result(data: Record<string, unknown>) {
   }
 }
 
-export async function startMcp(root: string, signal?: AbortSignal) {
+export async function startMcp(root: string, signal?: AbortSignal, userDir?: string) {
   const store = await projectStore(root)
   const server = new McpServer({ name: 'pabalu', version: '0.20.0' }, { instructions })
   const transport = new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: 65_536 })
@@ -251,9 +252,22 @@ export async function startMcp(root: string, signal?: AbortSignal) {
   }, () => run(async () => ({ changes: (await store.changes(await scan(true), true)).map(changeView) })))
 
   if (signal?.aborted) return
+  // Lets the desktop app show who is connected. Only what the client said in the initialize handshake is recorded.
+  let forget: (() => Promise<void>) | undefined
+  let closed = false
+  server.server.oninitialized = () => {
+    const named = clean(server.server.getClientVersion()?.name, server.server.getClientVersion()?.version)
+    if (!named || forget) return
+    forget = () => Promise.resolve()
+    void announce(sessionsDir(userDir), { ...named, root: store.root }).then(stopAnnouncing => { forget = stopAnnouncing; if (closed) void stopAnnouncing() })
+  }
   await server.connect(transport)
   const stop = () => { void server.close() }
   signal?.addEventListener('abort', stop, { once: true })
-  server.server.onclose = () => signal?.removeEventListener('abort', stop)
+  server.server.onclose = () => {
+    signal?.removeEventListener('abort', stop)
+    closed = true
+    void forget?.()
+  }
   if (signal?.aborted) stop()
 }

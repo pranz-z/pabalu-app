@@ -223,6 +223,10 @@ Each change stores a hash of what it was based on. "Matches code" is only for st
 | `list_ai_facts` | Stored AI facts with state: checked, outdated, broken or retired |
 | `remove_ai_facts` | By id or by client; never touches parser facts, decisions or plans |
 
+### Connection status
+
+**Connect AI agent** (desktop File menu, project library and workspace header) shows who is connected and never asks for a folder. The MCP process records the client name and version from the initialize handshake in a per-user `mcp-sessions/` folder and refreshes it every 5 s. The app lists a record only while its process is running and the record is under 15 s old; nothing is guessed from config files. Names are self-reported, are limited to a safe character set, and are shown as text. Pabalu sees a live connection, never what the agent does with it. With no live record the panel says so and offers an `mcpServers` entry to copy (`command` and `args` of this install, pinned to the open project when there is one). `pabalu init` writes the same entry to `.mcp.json`.
+
 No shell, no path arguments outside the root. Repo text is labelled as untrusted data, and every AI item in a reply carries `source: "ai-read"`. Pull-based: the agent sees edits when it calls.
 
 ## Storage

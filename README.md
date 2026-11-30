@@ -35,7 +35,7 @@ npm run desktop:setup
 npm run desktop
 ```
 
-This writes an installer to `desktop/release/`. It installs for the current user without admin rights and needs neither Node nor a browser. It adds **Choose folder**, recent projects, and **File > Connect AI Agent**, which sets up MCP using the app's own runtime. It is not code-signed, so Windows SmartScreen will warn the first time. macOS and Linux packages are not built yet.
+This writes an installer to `desktop/release/`. It installs for the current user without admin rights and needs neither Node nor a browser. It adds **Choose folder**, recent projects, and **File > Connect AI Agent**, which shows which agent is connected over MCP and, when none is, a config snippet to copy into your agent's MCP settings. The snippet uses the app's own runtime, so Node is not needed. It is not code-signed, so Windows SmartScreen will warn the first time. macOS and Linux packages are not built yet.
 
 ## Saved projects
 
