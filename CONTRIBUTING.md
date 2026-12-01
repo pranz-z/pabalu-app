@@ -9,6 +9,7 @@ node --experimental-strip-types test/release-browser.mjs arrows
 node --experimental-strip-types test/release-browser.mjs order
 node --experimental-strip-types test/release-browser.mjs scan-error
 node --experimental-strip-types test/release-browser.mjs large
+node --experimental-strip-types test/release-browser.mjs connect-agent
 ```
 
 ## License of contributions

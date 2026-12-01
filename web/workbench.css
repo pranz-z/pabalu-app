@@ -294,12 +294,6 @@
 .transaction-frame svg { margin-right: 5px; }
 .react-flow__viewport-portal:has(.transaction-frame) { z-index: -1; pointer-events: none; }
 .node-card .diagram-node-button strong svg { margin-right: 6px; color: var(--wire); }
-.node-card[data-tone=check] { position: relative; isolation: isolate; border: 0; padding-inline: 22px; border-radius: 0; background: transparent; }
-.node-card[data-tone=check]::before, .node-card[data-tone=check]::after { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--node-border); clip-path: polygon(6% 0,94% 0,100% 50%,94% 100%,6% 100%,0 50%); }
-.node-card[data-tone=check]::after { inset: 1px; background: var(--surface); }
-.react-flow__node.selected .node-card[data-tone=check] { outline: 0; background: transparent; }
-.react-flow__node.selected .node-card[data-tone=check]::before { background: var(--accent); }
-.react-flow__node.selected .node-card[data-tone=check]::after { inset: 2px; background: var(--selected); }
 .react-flow__node.selected .node-card { outline: 2px solid var(--accent); outline-offset: -1px; background-color: var(--selected); }
 .node-card .schema-fields { display: grid; width: 100%; font-family: var(--mono); border-top: 1px solid var(--border); }
 .schema-fields > span, .node-card .inline-field { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
@@ -371,7 +365,6 @@
 .modular-workspace .react-flow__controls-button:hover { background: var(--panel); }
 .modular-workspace .react-flow__controls-fitview { display: flex; gap: 8px; width: auto; padding-inline: 8px 14px; margin-right: 4px; border-right: 1px solid var(--border); }
 .modular-workspace .react-flow__controls-fitview::after { content: 'Fit'; }
-.modular-workspace [data-tone=check] strong > svg { transform: rotate(90deg); }
 .modular-workspace .node-terminal strong > svg { color: var(--warning); }
 .modular-workspace :is([data-tone=write],.node-terminal) .diagram-node-button:has(.diagram-detail) { position: relative; padding-left: 27px; }
 .modular-workspace :is([data-tone=write],.node-terminal) .diagram-node-button:has(.diagram-detail) strong > svg { position: absolute; left: 3px; top: 50%; transform: translateY(-50%); }
@@ -707,3 +700,28 @@
 .project-remove-dialog h2 { margin: 0; overflow-wrap: anywhere; }
 .project-remove-dialog p { margin: 10px 0 20px; color: var(--muted); }
 .project-remove-dialog .button-row { justify-content: flex-end; }
+/* Standard flowchart symbols. The outline is an SVG behind the text; the card itself draws no border. */
+.node-card[data-shape] { position: relative; isolation: isolate; border-color: transparent !important; border-radius: 0; background: transparent !important; outline: 0 !important; overflow: visible; }
+.node-card[data-shape] .node-shape { position: absolute; inset: 0; z-index: -1; overflow: visible; pointer-events: none; }
+.node-shape path { vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.node-shape .shape-outline { fill: var(--surface); stroke: var(--node-border, var(--wire)); stroke-width: 1.25; }
+.node-shape .shape-line { fill: none; stroke: var(--node-border, var(--wire)); stroke-width: 1.25; }
+.node-card[data-shape=terminator] .node-shape .shape-outline, .node-card.node-terminal .node-shape .shape-outline { fill: var(--panel); }
+.node-card[data-shape=annotation] .node-shape .shape-outline { fill: none; stroke-width: 1.5; }
+.node-card[data-shape=decision] { text-align: center; align-items: center; }
+.node-card[data-shape=decision] .diagram-node-button { text-align: center; }
+.node-card.node-unknown .node-shape :is(.shape-outline, .shape-line) { stroke: var(--warning); }
+.node-card.node-unknown .node-shape .shape-outline { fill: var(--warning-bg); }
+.node-card.node-planned .node-shape :is(.shape-outline, .shape-line) { stroke-dasharray: 6 4; stroke: var(--plan-ink, var(--wire)); }
+.node-card.node-planned .node-shape .shape-outline { fill: var(--plan-fill, var(--surface)); }
+.node-card.node-ai .node-shape :is(.shape-outline, .shape-line) { stroke-dasharray: 2 3; stroke-width: 2; stroke: var(--accent); }
+:root[data-material=blueprint] .node-card[data-tone=read] .node-shape .shape-outline { stroke: var(--flow-read); }
+:root[data-material=blueprint] .node-card[data-tone=write] .node-shape .shape-outline { stroke: var(--flow-write); }
+:root[data-material=blueprint] .node-card[data-shape=annotation] .node-shape .shape-outline { stroke: var(--annotation); }
+.react-flow__node.selected .node-card[data-shape] .node-shape :is(.shape-outline, .shape-line), .react-flow__node:focus-visible .node-card[data-shape] .node-shape :is(.shape-outline, .shape-line) { stroke: var(--accent); stroke-width: 2.5; }
+.react-flow__node.selected .node-card[data-shape] .node-shape .shape-outline { fill: var(--selected); }
+@media (forced-colors: active) { .node-shape .shape-outline { fill: Canvas; stroke: CanvasText; } .node-shape .shape-line { stroke: CanvasText; } .react-flow__node.selected .node-card[data-shape] .node-shape .shape-outline { stroke: Highlight; } }
+.editor-palette-item .editor-symbol { flex: none; width: 28px !important; height: 18px !important; margin-right: 2px; overflow: visible; }
+.editor-symbol .shape-outline { fill: var(--surface); stroke: var(--wire); stroke-width: 2.5; }
+.editor-symbol .shape-line { fill: none; stroke: var(--wire); stroke-width: 2.5; }
+.editor-symbol.symbol-note .shape-outline { fill: none; stroke: var(--annotation, var(--warning)); }

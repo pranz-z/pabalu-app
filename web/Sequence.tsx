@@ -19,7 +19,7 @@ export function Sequence({ sequence, selected, onSelect }: { sequence: FeatureSe
             <path d="M0,0 L10,5 L0,10 z" fill={colour[tone]} /></marker>)}
         </defs>
         {frame.columns.map(column => <g key={column.id}>
-          <rect x={column.x - 60} y={14} width={120} height={32} rx={8} fill="var(--surface, #fff)" stroke="currentColor" opacity={0.9} />
+          <rect x={column.x - 60} y={14} width={120} height={32} rx={8} fill="var(--surface)" stroke="currentColor" />
           <text x={column.x} y={35} textAnchor="middle" fontSize={13} fontWeight={700} fill="currentColor">{column.label}</text>
           <line x1={column.x} y1={46} x2={column.x} y2={frame.height - 24} stroke="currentColor" strokeDasharray="4 5" opacity={0.35} />
         </g>)}

@@ -1,8 +1,8 @@
-import { desktop } from './desktop.js'
 import { blueprintInks, blueprintTokens, blueprintTypography } from '../src/shared/blueprint.js'
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { activeTheme, chromeInk, colorKeys, defaultAppearance, densities, fonts, safeColors, type Appearance, type Theme } from '../src/shared/appearance.js'
 import { api } from './api.js'
+import { desktop } from './desktop.js'
 
 interface AppearanceState {
   value: Appearance
@@ -75,7 +75,7 @@ export function AppearanceProvider({ fixed, children }: { fixed?: Appearance; ch
   }, [])
 
   const theme = activeTheme(value, prefersDark)
-  useEffect(() => { apply(value, theme) }, [value, theme])
+  useLayoutEffect(() => { apply(value, theme) }, [value, theme])
 
   // Dragging a color or slider fires continuously: save once it pauses, and before the window closes.
   useEffect(() => {
