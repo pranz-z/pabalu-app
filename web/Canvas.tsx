@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { Background, BackgroundVariant, BaseEdge, Controls, getNodesBounds, Handle, Position, ReactFlow, useViewport, ViewportPortal, type EdgeProps, type NodeProps, type OnNodesChange, type ReactFlowInstance, type Viewport } from '@xyflow/react'
-import { ArrowRight, Database, Flag, Layers, Merge, OctagonMinus, TriangleAlert } from 'lucide-react'
+import { Background, BackgroundVariant, BaseEdge, ControlButton, Controls, getNodesBounds, Handle, Position, ReactFlow, useViewport, ViewportPortal, type EdgeProps, type NodeProps, type OnNodesChange, type ReactFlowInstance, type Viewport } from '@xyflow/react'
+import { ArrowRight, Database, Flag, Layers, Merge, OctagonMinus, Scan, TriangleAlert } from 'lucide-react'
 import { stateLabels } from './editor/labels.js'
 import { useAppearance } from './appearance.js'
 import type { Position as SavedPosition } from '../src/store/records.js'
@@ -191,6 +191,12 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
     void instance.setViewport(automatic.current)
   }, [graph, instance, width, height])
 
+  // React Flow's own fitView does nothing on this controlled canvas, so Fit frames the boxes with fitBounds.
+  const fitAll = () => {
+    const nodes = instance?.getNodes() ?? []
+    if (!instance || !nodes.length) return
+    void instance.fitBounds(getNodesBounds(nodes), { padding: { top: '24px', left: '24px', right: '24px', bottom: '56px' }, duration: 150 })
+  }
   const picked = (changes: Changes) => {
     if (!editor) return
     const choices = changes.toArray().flatMap(change => change.type === 'select' ? [change] : [])
@@ -274,7 +280,10 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
       <Background variant={theme.material === 'blueprint' ? BackgroundVariant.Lines : BackgroundVariant.Dots} color="var(--grid)" gap={grid} size={1} />
       {!!frames.length && <ViewportPortal>{frames.map(({ id, header, left, top, width, height }) => <div key={id} className="transaction-frame" style={{ left, top, width, height }}>
         {!header && <><Layers aria-hidden />Database transaction</>}</div>)}</ViewportPortal>}
-      <Controls showInteractive={false} orientation={session ? 'horizontal' : 'vertical'}>{session && <ZoomPercentage />}</Controls>
+      <Controls showInteractive={false} showFitView={false} orientation={session ? 'horizontal' : 'vertical'}>
+        <ControlButton className="react-flow__controls-fitview" onClick={fitAll} title="Fit view" aria-label="Fit view"><Scan aria-hidden /></ControlButton>
+        {session && <ZoomPercentage />}
+      </Controls>
     </ReactFlow> : <p className="canvas-empty">There are no items to draw in this view.</p>}
   </section>
 }
