@@ -193,6 +193,11 @@ function parseLayout(value: unknown): Layout | undefined {
   return { nav, details, navWidth, detailWidth, ...(detailHeight !== undefined && { detailHeight }), order, hidden }
 }
 
+/** The title bar's text colour, as --chrome-ink in workbench.css: Glass draws its bar on the surface in both schemes, other themes on the ink in light mode. */
+export function chromeInk(material: Theme['material'], colors: Colors, scheme: 'light' | 'dark'): string {
+  return material === 'glass' || scheme === 'dark' ? colors.ink : colors.surface
+}
+
 export function activeTheme(appearance: Appearance, prefersDark: boolean): Theme {
   if (appearance.theme === 'system') return prefersDark ? monoDark : monoLight
   if (appearance.theme === 'glass') return prefersDark ? glassDark : glassLight

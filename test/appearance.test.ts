@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { activeTheme, builtInThemes, contrast, contrastProblems, defaultAppearance, layoutPresets, parseAppearance, safeColors } from '../src/shared/appearance.js'
+import { activeTheme, builtInThemes, chromeInk, contrast, contrastProblems, defaultAppearance, layoutPresets, parseAppearance, safeColors } from '../src/shared/appearance.js'
 import { blueprintInks, blueprintTokens } from '../src/shared/blueprint.js'
 import { inspectFolder } from '../src/server/apps.js'
 import { parseArgs } from '../src/cli/args.js'
@@ -38,6 +38,19 @@ test('Glass follows the system with readable palettes and survives a settings ro
     expect(contrastProblems(theme.colors)).toEqual([])
   }
   expect(contrast(light.colors.surface, dark.colors.surface)).toBeGreaterThan(7)
+})
+
+test('the title bar ink matches the bar each material draws, so caption buttons stay visible', () => {
+  for (const dark of [false, true]) {
+    const scheme = dark ? 'dark' : 'light'
+    const glass = activeTheme({ ...defaultAppearance, theme: 'glass' }, dark)
+    // Liquid Glass draws a light bar in light mode and a deep one in dark: the bar text is the theme ink in both.
+    expect(chromeInk(glass.material, glass.colors, scheme)).toBe(glass.colors.ink)
+    for (const id of ['blueprint', 'system']) {
+      const theme = activeTheme({ ...defaultAppearance, theme: id }, dark)
+      expect(chromeInk(theme.material, theme.colors, scheme)).toBe(dark ? theme.colors.ink : theme.colors.surface)
+    }
+  }
 })
 
 test('custom Glass copies retain their material and only accept the known effect', () => {
