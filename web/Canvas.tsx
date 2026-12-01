@@ -1,11 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { Background, BackgroundVariant, BaseEdge, Controls, getNodesBounds, Handle, Position, ReactFlow, useViewport, ViewportPortal, type EdgeProps, type NodeProps, type OnNodesChange, type ReactFlowInstance, type Viewport } from '@xyflow/react'
-import { ArrowRight, Database, Flag, Layers, Merge, OctagonMinus, TriangleAlert } from 'lucide-react'
+import { Background, BackgroundVariant, BaseEdge, ControlButton, Controls, getNodesBounds, Handle, Position, ReactFlow, useViewport, ViewportPortal, type EdgeProps, type NodeProps, type OnNodesChange, type ReactFlowInstance, type Viewport } from '@xyflow/react'
+import { ArrowRight, Database, Flag, Layers, Merge, OctagonMinus, Scan, TriangleAlert } from 'lucide-react'
 import { stateLabels } from './editor/labels.js'
 import { useAppearance } from './appearance.js'
 import type { Position as SavedPosition } from '../src/store/records.js'
 import { grid } from './editor/geometry.js'
 import type { PaletteId } from './editor/palette.js'
+import { decisionTextWidth, shapeInset, shapePath } from './shapes.js'
 import type { DiagramEdge, DiagramNode, Graph, Selection } from './graphs.js'
 
 type Changes = Parameters<OnNodesChange<DiagramNode>>[0]
@@ -33,7 +34,7 @@ export interface EditorCanvas {
   connectMode?: boolean
 }
 
-function Card({ data }: NodeProps<DiagramNode>) {
+function Card({ data, width, height }: NodeProps<DiagramNode>) {
   if (data.frameTitleOffset) return <div className="transaction-anchor">
     <Handle type="target" position={Position.Top} isConnectable={false} />
     <button className="transaction-title nodrag" style={data.frameTitleOffset} title={data.title}
@@ -41,11 +42,18 @@ function Card({ data }: NodeProps<DiagramNode>) {
       onClick={() => data.activate?.(data.selection)}><Layers aria-hidden /> Database transaction</button>
     <Handle type="source" position={Position.Bottom} isConnectable={false} />
   </div>
-  const Icon = data.tone === 'unknown' || data.hasUnknown ? TriangleAlert : data.tone === 'entry' ? Flag : data.tone === 'check' ? Merge :
+  // The standard symbol already says start, end, decision, database or preparation, so those boxes drop the matching icon.
+  const said = !!data.shape && ['terminator', 'decision', 'database', 'preparation'].includes(data.shape)
+  const outline = data.shape && width && height ? shapePath(data.shape, width, height) : undefined
+  const inset = data.shape ? shapeInset[data.shape] : undefined
+  const room = data.shape === 'decision' && width ? { paddingInline: (width - decisionTextWidth) / 2 - 1 }
+    : inset && { paddingInline: 12 + inset.x, paddingTop: 8 + inset.top, paddingBottom: 8 + inset.bottom }
+  const Icon = data.tone === 'unknown' || data.hasUnknown ? TriangleAlert : said ? undefined : data.tone === 'entry' ? Flag : data.tone === 'check' ? Merge :
     data.tone === 'stop' ? OctagonMinus : data.tone === 'transaction' ? Layers : data.tone === 'finish' ? ArrowRight :
     ['model', 'read', 'write'].includes(data.tone ?? '') ? Database : undefined
-  return <div data-tone={data.tone} data-ai={data.ai} className={'node-card ' + (data.tone === 'unknown' || data.hasUnknown ? 'node-unknown' : data.terminal ? 'node-terminal' : data.planned ? 'node-planned' : '') +
+  return <div data-tone={data.tone} data-ai={data.ai} data-shape={data.shape} style={room || undefined} className={'node-card ' + (data.tone === 'unknown' || data.hasUnknown ? 'node-unknown' : data.terminal ? 'node-terminal' : data.planned ? 'node-planned' : '') +
     (data.ai ? ' node-ai' + (data.ai === 'outdated' ? ' ai-outdated' : '') : '')}>
+    {outline && <svg className="node-shape" aria-hidden="true" width={width} height={height}><path className="shape-outline" d={outline[0]} />{outline[1] && <path className="shape-line" d={outline[1]} />}</svg>}
     {data.movable && <span className="node-grip" aria-hidden="true">&#8942;</span>}
     <Handle type="target" position={Position.Top} isConnectable={!!data.connectable} />
     {data.renaming
@@ -183,6 +191,12 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
     void instance.setViewport(automatic.current)
   }, [graph, instance, width, height])
 
+  // React Flow's own fitView does nothing on this controlled canvas, so Fit frames the boxes with fitBounds.
+  const fitAll = () => {
+    const nodes = instance?.getNodes() ?? []
+    if (!instance || !nodes.length) return
+    void instance.fitBounds(getNodesBounds(nodes), { padding: { top: '24px', left: '24px', right: '24px', bottom: '56px' }, duration: 150 })
+  }
   const picked = (changes: Changes) => {
     if (!editor) return
     const choices = changes.toArray().flatMap(change => change.type === 'select' ? [change] : [])
@@ -266,7 +280,10 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
       <Background variant={theme.material === 'blueprint' ? BackgroundVariant.Lines : BackgroundVariant.Dots} color="var(--grid)" gap={grid} size={1} />
       {!!frames.length && <ViewportPortal>{frames.map(({ id, header, left, top, width, height }) => <div key={id} className="transaction-frame" style={{ left, top, width, height }}>
         {!header && <><Layers aria-hidden />Database transaction</>}</div>)}</ViewportPortal>}
-      <Controls showInteractive={false} orientation={session ? 'horizontal' : 'vertical'}>{session && <ZoomPercentage />}</Controls>
+      <Controls showInteractive={false} showFitView={false} orientation={session ? 'horizontal' : 'vertical'}>
+        <ControlButton className="react-flow__controls-fitview" onClick={fitAll} title="Fit view" aria-label="Fit view"><Scan aria-hidden /></ControlButton>
+        {session && <ZoomPercentage />}
+      </Controls>
     </ReactFlow> : <p className="canvas-empty">There are no items to draw in this view.</p>}
   </section>
 }

@@ -4,7 +4,9 @@ import { basename, join, resolve } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { configuredGitHub, repositoryInput, type GitHub } from '../github/index.js'
 import { GitHubError, parseRepository, type Repository } from '../github/network.js'
-import type { LocalState, ProjectSource, SavedProject, ScanStatus } from '../shared/local.js'
+import { mcpEntry } from '../mcp/config.js'
+import { connectedAgents, sessionsDir } from '../mcp/sessions.js'
+import type { LocalState, McpStatus, ProjectSource, SavedProject, ScanStatus } from '../shared/local.js'
 import { parseAppearance } from '../shared/appearance.js'
 import { parseSettings } from '../shared/preferences.js'
 import { reviewRoute } from './review.js'
@@ -195,6 +197,10 @@ export async function openServer(options: Options) {
         json(200, state)
       } else if ((method === 'GET' && path === '/api/review') || (method === 'POST' && path === '/api/review/accept')) {
         json(200,await reviewRoute(req,method === 'POST',snapshot,preferencesFile))
+      } else if (method === 'GET' && path === '/api/mcp') {
+        const folder = snapshot && !snapshot.project.readOnly && resolve(snapshot.root) !== resolve(options.sample) ? snapshot.root : undefined
+        const status: McpStatus = { connected: await connectedAgents(sessionsDir(options.userDir)), config: mcpEntry(folder), pinned: !!folder }
+        json(200, status)
       } else if (method === 'GET' && path === '/api/alive') {
         pages.hold(res)
       } else if (method === 'GET' && path === '/api/appearance') {

@@ -87,6 +87,8 @@ try {
   await capture('monochrome-projects')
   await button('Settings').click()
   await button('Glass').waitFor()
+  assert.equal(await button('Connections').count(), 0)
+  assert.equal(await button('Pabalu menu').count(), 0)
   const saved = page.waitForResponse(res => res.url().endsWith('/api/appearance') && res.request().method() === 'POST' && res.ok())
   await button('Glass').click()
   await saved
@@ -144,6 +146,7 @@ try {
   await button('Close inspector').click()
   await page.setViewportSize({ width: 1440, height: 822 })
   await button('Settings').click()
+  assert.equal(await button('Connect MCP server').count(), 0)
   const download = page.waitForEvent('download')
   await button('Download HTML').click()
   const exported = join(home, 'export.html')

@@ -14,12 +14,12 @@
   --warning: #8a5a00;
   --warning-bg: #fffdf8;
   --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
-  --ui-font: system-ui, sans-serif;
-  --text: 14px;
+  --ui-font: "Segoe UI", system-ui, sans-serif;
+  --text: 15px;
   --density: 1;
   --radius: 6px;
-  --nav-width: 220px;
-  --detail-width: 34%;
+  --nav-width: 226px;
+  --detail-width: 26%;
   font: var(--text)/1.5 var(--ui-font);
 }
 @media (prefers-color-scheme: dark) {
@@ -274,7 +274,12 @@ html { accent-color: var(--accent); caret-color: var(--accent); scrollbar-color:
 button, input, select, textarea { border-radius: var(--radius); }
 
 /* Diagrams measure their boxes from a fixed font, so that font never follows the interface */
-.react-flow { font: 14px/1.5 system-ui, sans-serif; }
+.react-flow {
+  --xy-background-color: var(--canvas);
+  --xy-selection-background-color: color-mix(in srgb, var(--accent) 10%, transparent);
+  --xy-selection-border: 1px dashed var(--accent);
+  font: 14px/1.5 system-ui, sans-serif;
+}
 .node-card button { font: inherit; }
 
 /* Spacing */
@@ -393,3 +398,5 @@ button, input:not([type=checkbox], [type=color], [type=range]), select { min-hei
 /* On a card the chip sits on the top border, so it never changes the card's measured height. */
 .node-card { position: relative; }
 .node-card .ai-chip { position: absolute; top: -9px; right: 10px; margin: 0; background: var(--surface); }
+.connect-agent textarea { width: 100%; font-family: var(--mono); font-size: 12px; }
+.connected-agents { margin: 0 0 8px; padding-left: 1.2em; }

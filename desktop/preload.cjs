@@ -1,11 +1,10 @@
-// The page gets named desktop actions. No Node, no file access, no generic IPC.
+// The page gets a few named desktop actions. No Node, no file access, no generic IPC.
 const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('pabaluDesktop', {
   integratedTitleBar: process.platform === 'win32',
   openAppMenu: (x, y) => ipcRenderer.invoke('pabalu:app-menu', x, y),
   setCaptionInk: color => ipcRenderer.send('pabalu:caption-ink', color),
-  connectAgent: projectId => ipcRenderer.invoke('pabalu:connect-agent', projectId),
   chooseFolder: () => ipcRenderer.invoke('pabalu:choose-folder'),
   onOpenProject(listener) {
     const handler = (_event, choice) => {
@@ -14,5 +13,10 @@ contextBridge.exposeInMainWorld('pabaluDesktop', {
     }
     ipcRenderer.on('pabalu:open-project', handler)
     return () => ipcRenderer.removeListener('pabalu:open-project', handler)
+  },
+  onConnectAgent(listener) {
+    const handler = () => listener()
+    ipcRenderer.on('pabalu:connect-agent', handler)
+    return () => ipcRenderer.removeListener('pabalu:connect-agent', handler)
   },
 })
