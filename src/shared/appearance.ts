@@ -24,17 +24,18 @@ const monoDark = theme('mono-dark', 'Monochrome dark', '#202020 #151515 #292929 
 const glassLight = theme('glass', 'Glass', '#f9fcff #eaf1f8 #dbe6f0 #172937 #435a6c #a4b5c5 #b4c5d5 #526c80 #225674 #ffffff #cce3f3 #6c4513 #fff0d5', 'glass')
 const glassDark = theme('glass', 'Glass', '#172432 #101a25 #243443 #eaf3fa #b6cbd9 #576c7e #354959 #98b3c7 #b2ddf8 #102638 #304d63 #ffd899 #40311e', 'glass')
 const blueprintLight = blueprintTheme('light'), blueprintDark = blueprintTheme('dark')
+// Match system (Monochrome light and dark) is offered on its own, so the picker lists these four.
 export const builtInThemes: readonly Theme[] = [
-  monoLight, monoDark, blueprintLight, glassLight,
+  blueprintLight, glassLight,
   theme('light', 'Graphite light', '#ffffff #f7faf7 #f1f5f1 #192e2b #4b625c #c5d2cb #c2d0c8 #506b60 #00695e #ffffff #ddf2e9 #854c00 #fff2da'),
   theme('dark', 'Graphite dark', '#1e2425 #181e1f #252d2e #eef3f3 #becaca #657477 #3e4d4e #aabcbc #8ce3d6 #142322 #263e3c #ffd295 #392d1b'),
-  theme('midnight', 'Midnight', '#11172a #0b1020 #192139 #e8ecf8 #aab4cf #4b5878 #27314d #8e9dc4 #8fb6ff #0b1020 #223459 #ffc987 #3a2b1c'),
-  theme('paper', 'Paper', '#f8f3e8 #f2ebdc #ebe2d0 #342c22 #5d5243 #b8a98f #d2c5ac #746652 #7a3e1d #fff8ee #e6d3b8 #793f00 #f7dfb5'),
-  theme('forest', 'Forest', '#17211b #111a14 #1f2c24 #e6efe6 #aec0b1 #566b5b #2c3d31 #93ad98 #9bdc9f #10200f #29432f #f2c879 #3b301a'),
-  theme('parul', 'Parul', '#21132b #170c20 #2c1a38 #fff3df #d3b9d6 #74517f #3f264d #c99bcf #ffc53d #2a1700 #4c2854 #ff9f8a #46202a'),
-  theme('rose', 'Rose', '#fffafb #fbf1f4 #f7e8ed #35232a #684e58 #cfadb9 #e3cbd3 #82606c #a5245a #ffffff #f6d5e1 #804500 #fff0d6'),
-  theme('contrast', 'High contrast', '#000000 #000000 #101010 #ffffff #e6e6e6 #bdbdbd #404040 #ffffff #66e0ff #000000 #003c4d #ffe14d #332b00'),
 ]
+
+/** Themes that are no longer offered. A saved choice moves to Graphite in the same scheme instead of resetting every appearance setting. */
+export const retiredThemes: Readonly<Record<string, 'light' | 'dark'>> = {
+  'mono-light': 'light', 'mono-dark': 'dark', paper: 'light', rose: 'light',
+  midnight: 'dark', forest: 'dark', parul: 'dark', contrast: 'dark',
+}
 
 export const fonts = {
   system: { name: 'System', stack: '"Segoe UI", system-ui, sans-serif' },
@@ -140,7 +141,8 @@ export function parseAppearance(value: unknown): Appearance | undefined {
   if (!object(value) || !object(value.layout) || !Array.isArray(value.custom) || value.custom.length > maxThemes) return
   const custom = value.custom.map(parseTheme)
   if (!custom.every(item => item !== undefined) || !distinct(custom.map(item => item.id))) return
-  const { theme, font, size, density, radius, dots } = value
+  const { font, size, density, radius, dots } = value
+  const theme = typeof value.theme === 'string' && Object.hasOwn(retiredThemes, value.theme) ? retiredThemes[value.theme] : value.theme
   if (typeof theme !== 'string' || !['system', ...builtInThemes.map(item => item.id), ...custom.map(item => item.id)].includes(theme)) return
   if (!oneOf(font, Object.keys(fonts) as Appearance['font'][]) || !oneOf(density, Object.keys(densities) as Appearance['density'][])) return
   if (!within(size, limits.size) || !within(radius, limits.radius) || typeof dots !== 'boolean') return
