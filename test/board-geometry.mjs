@@ -27,12 +27,13 @@ export async function verifyBoard(page, name) {
     const finish = await box('.diagram-canvas [data-tone=finish]')
     const firstCheck = await box('.diagram-canvas [data-tone=check]')
     const firstStop = await box('.diagram-canvas .node-terminal')
-    near('start card left edge', entry.x, 475, 7)
-    near('first guard top', firstCheck.y, 251, 5)
+    // Positions after the standard flowchart symbols (2026-12-01): diamonds for checks make the flow taller.
+    near('start card left edge', entry.x, 483, 7)
+    near('first guard top', firstCheck.y, 240, 5)
     near('stop aligns with its guard', firstStop.y + firstStop.height / 2, firstCheck.y + firstCheck.height / 2, 2)
     near('read inside the transaction', (await box('.diagram-canvas [data-tone=read]')).y, 379, 7)
-    near('transactional writes', (await box('.diagram-canvas [data-tone=write]')).y, 558, 7)
-    near('finish below transaction', finish.y, 682, 7)
+    near('transactional writes', (await box('.diagram-canvas [data-tone=write]')).y, 580, 7)
+    near('finish below transaction', finish.y, 694, 7)
     expect('finish stays beneath the last committed write', finish.x > entry.x + 120)
   } else if (name === '02-design') {
     near('Changes drawer top', (await box('.workspace-tools')).y, 600, 6)
