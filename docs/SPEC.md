@@ -133,6 +133,8 @@ Each diagram has a templated summary: who triggers it, what it reads and writes,
 6. Database: ERD.
 7. One flowchart per feature, with a sequence view: who does what in code order, only where something crosses between files, the database or the outside. Checks and early stops are notes. It follows the order the scan lists the steps, and says so.
 
+Boxes use the standard flowchart symbols: Terminator for start and end, Decision (a diamond with yes and no exits) for checks, Database for reads, writes and tables, Preparation for starting a transaction, Data for outside calls, Display for pages, Subroutine for areas, services and scripts, Document and Multiple documents for shared files and folders, Delay for schedules and Process for everything else. A long condition in a diamond is shortened, with the full text in the tooltip and the inspector. The Database view stays an ERD and the sequence view a sequence diagram. Planned boxes stay dashed, AI-read boxes dotted and unknowns keep their warning in any shape.
+
 Never a hairball: focus, search and progressive disclosure for large projects.
 
 ## First launch

@@ -12,9 +12,10 @@ import { variablesFor } from '../src/engine/infrastructure/index.js'
 import type { Infrastructure, Pipeline } from '../src/shared/index.js'
 
 import type { DiagramSelection } from '../src/shared/local.js'
+import { decisionSize, decisionTextWidth, shapeInset, shapeOf, type Shape } from './shapes.js'
 export type Selection = DiagramSelection
 
-type Card = { title: string; ai?: 'checked' | 'outdated'; planned?: boolean; connectable?: boolean; movable?: boolean; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void
+type Card = { title: string; shape?: Shape; ai?: 'checked' | 'outdated'; planned?: boolean; connectable?: boolean; movable?: boolean; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void
   fields?: { name: string; type: string; key?: boolean; ai?: boolean }[]
   moreFields?: number
   drafts?: { id: string; name: string; type: string; state: Change['state'] }[]
@@ -102,16 +103,24 @@ export function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[]
   const rowGap = place === 'flow' ? 25 : place === 'database' ? 52 : 55
   graph.setGraph({ rankdir: place === 'database' ? 'LR' : 'TB', nodesep: nodeGap, ranksep: rowGap, marginx: 0, marginy: 0 })
   const nodes: DiagramNode[] = cards.map(({ id, data }) => {
-    const width = data.terminal ? 220 : place === 'database' ? (id === focus ? 250 : 215) : place === 'map' || place === 'system' ? 170 : data.tone === 'write' || data.tone === 'finish' ? 200 : 218
-    const inner = width - 30
+    const shape = data.shape ?? shapeOf(id, data, place)
+    if (shape) data.shape = shape
+    // A diamond holds little text: a long condition shows shortened, and the full text is in the tooltip and the inspector.
+    if (shape === 'decision' && !data.compactTitle && data.title.length > 70) data.compactTitle = shortened(data.title, 70)
+    const inset = shape ? shapeInset[shape] : { x: 0, top: 0, bottom: 0 }
+    let width = data.terminal ? 220 : place === 'database' ? (id === focus ? 250 : 215) : place === 'map' || place === 'system' ? 170 : data.tone === 'write' || data.tone === 'finish' ? 200 : 218
+    width += 2 * inset.x
+    const inner = shape === 'decision' ? decisionTextWidth : width - 30 - 2 * inset.x
     const titleFont = '700 14px system-ui'
     const detailFont = data.tone === 'model' ? '12px monospace' : '12px system-ui'
     const titleWidth = inner - (data.tone === 'unknown' ? 20 : 0) - (data.number ? 20 : 0)
     const padding = place === 'flow' ? (data.terminal ? 8 : 18) : dense ? 24 : 28
-    const minimum = place === 'flow' && data.tone === 'read' ? 46 : place === 'flow' && data.tone === 'check' ? 44 : 0
-    const height = data.fields ? 48 + (data.fields.length + Number(!!data.moreFields)) * 26 + (data.drafts?.length ?? 0) * 36 :
-      Math.max(minimum, padding + wrappedLines(data.compactTitle ?? data.title, titleWidth, titleFont) * 22 +
-        (data.detail ? 4 + data.detail.split('\n').reduce((sum, line) => sum + wrappedLines(line, inner, detailFont), 0) * 18 : 0))
+    const minimum = place === 'flow' && data.tone === 'read' ? 46 : 0
+    const text = wrappedLines(data.compactTitle ?? data.title, titleWidth, titleFont) * 22 +
+      (data.detail && shape !== 'decision' ? 4 + data.detail.split('\n').reduce((sum, line) => sum + wrappedLines(line, inner, detailFont), 0) * 18 : 0)
+    let height = data.fields ? 48 + (data.fields.length + Number(!!data.moreFields)) * 26 + (data.drafts?.length ?? 0) * 36 :
+      Math.max(minimum, padding + text) + inset.top + inset.bottom
+    if (shape === 'decision') ({ width, height } = decisionSize(text))
     graph.setNode(id, { width, height })
     // Controlled node updates must carry their handle geometry into React Flow.
     return { id, type: 'card', width, height, position: { x: 0, y: 0 }, data, handles: [
