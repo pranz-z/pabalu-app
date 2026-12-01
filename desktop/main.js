@@ -147,8 +147,6 @@ async function start() {
     return folder
   })
 
-    return connecting
-  })
   if (integratedTitleBar) {
     ipcMain.on('pabalu:caption-ink', (event, color) => {
       if (fromApp(event) && typeof color === 'string' && /^#[\da-f]{6}$/i.test(color)) window.setTitleBarOverlay({ symbolColor: color })
