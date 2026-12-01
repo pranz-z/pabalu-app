@@ -25,6 +25,9 @@ execFileSync(process.execPath, [npm, 'ci', '--omit=dev', '--ignore-scripts', '--
 
 const manifest = JSON.parse(readFileSync(join(stage, 'package.json'), 'utf8'))
 const preview = process.argv.includes('--preview')
+const outAt = process.argv.indexOf('--out')
+const outFolder = outAt > 0 ? process.argv[outAt + 1] : undefined
+if (outAt > 0 && !/^[\w.-]+$/.test(outFolder ?? '')) throw new Error('--out takes a folder name under desktop/release')
 if (preview) {
   manifest.version = '0.21.0-preview'
   manifest.pabaluBuild = {
@@ -49,7 +52,8 @@ const artifacts = await build({
     appId: 'io.github.pranz-z.pabalu',
     productName: 'Pabalu',
     copyright: 'Copyright 2026 Franz Michael Cayanan (pranz-z)',
-    directories: { output: join(here, 'release', preview ? manifest.version : ''), buildResources: join(here, 'resources') },
+    // `--out <folder under release>` keeps a trial build beside earlier ones instead of replacing them.
+    directories: { output: join(here, 'release', outFolder ?? (preview ? manifest.version : '')), buildResources: join(here, 'resources') },
     electronVersion: JSON.parse(readFileSync(electronPackage, 'utf8')).version,
     // Already downloaded and checksum-verified at install time.
     electronDist: join(dirname(electronPackage), 'dist'),
