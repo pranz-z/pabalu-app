@@ -23,8 +23,8 @@ test('Match system uses neutral inks, surfaces and evidence colors in light and 
     for (const color of Object.values(theme.colors)) expect(color).toMatch(/^#([a-f0-9]{2})\1\1$/i)
     expect(contrastProblems(theme.colors)).toEqual([])
   }
-  expect(activeTheme({ ...defaultAppearance, theme: 'light' }, true).name).toBe('Graphite light')
-  expect(activeTheme({ ...defaultAppearance, theme: 'dark' }, false).name).toBe('Graphite dark')
+  expect(activeTheme({ ...defaultAppearance, theme: 'mono-light' }, true).name).toBe('Monochrome light')
+  expect(activeTheme({ ...defaultAppearance, theme: 'mono-dark' }, false).name).toBe('Monochrome dark')
 })
 
 test('Glass follows the system with readable palettes and survives a settings round trip', async () => {
@@ -53,17 +53,17 @@ test('the title bar ink matches the bar each material draws, so caption buttons 
   }
 })
 
-test('the picker offers System, Blueprint, Glass and Graphite light and dark only', () => {
-  expect(builtInThemes.map(theme => theme.id)).toEqual(['blueprint', 'glass', 'light', 'dark'])
+test('the picker offers System, Monochrome light and dark, Blueprint and Glass only', () => {
+  expect(builtInThemes.map(theme => theme.id)).toEqual(['mono-light', 'mono-dark', 'blueprint', 'glass'])
 })
 
-test('a saved retired theme moves to Graphite in the same scheme and keeps the other settings', async () => {
-  const expected = { 'mono-light': 'light', paper: 'light', rose: 'light', 'mono-dark': 'dark', midnight: 'dark', forest: 'dark', parul: 'dark', contrast: 'dark' }
+test('a saved retired theme moves to Monochrome in the same scheme and keeps the other settings', async () => {
+  const expected = { light: 'mono-light', paper: 'mono-light', rose: 'mono-light', dark: 'mono-dark', midnight: 'mono-dark', forest: 'mono-dark', parul: 'mono-dark', contrast: 'mono-dark' }
   for (const [retired, kept] of Object.entries(expected)) {
     expect(parseAppearance({ ...defaultAppearance, theme: retired, size: 17 })).toEqual({ ...defaultAppearance, theme: kept, size: 17 })
   }
   const file = join(fixture({ 'appearance.json': JSON.stringify({ ...defaultAppearance, theme: 'midnight', density: 'compact' }) }), 'preferences.json')
-  expect(await appearanceStore(file).read()).toMatchObject({ theme: 'dark', density: 'compact' })
+  expect(await appearanceStore(file).read()).toMatchObject({ theme: 'mono-dark', density: 'compact' })
   expect(parseAppearance({ ...defaultAppearance, theme: 'toString' })).toBeUndefined()
 })
 
@@ -131,8 +131,8 @@ test('appearance persists and a damaged file falls back to the default', async (
   const root = fixture({ 'appearance.json': '{broken' })
   const file = join(root, 'preferences.json')
   expect(await appearanceStore(file).read()).toEqual(defaultAppearance)
-  await appearanceStore(file).write({ ...defaultAppearance, theme: 'dark', size: 16 })
-  expect(await appearanceStore(file).read()).toMatchObject({ theme: 'dark', size: 16 })
+  await appearanceStore(file).write({ ...defaultAppearance, theme: 'mono-dark', size: 16 })
+  expect(await appearanceStore(file).read()).toMatchObject({ theme: 'mono-dark', size: 16 })
 })
 
 test('a repo that only contains apps points at them', () => {
@@ -179,6 +179,6 @@ test('new profiles start in Blueprint and an explicit appearance survives reopen
   expect(first.theme).toBe('blueprint')
   expect(activeTheme(first,false).colors.canvas).toBe('#f4f1e8')
   expect(activeTheme(first,true).colors.canvas).toBe('#0d2150')
-  await store.write({...first,theme:'light'})
-  expect((await appearanceStore(path).read()).theme).toBe('light')
+  await store.write({...first,theme:'mono-light'})
+  expect((await appearanceStore(path).read()).theme).toBe('mono-light')
 })

@@ -24,17 +24,12 @@ const monoDark = theme('mono-dark', 'Monochrome dark', '#202020 #151515 #292929 
 const glassLight = theme('glass', 'Glass', '#f9fcff #eaf1f8 #dbe6f0 #172937 #435a6c #a4b5c5 #b4c5d5 #526c80 #225674 #ffffff #cce3f3 #6c4513 #fff0d5', 'glass')
 const glassDark = theme('glass', 'Glass', '#172432 #101a25 #243443 #eaf3fa #b6cbd9 #576c7e #354959 #98b3c7 #b2ddf8 #102638 #304d63 #ffd899 #40311e', 'glass')
 const blueprintLight = blueprintTheme('light'), blueprintDark = blueprintTheme('dark')
-// Match system (Monochrome light and dark) is offered on its own, so the picker lists these four.
-export const builtInThemes: readonly Theme[] = [
-  blueprintLight, glassLight,
-  theme('light', 'Graphite light', '#ffffff #f7faf7 #f1f5f1 #192e2b #4b625c #c5d2cb #c2d0c8 #506b60 #00695e #ffffff #ddf2e9 #854c00 #fff2da'),
-  theme('dark', 'Graphite dark', '#1e2425 #181e1f #252d2e #eef3f3 #becaca #657477 #3e4d4e #aabcbc #8ce3d6 #142322 #263e3c #ffd295 #392d1b'),
-]
+export const builtInThemes: readonly Theme[] = [monoLight, monoDark, blueprintLight, glassLight]
 
-/** Themes that are no longer offered. A saved choice moves to Graphite in the same scheme instead of resetting every appearance setting. */
-export const retiredThemes: Readonly<Record<string, 'light' | 'dark'>> = {
-  'mono-light': 'light', 'mono-dark': 'dark', paper: 'light', rose: 'light',
-  midnight: 'dark', forest: 'dark', parul: 'dark', contrast: 'dark',
+/** Themes that are no longer offered. A saved choice moves to Monochrome in the same scheme instead of resetting every appearance setting. */
+export const retiredThemes: Readonly<Record<string, 'mono-light' | 'mono-dark'>> = {
+  light: 'mono-light', paper: 'mono-light', rose: 'mono-light',
+  dark: 'mono-dark', midnight: 'mono-dark', forest: 'mono-dark', parul: 'mono-dark', contrast: 'mono-dark',
 }
 
 export const fonts = {
