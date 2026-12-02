@@ -16,7 +16,7 @@ if (!existsSync(join(root, 'dist/cli/index.js'))) throw new Error('Build the cor
 rmSync(stage, { recursive: true, force: true })
 mkdirSync(join(stage, 'desktop'), { recursive: true })
 for (const item of ['dist', 'sample', 'LICENSE', 'NOTICE', 'licenses', 'package.json', 'package-lock.json']) cpSync(join(root, item), join(stage, item), { recursive: true })
-for (const item of ['main.js', 'preload.cjs', 'icon.png']) cpSync(join(here, item), join(stage, 'desktop', item))
+for (const item of ['main.js', 'preload.cjs', 'icon.png', 'blueprint.ico']) cpSync(join(here, item), join(stage, 'desktop', item))
 
 // The same pinned production dependencies as the core, from the same lockfile.
 const npm = process.env.npm_execpath
@@ -24,6 +24,18 @@ if (!npm) throw new Error('Run this through npm: npm run desktop')
 execFileSync(process.execPath, [npm, 'ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: stage, stdio: 'inherit' })
 
 const manifest = JSON.parse(readFileSync(join(stage, 'package.json'), 'utf8'))
+const preview = process.argv.includes('--preview')
+const outAt = process.argv.indexOf('--out')
+const outFolder = outAt > 0 ? process.argv[outAt + 1] : undefined
+if (outAt > 0 && !/^[\w.-]+$/.test(outFolder ?? '')) throw new Error('--out takes a folder name under desktop/release')
+if (preview) {
+  manifest.version = '0.21.0-preview'
+  manifest.pabaluBuild = {
+    branch: execFileSync('git', ['branch', '--show-current'], { cwd: root, encoding: 'utf8' }).trim(),
+    commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
+    trackedChanges: Boolean(execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: root, encoding: 'utf8' }).trim()),
+  }
+}
 delete manifest.scripts
 delete manifest.devDependencies
 delete manifest.bin
@@ -40,7 +52,8 @@ const artifacts = await build({
     appId: 'io.github.pranz-z.pabalu',
     productName: 'Pabalu',
     copyright: 'Copyright 2026 Franz Michael Cayanan (pranz-z)',
-    directories: { output: join(here, 'release'), buildResources: join(here, 'resources') },
+    // `--out <folder under release>` keeps a trial build beside earlier ones instead of replacing them.
+    directories: { output: join(here, 'release', outFolder ?? (preview ? manifest.version : '')), buildResources: join(here, 'resources') },
     electronVersion: JSON.parse(readFileSync(electronPackage, 'utf8')).version,
     // Already downloaded and checksum-verified at install time.
     electronDist: join(dirname(electronPackage), 'dist'),
@@ -48,6 +61,9 @@ const artifacts = await build({
     // The scanner's safety checks (realpath, inode comparison, worker threads) need real files.
     asar: false,
     files: ['**/*', '!package-lock.json'],
+    // electron-builder normally strips .github; the sample needs its real CI workflow.
+    afterPack: ({ appOutDir }) => cpSync(join(stage, 'dist/examples/Pabalu'),
+      join(appOutDir, 'resources/app/dist/examples/Pabalu'), { recursive: true }),
     electronLanguages: ['en-US'],
     electronFuses: {
       runAsNode: true, // the MCP server runs on the bundled Node, so people don't need to install Node
@@ -55,7 +71,7 @@ const artifacts = await build({
       enableNodeCliInspectArguments: false,
     },
     toolsets: { winCodeSign: '1.1.0' }, // the legacy bundle needs admin rights to extract
-    win: { icon: join(here, 'icon.png') },
+    win: { icon: join(here, 'blueprint.ico') },
     nsis: {
       oneClick: false,
       perMachine: false,

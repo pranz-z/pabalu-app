@@ -62,7 +62,7 @@ function ThemeTab({ value, theme, update }: { value: Appearance; theme: Theme; u
     <h3>Theme</h3>
     <div className="theme-list">
       <button aria-pressed={value.theme === 'system'} title="Monochrome follows your system’s light or dark setting" onClick={() => update({ ...value, theme: 'system' })}>
-        <Swatch colors={activeTheme(defaultAppearance, false).colors} second={activeTheme(defaultAppearance, true).colors} />Match system
+        <Swatch colors={activeTheme({ ...defaultAppearance, theme: 'system' }, false).colors} second={activeTheme({ ...defaultAppearance, theme: 'system' }, true).colors} />Match system
       </button>
       {[...builtInThemes, ...value.custom].map(item => {
         const night = activeTheme({ ...value, theme: item.id }, true)

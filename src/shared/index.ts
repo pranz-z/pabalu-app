@@ -10,6 +10,9 @@ export interface Diagnostic extends Location {
   message: string
 }
 
+// Built-in enumeration can expose a capability or run a getter, without itself calling a data method.
+export const enumerationRisk = 'Enumerating properties may expose a data client or invoke an accessor'
+
 export interface Unknown extends Location {
   /** The reader found a data-client path or an opaque external data boundary here. */
   dataReach?: true

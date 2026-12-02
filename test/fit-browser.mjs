@@ -23,7 +23,8 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(server.url)
-  await page.getByText('Try the bundled sample').click()
+  // The sample is Pabalu itself on this branch, the Workshop Sample on older builds.
+  await page.getByRole('button', { name: /Explore Pabalu itself|Try the (bundled )?sample/i }).first().click()
   await page.waitForSelector('.react-flow__node', { timeout: 60000 })
   const percent = async () => Number((await page.locator('.zoom-percentage').first().innerText()).replace('%', ''))
   const allInside = () => page.evaluate(() => {

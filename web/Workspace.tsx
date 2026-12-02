@@ -90,7 +90,7 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
   const detailsPlace = detailsHidden ? 'hidden' : (dock?.floating ?? namedLayout?.floating) ? 'floating' : dock?.side ?? inheritedSide
   useEffect(() => { if (detailsPlace !== 'floating') setFullFloating(false) }, [detailsPlace])
   const groupedInspector = modular && !compact && toolsDock.inspectorGrouped && !detailsHidden && detailsPlace !== 'floating'
-  const defaultView = facts.features.length ? 'feature' : facts.models.length ? 'database' : 'map'
+  const defaultView = facts.features.length ? 'feature' : project.sampleEdition === 'pabalu' ? 'pipeline' : facts.models.length ? 'database' : 'map'
   const [view, setView] = useState<View>(resume?.view === 'feature' && !facts.features.length ? defaultView : resume?.view ?? defaultView)
   // Ranking every feature is slow on large projects, so it runs once per scan, not on every render.
   const preferred = useMemo(() => preferredFeature(facts.features), [facts])

@@ -21,7 +21,7 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json && vite build --config web/vite.config.ts",
+    "build": "tsc -p tsconfig.build.json && vite build --config web/vite.config.ts && node scripts/bundle-sample.mjs",
     "check": "npm run typecheck && npm test && npm run build",
     "desktop:setup": "npm --prefix desktop ci --ignore-scripts && node desktop/node_modules/electron/install.js",
     "desktop": "npm run build && node desktop/build.js"
