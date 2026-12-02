@@ -1,14 +1,11 @@
 // Desktop shell. All product logic stays in the core: this adds a window, native dialogs and a menu.
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell } from 'electron'
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadAssets } from '../dist/server/html.js'
 import { openServer } from '../dist/server/index.js'
 import { activeTheme, defaultAppearance } from '../dist/shared/appearance.js'
-import { initProject } from '../dist/cli/init.js'
-import { preferencesPath } from '../dist/store/preferences.js'
-import { projectLibrary } from '../dist/store/library.js'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const sample = fileURLToPath(new URL('../sample/', import.meta.url))
@@ -80,33 +77,6 @@ async function chooseFolder(title = 'Open a project') {
   return result.canceled ? undefined : result.filePaths[0]
 }
 
-async function connectAgent(projectId) {
-  const project = typeof projectId === 'string' ? await projectLibrary(preferencesPath()).get(projectId) : undefined
-  const folder = project?.source.kind === 'folder' && isFolder(project.source.path)
-    ? project.source.path : await chooseFolder('Choose a project for the MCP server')
-  if (!folder || !window) return
-  const lines = []
-  let confirmed
-  try {
-    await initProject(folder, false, line => lines.push(line), async () => {
-      const { response } = await dialog.showMessageBox(window, {
-        type: 'question', title: 'Connect an AI agent', buttons: ['Write these files', 'Cancel'], defaultId: 0, cancelId: 1, noLink: true,
-        message: 'Add Pabalu to ' + basename(folder) + '?', detail: lines.join('\n\n'),
-      })
-      confirmed = response === 0
-      return confirmed
-    })
-  } catch (error) {
-    dialog.showErrorBox('Could not connect the agent', error instanceof Error ? error.message : String(error))
-    return
-  }
-  if (confirmed === false || !window) return
-  await dialog.showMessageBox(window, {
-    type: 'info', title: 'Connect an AI agent', message: confirmed ? 'Your agent can now use Pabalu.' : 'This project is already connected.',
-    detail: 'Reload your agent in that folder, then say "apply my design changes", or ask it to explain the project with Pabalu.',
-  })
-}
-
 function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: '&File', submenu: [
@@ -117,6 +87,8 @@ function buildMenu() {
         { label: 'Clear Recent', click: () => { state.recent = []; saveState(); buildMenu() } },
       ] },
       { label: 'Explore Pabalu', click: () => window?.webContents.send('pabalu:open-project', { choice: 'sample' }) },
+      { type: 'separator' },
+      { label: 'Connect AI Agent…', click: () => window?.webContents.send('pabalu:connect-agent') },
       { type: 'separator' },
       { role: 'quit' },
     ] },
@@ -179,12 +151,6 @@ async function start() {
     return folder
   })
 
-  let connecting
-  ipcMain.handle('pabalu:connect-agent', (event, projectId) => {
-    if (!fromApp(event)) return
-    connecting ??= connectAgent(projectId).finally(() => { connecting = undefined })
-    return connecting
-  })
   if (integratedTitleBar) {
     ipcMain.on('pabalu:caption-ink', (event, color) => {
       if (fromApp(event) && typeof color === 'string' && /^#[\da-f]{6}$/i.test(color)) window.setTitleBarOverlay({ symbolColor: color })

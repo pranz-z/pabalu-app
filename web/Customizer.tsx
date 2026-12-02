@@ -5,13 +5,12 @@ import {
   sectionNames, type Appearance, type Colors, type Layout, type SectionKey, type Theme,
 } from '../src/shared/appearance.js'
 import { useAppearance } from './appearance.js'
-import { AgentConnection } from './AgentConnection.js'
 import { desktop } from './desktop.js'
 
-type Tab = 'theme' | 'text' | 'layout' | 'connections'
+type Tab = 'theme' | 'text' | 'layout'
 const tabs: [Tab, string][] = [['theme', 'Colors'], ['text', 'Text and shape'], ['layout', 'Layout']]
 
-export function Customizer({ projectId }: { projectId?: string }) {
+export function Customizer() {
   const { value, theme, update, error, open, setOpen } = useAppearance()
   const [tab, setTab] = useState<Tab>('theme')
   const heading = useRef<HTMLHeadingElement>(null)
@@ -24,16 +23,14 @@ export function Customizer({ projectId }: { projectId?: string }) {
     </div>
     <div className="customizer-tabs" aria-label="What to customize">
       {tabs.map(([key, label]) => <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
-      {desktop && <button aria-pressed={tab === 'connections'} onClick={() => setTab('connections')}>Connections</button>}
     </div>
     {error && <p className="warning" role="alert">{error}</p>}
     <div className="customizer-body">
       {tab === 'theme' && <ThemeTab value={value} theme={theme} update={update} />}
       {tab === 'text' && <TextTab value={value} update={update} />}
       {tab === 'layout' && <LayoutTab layout={value.layout} update={layout => update({ ...value, layout })} />}
-      {tab === 'connections' && <AgentConnection projectId={projectId} />}
     </div>
-    {tab !== 'connections' && <SetupFile value={value} update={update} />}
+    <SetupFile value={value} update={update} />
   </aside>
 }
 
@@ -65,7 +62,7 @@ function ThemeTab({ value, theme, update }: { value: Appearance; theme: Theme; u
     <h3>Theme</h3>
     <div className="theme-list">
       <button aria-pressed={value.theme === 'system'} title="Monochrome follows your system’s light or dark setting" onClick={() => update({ ...value, theme: 'system' })}>
-        <Swatch colors={activeTheme(defaultAppearance, false).colors} second={activeTheme(defaultAppearance, true).colors} />Match system
+        <Swatch colors={activeTheme({ ...defaultAppearance, theme: 'system' }, false).colors} second={activeTheme({ ...defaultAppearance, theme: 'system' }, true).colors} />Match system
       </button>
       {[...builtInThemes, ...value.custom].map(item => {
         const night = activeTheme({ ...value, theme: item.id }, true)

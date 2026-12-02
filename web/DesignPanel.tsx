@@ -60,7 +60,7 @@ export function DesignPanel({ actions, selectedPlan, recordsOnly, readOnly, ...p
         return <details key={change.id} className={'change-row' + (selectedPlan === change.id ? ' is-selected' : '')}>
           <summary><strong>{op.kind === 'add_field' ? 'Add ' + op.table + '.' + op.field : summary(op)}</strong>
             <span>{op.kind === 'add_field' ? (op.optional ? 'Optional ' : '') + op.type + (op.list ? '[]' : '') : kinds[op.kind]}</span>
-            <span>{change.author === 'human' ? 'You' : 'Agent'}</span><span className="record-label">{labels[change.state]}</span></summary>
+            <span>{change.author === 'human' ? 'You' : 'Agent'}</span><span className={'record-label state-' + change.state}>{labels[change.state]}</span></summary>
           <div><p><strong>Before</strong> {change.before}</p><p><strong>After</strong> {change.after}</p>
             {change.location && <p className="location">{change.location.file}:{change.location.line}</p>}
             {change.detail && <p>{change.detail}</p>}
@@ -96,7 +96,7 @@ export function DesignPanel({ actions, selectedPlan, recordsOnly, readOnly, ...p
       </div>}
       {!data.changes.length && <p className="muted">No changes yet.</p>}
       <ul className="workspace-records">{data.changes.map(change => <li key={change.id} className={selectedPlan === change.id ? 'chosen-record' : undefined}>
-        <strong>{change.operation.kind === 'add_field' ? 'Add ' + change.operation.table + '.' + change.operation.field : kinds[change.operation.kind]}</strong> <span className="record-label">{labels[change.state]}</span>
+        <strong>{change.operation.kind === 'add_field' ? 'Add ' + change.operation.table + '.' + change.operation.field : kinds[change.operation.kind]}</strong> <span className={'record-label state-' + change.state}>{labels[change.state]}</span>
         {change.approved && <span className="record-label">Approved</span>}
         <p><strong>Before</strong> {change.before}</p><p><strong>After</strong> {change.after}</p>
         {change.location && <p className="location">{change.location.file}:{change.location.line}</p>}

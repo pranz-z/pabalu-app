@@ -8,6 +8,8 @@ import { chromium } from 'playwright-core'
 import { openServer } from '../dist/server/index.js'
 import { loadAssets } from '../dist/server/html.js'
 import { defaults } from '../dist/shared/preferences.js'
+import { defaultAppearance } from '../dist/shared/appearance.js'
+import { appearanceStore } from '../dist/store/appearance.js'
 import { projectLibrary } from '../dist/store/library.js'
 import { verifyBoard } from './board-geometry.mjs'
 
@@ -17,6 +19,8 @@ await cp(fileURLToPath(new URL('../sample', import.meta.url)), sample, { recursi
   filter: path => !/[\\/](node_modules|\.next|\.git|\.pabalu)([\\/]|$)/.test(path) })
 const preferencesFile = join(home, 'preferences.json')
 await writeFile(preferencesFile, JSON.stringify({ ...defaults, onboarded: true, guessOffered: true }))
+// The original boards use Graphite light. Run the same geometry checks against the new default too.
+if (process.env.PABALU_BOARD_THEME === 'graphite') await appearanceStore(preferencesFile).write({ ...defaultAppearance, theme: 'light' })
 const assets = process.argv[3]
   ? await (await import(pathToFileURL(resolve(process.argv[3], 'dist/server/html.js')).href)).loadAssets()
   : await loadAssets()

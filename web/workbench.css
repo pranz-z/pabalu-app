@@ -35,6 +35,9 @@
   --node-border: color-mix(in srgb, var(--wire) 38%, var(--border));
   --mono: Consolas, ui-monospace, monospace;
 }
+/* React Flow asks for "light dark", which follows the system, and paints #141414 under dark diagrams.
+   Diagrams follow the theme's scheme and show the theme's canvas instead. */
+.react-flow { color-scheme: inherit; --xy-background-color: transparent; }
 :root[data-chromatic] {
   --plan-ink: light-dark(#3d5771, #b3d0eb);
   --plan-fill: light-dark(#ebf1f5, #283947);
@@ -136,7 +139,8 @@
 .projects-page .project-record-open { border-radius: 0; border-inline: 0; }
 
 .workspace-brand { display: inline-flex; flex: none; align-items: center; gap: 10px; font-size: 1.6667rem; font-weight: 700; letter-spacing: -.025em; line-height: 1; white-space: nowrap; }
-.workspace-brand svg { color: var(--chrome-ink); width: 24px; height: 26px; }
+/* currentColor is the bar's own text colour, whichever material repaints the bar. */
+.workspace-brand svg { color: currentColor; width: 24px; height: 26px; }
 .library-chrome, .modular-workspace .topbar { display: flex; align-items: center; gap: 16px; flex-wrap: nowrap; padding: 7px 22px; min-height: 56px; color: var(--chrome-ink); background: var(--chrome); }
 .library-chrome > span, .modular-workspace .topbar .project-switcher { border: 0; border-inline-start: 1px solid var(--chrome-border); border-radius: 0; padding-inline-start: 16px; }
 .library-chrome > span, .project-switcher, .topbar-actions, .workspace-status, .workspace-status button, .workspace-tab button:first-child { display: flex; align-items: center; gap: 8px; }
@@ -290,12 +294,6 @@
 .transaction-frame svg { margin-right: 5px; }
 .react-flow__viewport-portal:has(.transaction-frame) { z-index: -1; pointer-events: none; }
 .node-card .diagram-node-button strong svg { margin-right: 6px; color: var(--wire); }
-.node-card[data-tone=check] { position: relative; isolation: isolate; border: 0; padding-inline: 22px; border-radius: 0; background: transparent; }
-.node-card[data-tone=check]::before, .node-card[data-tone=check]::after { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--node-border); clip-path: polygon(6% 0,94% 0,100% 50%,94% 100%,6% 100%,0 50%); }
-.node-card[data-tone=check]::after { inset: 1px; background: var(--surface); }
-.react-flow__node.selected .node-card[data-tone=check] { outline: 0; background: transparent; }
-.react-flow__node.selected .node-card[data-tone=check]::before { background: var(--accent); }
-.react-flow__node.selected .node-card[data-tone=check]::after { inset: 2px; background: var(--selected); }
 .react-flow__node.selected .node-card { outline: 2px solid var(--accent); outline-offset: -1px; background-color: var(--selected); }
 .node-card .schema-fields { display: grid; width: 100%; font-family: var(--mono); border-top: 1px solid var(--border); }
 .schema-fields > span, .node-card .inline-field { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
@@ -367,7 +365,6 @@
 .modular-workspace .react-flow__controls-button:hover { background: var(--panel); }
 .modular-workspace .react-flow__controls-fitview { display: flex; gap: 8px; width: auto; padding-inline: 8px 14px; margin-right: 4px; border-right: 1px solid var(--border); }
 .modular-workspace .react-flow__controls-fitview::after { content: 'Fit'; }
-.modular-workspace [data-tone=check] strong > svg { transform: rotate(90deg); }
 .modular-workspace .node-terminal strong > svg { color: var(--warning); }
 .modular-workspace :is([data-tone=write],.node-terminal) .diagram-node-button:has(.diagram-detail) { position: relative; padding-left: 27px; }
 .modular-workspace :is([data-tone=write],.node-terminal) .diagram-node-button:has(.diagram-detail) strong > svg { position: absolute; left: 3px; top: 50%; transform: translateY(-50%); }
@@ -509,51 +506,135 @@
   .projects-library-heading .search-field { width: 100%; }
 }
 
-/* Solid colors above also serve browsers and operating systems that disable transparency. */
+/* Glass: a light bar in light mode and a deep one in dark, both on the theme's own surface and ink.
+   These solid colours are also the fallback for no backdrop-filter, reduced transparency, more contrast and forced colours. */
+:root[data-material=glass] {
+  --chrome: var(--surface);
+  --chrome-ink: var(--ink);
+  --chrome-active: var(--accent);
+  --chrome-on-active: var(--on-accent);
+}
+/* Liquid Glass. The canvas, nodes and edges stay solid: only small chrome and floating layers blur,
+   and nothing behind them animates, so large React Flow canvases pan without re-blurring a moving layer. */
 @supports (backdrop-filter: blur(1px)) {
-  @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
     :root[data-material=glass] {
-      --glass-light: light-dark(#fbfdff, #486681);
-      --glass-shade: light-dark(#b2cdda, #203d54);
-      --glass-rim: color-mix(in srgb, var(--glass-light) 64%, transparent);
-      --glass-surface: color-mix(in srgb, var(--surface) 84%, transparent);
+      /* Light caught on the top edge, shade on the bottom edge, and the ambient pools the glass refracts. */
+      --glass-specular: light-dark(rgb(255 255 255 / .9), rgb(255 255 255 / .2));
+      --glass-sheen: light-dark(rgb(255 255 255 / .55), rgb(255 255 255 / .07));
+      --glass-edge: light-dark(rgb(16 44 66 / .1), rgb(0 0 0 / .45));
+      --glass-rim: light-dark(rgb(255 255 255 / .7), rgb(178 221 248 / .16));
+      --glass-drop: light-dark(rgb(20 52 80 / .14), rgb(0 0 0 / .42));
+      --glass-pool-sky: light-dark(#c8e0f8, #22466a);
+      --glass-pool-mint: light-dark(#cdeee6, #1a4446);
+      --glass-pool-dawn: light-dark(#f0e1f3, #312e58);
+      --glass-surface: color-mix(in srgb, var(--surface) 72%, transparent);
+      --glass-panel: color-mix(in srgb, var(--panel) 58%, transparent);
+      --glass-thin: color-mix(in srgb, var(--surface) 56%, transparent);
+      /* Edge lensing: a bright inner band under the top edge and a darker one above the bottom, as light bends at a thick edge. */
+      --glass-lens: inset 0 1px 0 var(--glass-specular), inset 0 10px 14px -12px var(--glass-sheen),
+        inset 0 -1px 0 var(--glass-edge), inset 0 -10px 14px -14px var(--glass-edge), inset 0 0 0 1px var(--glass-rim);
+      --glass-depth: 0 1px 1px var(--glass-drop), 0 10px 28px -8px var(--glass-drop), 0 28px 56px -28px var(--glass-drop);
+      --glass-ease: cubic-bezier(.2, .8, .2, 1);
     }
-    :root[data-material=glass] :is(.library-shell, .modular-workspace) {
+    /* Static light pools behind the workbench: painted once, never animated. */
+    :root[data-material=glass] :is(.library-shell, .workspace) {
       background-color: var(--canvas);
       background-image:
-        radial-gradient(ellipse at 8% 0%, var(--glass-light), transparent 54%),
-        linear-gradient(124deg, transparent 40%, var(--glass-rim) 53%, transparent 63%),
-        linear-gradient(155deg, var(--panel), var(--canvas) 50%, var(--glass-shade));
+        radial-gradient(60% 75% at 4% 0%, var(--glass-pool-sky), transparent 70%),
+        radial-gradient(45% 60% at 100% 6%, var(--glass-pool-dawn), transparent 72%),
+        radial-gradient(55% 70% at 60% 100%, var(--glass-pool-mint), transparent 70%),
+        linear-gradient(160deg, var(--panel), var(--canvas));
     }
-    :root[data-material=glass] :is(.library-chrome, .modular-workspace > .topbar) {
+    :root[data-material=glass] :is(.library-chrome, .workspace > .topbar) {
       position: relative;
       z-index: 13;
-      background: color-mix(in srgb, var(--chrome) 83%, transparent);
-      backdrop-filter: blur(14px) saturate(112%);
-      box-shadow: inset 0 -1px var(--glass-rim);
+      background: linear-gradient(180deg, color-mix(in srgb, var(--chrome) 48%, transparent), color-mix(in srgb, var(--chrome) 68%, transparent));
+      backdrop-filter: blur(22px) saturate(170%);
+      box-shadow: inset 0 1px 0 var(--glass-specular), inset 0 -1px 0 var(--glass-rim), 0 1px 0 var(--glass-edge), 0 12px 24px -20px var(--glass-drop);
     }
-    :root[data-material=glass] :is(.library-table, .modular-workspace .navigation, .document-bar) {
-      background: color-mix(in srgb, var(--panel) 55%, transparent);
-      box-shadow: inset 0 1px var(--glass-rim);
+    /* Docked panels sit over the static pools, so a translucent fill is enough: no blur needed. */
+    :root[data-material=glass] :is(.library-table, .workspace .navigation, .workspace .inspector, .document-bar),
+    :root[data-material=glass] .workspace:not(.modular-workspace)::before {
+      background: var(--glass-panel);
+      box-shadow: inset 0 1px 0 var(--glass-rim);
     }
     :root[data-material=glass] .library-table { background-color: var(--glass-surface); }
     :root[data-material=glass] .workspace-tabs { background: transparent; }
-    :root[data-material=glass] .modular-workspace .view-heading { background: var(--glass-surface); }
-    :root[data-material=glass] :is(.customizer, .layout-options, .panel-menu > div, .editor-menu,
+    :root[data-material=glass] .workspace .view-heading { background: var(--glass-surface); }
+    :root[data-material=glass] .modular-workspace .inspector-heading { background: color-mix(in srgb, var(--surface) 88%, transparent); }
+    :root[data-material=glass] .workspace-status { background: var(--glass-thin); box-shadow: inset 0 1px 0 var(--glass-rim); }
+    /* Floating layers: the thickest glass, with lensed edges and a soft three-step shadow. */
+    :root[data-material=glass] :is(.customizer, .layout-options, .panel-menu > div, .editor-menu, .editor-palette-items,
       .extra-panels[data-place=floating], .tools-floating .workspace-tools, .modular-workspace.details-floating .inspector) {
       background: var(--glass-surface);
-      backdrop-filter: blur(18px);
-      box-shadow: inset 0 1px var(--glass-rim), 0 6px 20px rgb(0 0 0 / .15);
+      backdrop-filter: blur(24px) saturate(180%);
+      border-color: var(--glass-rim);
+      box-shadow: var(--glass-lens), var(--glass-depth);
+    }
+    :root[data-material=glass] :is(.layout-options, .panel-menu > div, .editor-menu, .editor-palette-items) {
+      border-radius: calc(var(--radius) + 6px);
+      transform-origin: top right;
+      animation: glass-materialize .2s var(--glass-ease);
+    }
+    :root[data-material=glass] .editor-palette-items { transform-origin: top left; }
+    /* Small tools floating over the canvas: thin glass, light blur. */
+    :root[data-material=glass] :is(.editor-toolbar, .react-flow .react-flow__controls) {
+      background: var(--glass-thin);
+      backdrop-filter: blur(14px) saturate(160%);
+      border-color: var(--glass-rim);
+      border-radius: calc(var(--radius) + 4px);
+      box-shadow: var(--glass-lens), 0 6px 16px -10px var(--glass-drop);
+    }
+    :root[data-material=glass] .zoom-percentage { background: transparent; }
+    :root[data-material=glass] .editor-toolbar :is(button, summary):not([aria-pressed=true]) { background: transparent; }
+    /* Segmented switches: a recessed track with a raised, glossy thumb. */
+    :root[data-material=glass] :is(.workspace .mode-switch, .feature-view-tools .button-row) {
+      border-radius: 999px;
+      padding: 3px;
+      background: color-mix(in srgb, var(--ink) 7%, transparent);
+      box-shadow: inset 0 1px 2px var(--glass-edge), inset 0 -1px 0 var(--glass-rim);
+    }
+    :root[data-material=glass] .feature-view-tools .button-row { gap: 2px; border: 0; }
+    :root[data-material=glass] :is(.workspace .mode-switch, .feature-view-tools .button-row) button {
+      border-radius: 999px;
+      border-color: transparent;
+      transition: background-color .22s var(--glass-ease), box-shadow .22s var(--glass-ease), color .22s var(--glass-ease), transform .12s var(--glass-ease);
+    }
+    :root[data-material=glass] :is(.workspace .mode-switch, .feature-view-tools .button-row) button:not([aria-pressed=true]) { background: transparent; }
+    :root[data-material=glass] :is(.workspace .mode-switch, .feature-view-tools .button-row) button:not([aria-pressed=true]):hover {
+      background: color-mix(in srgb, var(--surface) 55%, transparent);
+    }
+    :root[data-material=glass] :is(.workspace .mode-switch, .feature-view-tools .button-row) button[aria-pressed=true] {
+      background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 86%, white), var(--accent));
+      color: var(--on-accent);
+      box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), inset 0 -1px 0 rgb(0 0 0 / .18), 0 1px 2px var(--glass-drop), 0 6px 12px -6px var(--glass-drop);
+    }
+    :root[data-material=glass] :is(.library-chrome, .topbar, .editor-toolbar) button:not(:disabled):active,
+    :root[data-material=glass] :is(.workspace .mode-switch, .feature-view-tools .button-row) button:active { transform: scale(.96); }
+    :root[data-material=glass] :is(.library-chrome, .topbar-actions, .editor-toolbar) button,
+    :root[data-material=glass] .modular-workspace :is(.layout-menu summary, .topbar .project-switcher) {
+      transition: background-color .18s var(--glass-ease), transform .12s var(--glass-ease);
+    }
+    :root[data-material=glass] :is(.library-chrome button, .topbar-actions button, .editor-toolbar button):not(:disabled):hover,
+    :root[data-material=glass] .modular-workspace :is(.layout-menu summary, .topbar .project-switcher):hover {
+      background: color-mix(in srgb, var(--chrome-ink) 9%, transparent);
     }
     @media (max-width: 899px) {
       :root[data-material=glass] :is(.modular-workspace.inspect-open .inspector, .modular-workspace .navigation.is-open,
         .modular-workspace .workspace-tools:has(.workspace-tool-content)) {
         background: var(--glass-surface);
-        backdrop-filter: blur(18px);
-        box-shadow: inset 0 1px var(--glass-rim), 0 -4px 16px rgb(0 0 0 / .15);
+        backdrop-filter: blur(24px) saturate(180%);
+        box-shadow: var(--glass-lens), 0 -8px 24px -8px var(--glass-drop);
       }
     }
   }
+}
+@keyframes glass-materialize {
+  from { opacity: 0; transform: translateY(-3px) scale(.97); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-material=glass] button:active { transform: none !important; }
 }
 @media (forced-colors: active) {
   button[aria-pressed=true], button[aria-current=page], .workspace-tab[data-active=true] {
@@ -619,3 +700,28 @@
 .project-remove-dialog h2 { margin: 0; overflow-wrap: anywhere; }
 .project-remove-dialog p { margin: 10px 0 20px; color: var(--muted); }
 .project-remove-dialog .button-row { justify-content: flex-end; }
+/* Standard flowchart symbols. The outline is an SVG behind the text; the card itself draws no border. */
+.node-card[data-shape] { position: relative; isolation: isolate; border-color: transparent !important; border-radius: 0; background: transparent !important; outline: 0 !important; overflow: visible; }
+.node-card[data-shape] .node-shape { position: absolute; inset: 0; z-index: -1; overflow: visible; pointer-events: none; }
+.node-shape path { vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.node-shape .shape-outline { fill: var(--surface); stroke: var(--node-border, var(--wire)); stroke-width: 1.25; }
+.node-shape .shape-line { fill: none; stroke: var(--node-border, var(--wire)); stroke-width: 1.25; }
+.node-card[data-shape=terminator] .node-shape .shape-outline, .node-card.node-terminal .node-shape .shape-outline { fill: var(--panel); }
+.node-card[data-shape=annotation] .node-shape .shape-outline { fill: none; stroke-width: 1.5; }
+.node-card[data-shape=decision] { text-align: center; align-items: center; }
+.node-card[data-shape=decision] .diagram-node-button { text-align: center; }
+.node-card.node-unknown .node-shape :is(.shape-outline, .shape-line) { stroke: var(--warning); }
+.node-card.node-unknown .node-shape .shape-outline { fill: var(--warning-bg); }
+.node-card.node-planned .node-shape :is(.shape-outline, .shape-line) { stroke-dasharray: 6 4; stroke: var(--plan-ink, var(--wire)); }
+.node-card.node-planned .node-shape .shape-outline { fill: var(--plan-fill, var(--surface)); }
+.node-card.node-ai .node-shape :is(.shape-outline, .shape-line) { stroke-dasharray: 2 3; stroke-width: 2; stroke: var(--accent); }
+:root[data-material=blueprint] .node-card[data-tone=read] .node-shape .shape-outline { stroke: var(--flow-read); }
+:root[data-material=blueprint] .node-card[data-tone=write] .node-shape .shape-outline { stroke: var(--flow-write); }
+:root[data-material=blueprint] .node-card[data-shape=annotation] .node-shape .shape-outline { stroke: var(--annotation); }
+.react-flow__node.selected .node-card[data-shape] .node-shape :is(.shape-outline, .shape-line), .react-flow__node:focus-visible .node-card[data-shape] .node-shape :is(.shape-outline, .shape-line) { stroke: var(--accent); stroke-width: 2.5; }
+.react-flow__node.selected .node-card[data-shape] .node-shape .shape-outline { fill: var(--selected); }
+@media (forced-colors: active) { .node-shape .shape-outline { fill: Canvas; stroke: CanvasText; } .node-shape .shape-line { stroke: CanvasText; } .react-flow__node.selected .node-card[data-shape] .node-shape .shape-outline { stroke: Highlight; } }
+.editor-palette-item .editor-symbol { flex: none; width: 28px !important; height: 18px !important; margin-right: 2px; overflow: visible; }
+.editor-symbol .shape-outline { fill: var(--surface); stroke: var(--wire); stroke-width: 2.5; }
+.editor-symbol .shape-line { fill: none; stroke: var(--wire); stroke-width: 2.5; }
+.editor-symbol.symbol-note .shape-outline { fill: none; stroke: var(--annotation, var(--warning)); }
