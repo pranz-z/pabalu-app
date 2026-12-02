@@ -14,7 +14,7 @@ export async function verifyBoard(page, name) {
   const css = (selector, property) => page.locator(selector).first().evaluate((el, prop) => getComputedStyle(el)[prop], property)
   if (name === '01-learn') {
     near('topbar height', (await box('.topbar')).height, 56, 2)
-    near('brand type', await font('.workspace-brand'), 25, 0.5)
+    near('brand type', await font('.topbar .workspace-brand:visible'), 25, 0.5)
     near('document title', await font('.view-heading h1'), 29, 0.5)
     near('Inspector header type', await font('.inspector-heading strong'), 18, 0.5)
     near('Explorer search left edge', (await box('.navigation .search-field')).x, 15, 2)
@@ -27,19 +27,25 @@ export async function verifyBoard(page, name) {
     const finish = await box('.diagram-canvas [data-tone=finish]')
     const firstCheck = await box('.diagram-canvas [data-tone=check]')
     const firstStop = await box('.diagram-canvas .node-terminal')
-    near('start card left edge', entry.x, 475, 7)
-    near('first guard top', firstCheck.y, 251, 5)
+    // Positions after the standard flowchart symbols (2026-12-01): diamonds for checks make the flow taller.
+    near('start card left edge', entry.x, 483, 7)
+    near('first guard top', firstCheck.y, 240, 5)
     near('stop aligns with its guard', firstStop.y + firstStop.height / 2, firstCheck.y + firstCheck.height / 2, 2)
     near('read inside the transaction', (await box('.diagram-canvas [data-tone=read]')).y, 379, 7)
-    near('transactional writes', (await box('.diagram-canvas [data-tone=write]')).y, 558, 7)
-    near('finish below transaction', finish.y, 682, 7)
+    near('transactional writes', (await box('.diagram-canvas [data-tone=write]')).y, 580, 7)
+    near('finish below transaction', finish.y, 694, 7)
     expect('finish stays beneath the last committed write', finish.x > entry.x + 120)
   } else if (name === '02-design') {
     near('Changes drawer top', (await box('.workspace-tools')).y, 600, 6)
     near('Changes document title', (await box('.changes-list h2')).y, 659, 12)
     near('field name input top', (await page.getByRole('region', { name: 'Planned change' }).getByLabel('Field name').boundingBox()).y, 307, 9)
     near('model field height', (await box('.react-flow__node[data-id="Booking"] .schema-fields > span')).height, 26, 4)
-    expect('draft evidence uses a separate blue-grey fill', await css('.inline-field', 'backgroundColor') === 'rgb(235, 241, 245)')
+    if (await page.locator('html').getAttribute('data-theme') === 'mono-light') {
+      expect('monochrome draft evidence uses a separate grey fill', await css('.inline-field', 'backgroundColor') === 'rgb(238, 238, 238)')
+    } else {
+      expect('draft evidence uses a separate blue-grey fill', await css('.inline-field', 'backgroundColor') === 'rgb(235, 241, 245)')
+    }
+    expect('planned fields carry a dashed border', await css('.inline-field', 'borderTopStyle') === 'dashed')
     expect('schema header separates the model from its fields', await font('.node-card[data-tone=model] strong') >= 17)
     near('editor toolbar left edge', (await box('.editor-toolbar')).x, 248, 3)
     expect('duplicate overview is outside the active field inspector', !await page.getByRole('heading', { name: 'Database summary' }).isVisible())

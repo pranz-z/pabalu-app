@@ -49,7 +49,7 @@ export function Properties({ boxes, changes, busy, onAct, onRename, onEditField,
   if (change.operation.kind === 'add_field') return <FieldProperties key={change.id + change.version} change={change} field={change.operation}
     busy={busy} onSave={op => onEditField(change, op)} onAction={label => onAct([change], actions[label])} />
   return <section className="reading-block editor-properties" aria-label="Planned change">
-    <span className="provenance draft-label">{stateLabels[change.state]} change</span>
+    <span className={'provenance draft-label state-' + change.state}>{stateLabels[change.state]} change</span>
     <h2>{kindLabels[change.operation.kind]}</h2>
     <label>Name <input key={change.id + box.name} defaultValue={box.name} onKeyDown={event => { if (event.key === 'Enter') onRename(box, event.currentTarget.value) }} /></label>
     <p>State <span className={'record-label state-' + change.state}>{stateLabels[change.state]}</span>{change.markedByHand && <span className="record-label">Marked by you</span>}</p>
@@ -72,7 +72,7 @@ function FieldProperties({ change, field, busy, onSave, onAction }: {
   const editable = change.state === 'draft'
   const dirty = name !== field.field || type !== field.type || optional !== field.optional
   return <section className="reading-block editor-properties field-properties" aria-label="Planned change">
-    <span className="provenance draft-label"><FilePenLine aria-hidden />{stateLabels[change.state]} change</span><h2>Add field</h2>
+    <span className={'provenance draft-label state-' + change.state}><FilePenLine aria-hidden />{stateLabels[change.state]} change</span><h2>Add field</h2>
     <div className="field-model"><small>Model</small><strong>{field.table}</strong></div>
     <form onSubmit={event => { event.preventDefault(); if (dirty && editable) onSave({ ...field, field: name, type, optional }) }}>
       <label>Field name <input value={name} onChange={event => setName(event.target.value)} required maxLength={128}

@@ -133,6 +133,8 @@ Each diagram has a templated summary: who triggers it, what it reads and writes,
 6. Database: ERD.
 7. One flowchart per feature, with a sequence view: who does what in code order, only where something crosses between files, the database or the outside. Checks and early stops are notes. It follows the order the scan lists the steps, and says so.
 
+Boxes use the standard flowchart symbols: Terminator for start and end, Decision (a diamond with yes and no exits) for checks, Database for reads, writes and tables, Preparation for starting a transaction, Data for outside calls, Display for pages, Subroutine for areas, services and scripts, Document and Multiple documents for shared files and folders, Delay for schedules and Process for everything else. A long condition in a diamond is shortened, with the full text in the tooltip and the inspector. The Database view stays an ERD and the sequence view a sequence diagram. Planned boxes stay dashed, AI-read boxes dotted and unknowns keep their warning in any shape.
+
 Never a hairball: focus, search and progressive disclosure for large projects.
 
 ## First launch
@@ -155,10 +157,23 @@ Guess first hides the flowchart until the user picks the tables the feature writ
 
 ## Appearance
 
-- Built-in themes, custom themes (every color token), font, text size, spacing, corner roundness and diagram dots.
-- Navigation and details panels move, resize or hide. Detail sections reorder and hide.
+- Built-in themes: Monochrome (light and dark, followed from the system by default), Blueprint, Glass, Graphite, Midnight, Paper, Forest and Parul. Custom themes set every color token. Font, text size, spacing, corner roundness and diagram dots are also set here.
+- Blueprint is drafting paper by day and blueprint blue by night under a square grid, with a named ink for read, write, plan, unknown, annotation and conflict. Glass frosts only the toolbar and floating panels; the canvas and diagram cards stay opaque, and it falls back to solid surfaces when the system asks for reduced transparency or forced colors.
+- Layout is set in the workbench (see Workbench). Detail sections reorder and hide.
 - A setup exports and imports as JSON. It is data only: hex colors, enums and bounded numbers.
 - No theme or layout can hide an unknown or a warning. Appearance is per user, and an export from the app carries it.
+
+## Workbench
+
+The project workspace is arranged like an editor:
+
+- **Explorer:** the left panel. Features are searchable and grouped by area, and each shows its file.
+- **Open documents:** each opened view or feature is a tab. Under about 900 px the tabs move into an "Open documents" drawer and the panels stack, with no page-level horizontal scroll at 375 px.
+- **Tools dock:** Source, Changes and Unknowns are tabs in one dock, with a count on Changes and Unknowns. The dock, and each of its tools, can move to another place or resize.
+- **Inspector:** shows the selected box, its explanation and its actions. It can be closed, moved or grouped with the dock tabs.
+- **Layouts:** the Layout menu offers Standard, Reading, Diagram focus and Editor, and saves the current arrangement under a name to apply or remove later.
+
+On Windows the window has no menu ribbon. The title bar belongs to the app and the native window buttons stay at the right. The **Pabalu menu** at the top left opens the same File, Edit, View and Help commands, including Choose folder, recent projects and Connect AI agent. Pressing Alt does not add a separate menu row. Other platforms keep the native menu bar.
 
 ## Window
 
@@ -222,6 +237,10 @@ Each change stores a hash of what it was based on. "Matches code" is only for st
 | `add_ai_facts` | Up to 50 facts per call; each citation needs file, line and an exact quote; rejected items come back with reasons |
 | `list_ai_facts` | Stored AI facts with state: checked, outdated, broken or retired |
 | `remove_ai_facts` | By id or by client; never touches parser facts, decisions or plans |
+
+### Connection status
+
+**Connect AI agent** (the desktop File menu or Pabalu menu, project library and workspace header) shows who is connected and never asks for a folder. The MCP process records the client name and version from the initialize handshake in a per-user `mcp-sessions/` folder and refreshes it every 5 s. The app lists a record only while its process is running and the record is under 15 s old; nothing is guessed from config files. Names are self-reported, are limited to a safe character set, and are shown as text. Pabalu sees a live connection, never what the agent does with it. With no live record the panel says so and offers an `mcpServers` entry to copy (`command` and `args` of this install, pinned to the open project when there is one). `pabalu init` writes the same entry to `.mcp.json`.
 
 No shell, no path arguments outside the root. Repo text is labelled as untrusted data, and every AI item in a reply carries `source: "ai-read"`. Pull-based: the agent sees edits when it calls.
 
