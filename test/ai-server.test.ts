@@ -80,3 +80,28 @@ test('a cited file holding a secret is not added to sources, and exports carry n
   expect(exported.facts.unparsedFiles).toBeUndefined()
   expect(JSON.stringify(exported)).not.toContain('sk-proj-')
 }, 60_000)
+
+test('a read-only self-sample rechecks disk citations when reopening the saved scan offline', async () => {
+  const { root, id } = await project()
+  const options = { cwd: root, selfSample: root, sample: fixture({}), path: root, port: 0,
+    preferencesFile: join(fixture({}), 'preferences.json'), userDir: fixture({}), assets: { script: '', css: '', notices: '' } }
+  async function openSample() {
+    const app = await server.openServer(options)
+    try {
+      for (let attempt = 0; attempt < 400; attempt++) {
+        const response = await fetch(app.origin + '/api/state', { headers: { Authorization: 'Bearer ' + app.token, Origin: app.origin } })
+        const { scan: status } = await response.json() as import('../src/shared/local.js').LocalState
+        if (status.phase === 'ready') return status.project
+        if (status.phase === 'error') throw Error(status.message)
+        await new Promise(done => setTimeout(done, 25))
+      }
+      throw Error('Sample did not open')
+    } finally { await app.close() }
+  }
+  const first = await openSample()
+  expect(first).toMatchObject({ sampleEdition: 'pabalu', readOnly: true, aiFacts: [{ state: 'checked', fact: { id } }] })
+  await writeFile(join(root, 'main.py'), python.replace('body)\n', 'body)  # changed\n'))
+  expect(await openSample()).toMatchObject({ fromSavedScan: true, aiFacts: [{ state: 'outdated', fact: { id } }] })
+  await rm(join(root, 'main.py'))
+  expect(await openSample()).toMatchObject({ fromSavedScan: true, aiFacts: [{ state: 'broken', fact: { id } }] })
+}, 60_000)

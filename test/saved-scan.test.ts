@@ -96,6 +96,28 @@ test('reopens a disk snapshot after restart and replaces it only on rescan', asy
     expect((await api<LocalState>('state')).projects).toEqual([])
     await expect(readFile(cacheFile, 'utf8')).rejects.toHaveProperty('code', 'ENOENT')
     expect(await readFile(join(source, file), 'utf8')).toBe(newer)
+
+    await server.close()
+    const selfSample = fixture({
+      'package.json': await readFile('package.json', 'utf8'),
+      '.github/workflows/ci.yml': await readFile('.github/workflows/ci.yml', 'utf8'),
+      'src/server/index.ts': await readFile('src/server/index.ts', 'utf8'),
+    })
+    server = await openServer({ ...settings, sample: source })
+    await api('scan', { choice: 'sample' })
+    const workshop = await ready()
+    await server.close()
+    server = await openServer({ ...settings, sample: source, selfSample })
+    await api('scan', { choice: 'sample' })
+    const bundled = await ready()
+    expect(bundled).toMatchObject({ sampleEdition: 'pabalu', readOnly: true, scanSaved: true })
+    expect(bundled.sources.map(item => item.file)).toContain('src/server/index.ts')
+    expect(bundled.facts.pipeline?.workflows.map(item => item.file)).toContain('.github/workflows/ci.yml')
+    expect(bundled.library!.id).not.toEqual(workshop.library!.id)
+    await api('library/open', { id: bundled.library!.id })
+    expect(await ready()).toMatchObject({ sampleEdition: 'pabalu', readOnly: true, fromSavedScan: true })
+    await api('library/open', { id: workshop.library!.id })
+    expect((await ready()).facts.features.map(feature => feature.method)).toEqual(['PUT'])
   } finally {
     await server?.close()
     await rm(build, { recursive: true, force: true })

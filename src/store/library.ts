@@ -13,7 +13,7 @@ export const resumeLimit = 512 * 1024
 const projectRecordLimit = resumeLimit + 64 * 1024
 const sourceSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('folder'), path: z.string().max(4096).refine(path => isAbsolute(path) && !path.includes('\0') && !/^[\\/]{2}/.test(path)) }),
-  z.strictObject({ kind: z.literal('sample') }),
+  z.strictObject({ kind: z.literal('sample'), edition: z.literal('pabalu').optional() }),
   z.strictObject({ kind: z.literal('github'), owner: z.string().max(40), repo: z.string().max(100), ref: z.string().max(1024).optional(), signIn: z.boolean() }),
 ])
 
@@ -84,7 +84,7 @@ function validatedSource(input: ProjectSource): ProjectSource {
 function projectId(source: ProjectSource) {
   if (source.kind === 'folder') return hash([source.kind, process.platform === 'win32' ? source.path.toLowerCase() : source.path])
   if (source.kind === 'github') return hash([source.kind, source.owner.toLowerCase(), source.repo.toLowerCase(), source.ref])
-  return hash([source.kind])
+  return hash(source.edition ? [source.kind, source.edition] : [source.kind])
 }
 
 export function projectLibrary(preferencesFile: string) {

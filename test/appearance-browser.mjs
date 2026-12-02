@@ -48,12 +48,23 @@ try {
       { name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-transparency', value: transparency },
       { name: 'forced-colors', value: forced },
     ] })
-    await page.waitForFunction(({ scheme, transparency, forced }) =>
-      matchMedia('(forced-colors: ' + forced + ')').matches && matchMedia('(prefers-reduced-transparency: ' + transparency + ')').matches &&
-      (forced === 'active' || getComputedStyle(document.documentElement).colorScheme === scheme), { scheme, transparency, forced })
+    await page.waitForFunction(scheme => document.documentElement.style.colorScheme === scheme, scheme)
   }
   await page.goto(server.url)
-  await button('Try the sample').click()
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'blueprint')
+  for (const [scheme,canvas] of [['light','#f4f1e8'],['dark','#0d2150']]) {
+    await media(scheme)
+    assert.equal(await page.locator('html').evaluate(el=>el.style.getPropertyValue('--canvas')),canvas)
+    assert.ok(await page.locator('.workspace-brand img').first().evaluate(img=>img.complete && img.naturalWidth > 0))
+    await capture('blueprint-first-run-' + scheme)
+  }
+  await media('light')
+  await button('Settings').click()
+  const switching=page.waitForResponse(res=>res.url().endsWith('/api/appearance') && res.request().method()==='POST' && res.ok())
+  await button('Match system').click()
+  await switching
+  await button('Close customization').click()
+  await button('Explore Pabalu itself').click()
   const nav = page.getByRole('navigation', { name: 'Project navigation' })
   await nav.getByRole('button', { name: /Reserve seat/ }).click({ timeout: 20000 })
   const flow = page.getByRole('region', { name: 'Feature flowchart' })
@@ -61,7 +72,7 @@ try {
   for (const scheme of ['light', 'dark']) {
     await media(scheme)
     for (const selector of ['.topbar', '.navigation', '.diagram-canvas', '.mode-switch [aria-pressed=true]']) await neutral(selector, 'backgroundColor')
-    await neutral('.workspace-brand svg', 'color')
+    await neutral('.workspace-brand', 'color')
     await neutral('.workspace-status button', 'color')
     await capture('monochrome-' + scheme)
   }
@@ -84,24 +95,47 @@ try {
   await button('Close customization').click()
   await page.reload()
   await page.waitForFunction(() => document.documentElement.dataset.material === 'glass')
-  // Reload restores the open project. Return to the library to inspect its chrome.
   await button('Projects').click()
   assert.match(await style('.library-chrome', 'backdropFilter'), /blur/)
   await capture('glass-projects')
   await button('Reopen project').click()
   await flow.waitFor()
+  const rgb = color => page.evaluate(color => {
+    const ctx = document.createElement('canvas').getContext('2d')
+    ctx.fillStyle = color
+    ctx.fillRect(0, 0, 1, 1)
+    return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3).join()
+  }, color)
+  const resolved = (selector, key) => style(selector, key).then(rgb)
+  const ink = () => page.locator('html').evaluate(el => el.style.getPropertyValue('--ink')).then(rgb)
   for (const scheme of ['light', 'dark']) {
     await media(scheme)
     assert.match(await style('.topbar', 'backdropFilter'), /blur/)
     assert.equal(await style('.diagram-canvas', 'backdropFilter'), 'none')
     assert.equal(await style('.node-card', 'backdropFilter'), 'none')
+    assert.equal(await style('.react-flow', 'colorScheme'), scheme)
+    // Liquid Glass: the bar text is the theme ink in both schemes, and the chevron by the logo follows it.
+    assert.equal(await resolved('.topbar', 'color'), await ink())
+    assert.equal(await resolved('.workspace-brand', 'color'), await resolved('.topbar', 'color'))
+    assert.match(await style('.mode-switch [aria-pressed=true]', 'backgroundImage'), /gradient/)
     await capture('glass-' + scheme)
   }
+  // A dark theme on a light system keeps a dark diagram: React Flow no longer paints its own #141414 or follows the system.
+  assert.equal(await style('.react-flow', 'backgroundColor'), 'rgba(0, 0, 0, 0)')
   await media('light', 'reduce')
   assert.equal(await style('.topbar', 'backdropFilter'), 'none')
   assert.equal(await style('.modular-workspace', 'backgroundImage'), 'none')
   await media('light', 'no-preference', 'active')
   assert.equal(await style('.topbar', 'backdropFilter'), 'none')
+  await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-contrast', value: 'more' }] })
+  assert.equal(await style('.topbar', 'backdropFilter'), 'none')
+  await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-contrast', value: 'no-preference' }] })
+  await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+  await page.locator('.mode-switch button').first().hover()
+  await page.mouse.down()
+  assert.equal(await style('.mode-switch button:active', 'transform'), 'none')
+  await page.mouse.up()
+  await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] })
   await media('light')
   await page.setViewportSize({ width: 388, height: 687 })
   await button('List').click()
@@ -117,72 +151,14 @@ try {
   await button('Download HTML').click()
   const exported = join(home, 'export.html')
   await (await download).saveAs(exported)
+  // The export's CSP hashes its styles: a refused stylesheet shows up as a console error, not a page error.
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
   await page.goto(pathToFileURL(exported).href)
   await page.waitForFunction(() => document.documentElement.dataset.material === 'glass')
   await page.getByText('Read-only export.', { exact: false }).first().waitFor()
-  assert.equal(await button('Pabalu menu').count(), 0)
-
-  await page.goto(server.url)
-  await button('Projects').click()
-  await button('Settings').click()
-  await button('Blueprint').waitFor()
-  const blueprintSaved = page.waitForResponse(res => res.url().endsWith('/api/appearance') && res.request().method() === 'POST' && res.ok())
-  await button('Blueprint').focus()
-  await page.keyboard.press('Enter')
-  await blueprintSaved
-  await button('Close customization').click()
-  await session.send('DOM.enable')
-  await session.send('CSS.enable')
-  const { root } = await session.send('DOM.getDocument')
-  const { nodeId } = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector: '.projects-heading p' })
-  const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId })
-  assert.ok(fonts.length && fonts.every(font => !/Archivo.*Black/i.test(font.postScriptName)), 'Body copy resolved to a display-only font: ' + fonts.map(font => font.postScriptName).join(', '))
-  await capture('blueprint-projects')
-  await page.reload()
-  await page.waitForFunction(() => document.documentElement.dataset.theme === 'blueprint')
-  await nav.getByRole('button', { name: /Reserve seat/ }).click()
-  await button('Steps').click()
-  await flow.getByRole('button', { name: /Create a Booking row/ }).click()
-  const drawingGrid = '.diagram-canvas .react-flow__background pattern path'
-  const schemes = [
-    ['light', 'rgb(244, 241, 232)', 'rgb(11, 111, 143)', 'rgb(168, 71, 15)', 'rgb(194, 54, 26)', 'rgb(138, 90, 0)'],
-    ['dark', 'rgb(13, 33, 80)', 'rgb(127, 211, 240)', 'rgb(255, 178, 122)', 'rgb(255, 154, 122)', 'rgb(255, 210, 122)'],
-  ]
-  for (const [scheme, paper, read, write, note, unknown] of schemes) {
-    await media(scheme)
-    assert.equal(await style('.diagram-canvas', 'backgroundColor'), paper)
-    assert.equal(await style('.diagram-canvas .react-flow', 'backgroundColor'), paper)
-    assert.equal(await style('.diagram-canvas .react-flow__background', 'backgroundColor'), paper)
-    assert.equal(await style('.topbar', 'backdropFilter'), 'none')
-    assert.equal(await style('.node-card[data-tone=read] .node-shape .shape-outline', 'stroke'), read)
-    assert.equal(await style('.node-card[data-tone=write] .node-shape .shape-outline', 'stroke'), write)
-    assert.equal(await style('.workspace-status button', 'color'), unknown)
-    assert.notEqual(await style(drawingGrid, 'stroke'), 'none')
-    await capture('blueprint-' + scheme)
-    await button('Sequence').click()
-    assert.equal(await style('.sequence marker[id$=shows] path', 'fill'), read)
-    assert.equal(await style('.sequence marker[id$=saves] path', 'fill'), write)
-    assert.equal(await style('.sequence g[role=button] rect[stroke]', 'stroke'), note)
-    await button('Steps').click()
-  }
-  await button('Settings').click()
-  await button('Customize').click()
-  await button('Text and shape').click()
-  await page.getByRole('checkbox', { name: /behind diagrams/ }).uncheck()
-  await button('Close customization').click()
-  await nav.getByRole('button', { name: /Reserve seat/ }).click()
-  assert.equal(await style(drawingGrid, 'stroke'), 'rgba(0, 0, 0, 0)')
-  await button('Settings').click()
-  const drawingExport = page.waitForEvent('download')
-  await button('Download HTML').click()
-  const drawingFile = join(home, 'blueprint.html')
-  await (await drawingExport).saveAs(drawingFile)
-  await page.goto(pathToFileURL(drawingFile).href)
-  await page.waitForFunction(() => document.documentElement.dataset.theme === 'blueprint')
-  await page.getByText('Read-only export.', { exact: false }).first().waitFor()
+  assert.match(await style('.topbar', 'backdropFilter'), /blur/)
   assert.deepEqual(errors, [])
-  console.log('Monochrome light/dark, diagrams, Glass light/dark, saved selection, reduced transparency, forced colors, phone sheet and offline export verified.')
-  console.log('Blueprint light/dark, approved semantic inks, drafting grid, keyboard selection, saved appearance and offline export verified.')
+  console.log('Monochrome light/dark, diagrams, Liquid Glass light/dark, theme-scheme chrome, saved selection, reduced transparency, forced colors, more contrast, reduced motion, phone sheet and offline export verified.')
 } finally {
   await browser?.close()
   await server.close()

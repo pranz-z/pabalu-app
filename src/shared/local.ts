@@ -23,7 +23,7 @@ export interface Snippet {
 
 export type ProjectSource =
   | { kind: 'folder'; path: string }
-  | { kind: 'sample' }
+  | { kind: 'sample'; edition?: 'pabalu' }
   | { kind: 'github'; owner: string; repo: string; ref?: string; signIn: boolean }
 
 export type ProjectViewId = 'feature' | 'map' | 'database' | 'unknowns' | 'structure' | 'infrastructure' | 'pipeline' | 'review'
@@ -94,6 +94,7 @@ export interface SavedProject {
 }
 
 export interface ProjectView {
+  sampleEdition?: 'pabalu'
   name: string
   facts: ProjectFacts
   sources: SourceFile[]

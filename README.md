@@ -18,7 +18,7 @@ npm run build
 node dist/cli/index.js
 ```
 
-On **Projects**, open a local folder or try the bundled sample. Choose **Learn** or **Design** after the first scan. For remote projects, expand **Open a GitHub repository**. You can also pass a path or a public GitHub URL directly.
+On **Projects**, open a local folder or choose **Explore Pabalu itself** to inspect the bundled source for this build. The sample includes a saved scan. 37 AI-read facts, cited and checked for existence, not reviewed. The installer contains Pabalu source code. Distribution requires the owner’s approval. Open a feature to trace its flow, or choose **Pipeline** to inspect Pabalu’s CI workflow and npm scripts. The sample works offline. Choose **Learn** or **Design** after the first scan. For remote projects, expand **Open a GitHub repository**. You can also pass a path or a public GitHub URL directly.
 
 ```sh
 node dist/cli/index.js sample
@@ -45,7 +45,7 @@ The library stores project locations and view settings beside your per-user pref
 
 ## Make it yours
 
-Choose **Customize** to switch themes or edit every color, change the font, text size, spacing and corners, and move, resize or hide panels. Detail sections can be reordered. **Export setup** saves it all as a file you can share. Unknowns and warnings stay visible in every setup.
+New profiles start in Blueprint, which follows the system’s light or dark setting. Existing profiles keep their saved theme. Choose **Customize** to switch themes or edit every color, change the font, text size, spacing and corners, and move, resize or hide panels. Detail sections can be reordered. **Export setup** saves it all as a file you can share. Unknowns and warnings stay visible in every setup.
 
 Pabalu opens in its own window when Chrome or Edge is installed, and closing that window quits it. Use `--browser` for a normal tab.
 

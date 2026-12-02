@@ -31,7 +31,7 @@ export async function resolveRoot(path: string, fixedRoot = false) {
   return root
 }
 
-export async function scanFolder(path: string, onProgress?: (message: string) => void, signal?: AbortSignal, fixedRoot = false) {
+export async function scanFolder(path: string, onProgress?: (message: string) => void, signal?: AbortSignal, fixedRoot = false, timeoutMs = 90_000) {
   const root = await resolveRoot(path, fixedRoot)
   signal?.throwIfAborted()
   return new Promise<Snapshot>((resolve, reject) => {
@@ -39,7 +39,7 @@ export async function scanFolder(path: string, onProgress?: (message: string) =>
       workerData: root, resourceLimits: { maxOldGenerationSizeMb: 512, stackSizeMb: 8 },
     })
     const stop = () => finish(new ScanError('Scan cancelled.'))
-    const timeout = setTimeout(() => finish(new ScanError('The scan took too long. Try opening a smaller folder.')), 90_000)
+    const timeout = setTimeout(() => finish(new ScanError('The scan took too long. Try opening a smaller folder.')), timeoutMs)
     let finished = false
     function finish(error: Error | undefined, snapshot?: Snapshot) {
       if (finished) return

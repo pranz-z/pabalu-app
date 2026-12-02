@@ -86,7 +86,7 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'Clear Recent', click: () => { state.recent = []; saveState(); buildMenu() } },
       ] },
-      { label: 'Open Sample App', click: () => window?.webContents.send('pabalu:open-project', { choice: 'sample' }) },
+      { label: 'Explore Pabalu', click: () => window?.webContents.send('pabalu:open-project', { choice: 'sample' }) },
       { type: 'separator' },
       { label: 'Connect AI Agent…', click: () => window?.webContents.send('pabalu:connect-agent') },
       { type: 'separator' },
@@ -114,13 +114,13 @@ async function start() {
   session.defaultSession.setPermissionCheckHandler((_contents, permission) => permission === 'clipboard-sanitized-write')
 
   const path = folderArgument(launchArguments(), process.cwd())
-  server = await openServer({ cwd: app.getPath('documents'), sample, path, port: 0, assets: await loadAssets() })
+  server = await openServer({ cwd: app.getPath('documents'), sample, selfSample: fileURLToPath(new URL('../dist/examples/Pabalu/', import.meta.url)), path, port: 0, assets: await loadAssets() })
   if (path) remember(path)
 
   window = new BrowserWindow({
     width: state.width, height: state.height, minWidth: 360, minHeight: 480, show: false, title: 'Pabalu',
     ...(integratedTitleBar && { titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#f4f4f4', height: 48 } }),
-    icon: join(here, 'icon.png'), backgroundColor: activeTheme(defaultAppearance, nativeTheme.shouldUseDarkColors).colors.surface,
+    icon: join(here, process.platform === 'win32' ? 'blueprint.ico' : 'icon.png'), backgroundColor: activeTheme(defaultAppearance, nativeTheme.shouldUseDarkColors).colors.surface,
     webPreferences: {
       preload: join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true,
       webviewTag: false, devTools: !app.isPackaged,
@@ -128,6 +128,10 @@ async function start() {
     },
   })
   if (integratedTitleBar) window.setMenuBarVisibility(false)
+  if (process.platform === 'win32') window.setAppDetails({
+    appId: 'io.github.pranz-z.pabalu', appIconPath: join(here, 'blueprint.ico'), appIconIndex: 0,
+    relaunchCommand: '"' + process.execPath + '"', relaunchDisplayName: 'Pabalu',
+  })
   const contents = window.webContents
   const { origin } = server
   const fromApp = event => event.senderFrame === contents.mainFrame && new URL(event.senderFrame.url).origin === origin

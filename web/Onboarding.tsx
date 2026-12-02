@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Ellipsis, Folder, FolderOpen, Globe, Layers, Save, Search } from 'lucide-react'
+import { ArrowRight, Ellipsis, Folder, FolderOpen, Globe, Layers, Save, Search, Trash2 } from 'lucide-react'
 import type { SavedProject } from '../src/shared/local.js'
 import type { Preferences } from '../src/shared/preferences.js'
 import { GitHubAccess } from './GitHubAccess.js'
@@ -74,7 +74,10 @@ function projectLocation(project: SavedProject) {
 export function ProjectLibrary({ projects, active, busy, onOpen, onRemove }: {
   projects: SavedProject[]; active?: string; busy: boolean; onOpen: (id: string, refresh?: boolean) => void; onRemove: (id: string) => Promise<void>
 }) {
-  const [remove, setRemove] = useState('')
+  const [remove, setRemove] = useState<SavedProject>()
+  const confirmation = useRef<HTMLDialogElement>(null)
+  const invoker = useRef<HTMLButtonElement | null>(null)
+  useEffect(() => { if (remove) confirmation.current?.showModal() }, [remove])
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
   const shown = projects.filter(project => (project.name + ' ' + projectLocation(project)).toLowerCase().includes(needle))
@@ -92,7 +95,7 @@ export function ProjectLibrary({ projects, active, busy, onOpen, onRemove }: {
         const open = () => onOpen(project.id, !project.hasSavedScan)
         return <tr key={project.id} aria-current={project.id === active ? 'true' : undefined}
           data-recent={!active && projects[0]?.id === project.id || undefined} onClick={event => {
-          if (!busy && remove !== project.id && !(event.target as HTMLElement).closest('button')) open()
+          if (!busy && !(event.target as HTMLElement).closest('button, [popover]')) open()
         }}>
           <td><button type="button" className="project-record-open" disabled={busy} onClick={open}
             aria-label={project.name + ' · ' + (project.resume ? views[project.resume.view] + ' · ' : '') + lastView + ' · ' + scan}>
@@ -104,13 +107,24 @@ export function ProjectLibrary({ projects, active, busy, onOpen, onRemove }: {
             : <span title="This project has no saved scan available.">Scan needed</span>}</td>
           <td><div className="library-actions"><button disabled={busy} onClick={open} aria-label={project.hasSavedScan ? 'Reopen project' : 'Scan project'}>
             {project.hasSavedScan ? <ArrowRight aria-hidden /> : 'Scan project'}</button>
-            <button disabled={busy} aria-label={'Remove ' + project.name + ' from library'} title="Remove from library" onClick={() => setRemove(project.id)}><Ellipsis aria-hidden /></button></div>
-      {remove === project.id && <div className="project-remove">
-        <p>Remove {project.name} from this list? Its files and design changes stay in place.</p>
-        <div className="button-row">
-          <button type="button" disabled={busy} onClick={() => void onRemove(project.id).then(() => setRemove(''))}>Remove from library</button>
-          <button type="button" disabled={busy} onClick={() => setRemove('')}>Cancel</button>
-        </div>
-      </div>}</td></tr>})}</tbody></table>}
+            <button disabled={busy} aria-label={'Actions for ' + project.name} title="Project actions" popoverTarget={'actions-' + project.id}
+              onClick={event => {
+                invoker.current = event.currentTarget
+                const rect = event.currentTarget.getBoundingClientRect()
+                const panel = document.getElementById('actions-' + project.id)!
+                panel.style.right = Math.max(8, window.innerWidth - rect.right) + 'px'
+                panel.style.top = Math.min(rect.bottom + 5, Math.max(8, window.innerHeight - 101)) + 'px'
+              }}><Ellipsis aria-hidden /></button></div>
+            <div popover="auto" id={'actions-' + project.id} className="project-action-popover" aria-label="Project actions">
+              <button onClick={() => { document.getElementById('actions-' + project.id)?.hidePopover(); open() }}><ArrowRight aria-hidden />Open project</button>
+              <button onClick={() => { document.getElementById('actions-' + project.id)?.hidePopover(); setRemove(project) }}><Trash2 aria-hidden />Remove from library</button>
+            </div></td></tr>})}</tbody></table>}
+    <dialog ref={confirmation} className="project-remove-dialog" aria-labelledby="remove-title"
+      onClose={() => { setRemove(undefined); invoker.current?.focus() }}>
+      {remove && <><h2 id="remove-title">Remove {remove.name}?</h2>
+        <p>This removes the saved scan from your library. Your project files and design changes stay in place.</p>
+        <div className="button-row"><button autoFocus disabled={busy} onClick={() => confirmation.current?.close()}>Cancel</button>
+          <button className="primary" disabled={busy} onClick={() => void onRemove(remove.id).then(() => confirmation.current?.close())}>Remove from library</button></div></>}
+    </dialog>
   </section>
 }
