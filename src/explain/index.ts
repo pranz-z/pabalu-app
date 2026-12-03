@@ -135,12 +135,16 @@ function hedged(write: { op?: string; attempt?: boolean; postgres?: true; via?: 
   return write.attempt || write.postgres ? 'tries to ' + verb : undefined
 }
 
+/** Firestore stores documents, not rows. */
+const rows = (node: FlowNode) => node.store === 'firestore' ? ' documents' : ' rows'
+const row = (node: FlowNode) => node.store === 'firestore' ? ' document' : ' row'
+
 function hedgedObject(node: FlowNode) {
-  return node.op === 'auth' ? node.model! : (node.model ?? 'database') + ' rows'
+  return node.op === 'auth' ? node.model! : (node.model ?? 'database') + rows(node)
 }
 
 function writeObject(node: FlowNode) {
-  return (node.model ?? 'database') + (node.op?.includes('Many') ? ' rows' : ' row')
+  return (node.model ?? 'database') + (node.op?.includes('Many') ? rows(node) : row(node))
 }
 
 function matching(node: FlowNode) {
@@ -168,14 +172,14 @@ function queryTitle(feature: Feature, node: FlowNode) {
   if (node.kind === 'read') {
     if (node.relatedTo || ['include', 'select', 'where', 'orderBy'].includes(node.op ?? '')) return ({
       include: 'Load related ', select: 'Select fields from ', where: 'Filter using related ', orderBy: 'Sort using related ',
-    }[node.op as string] ?? 'Read ') + model + ' rows'
-    if (node.op === 'count') return 'Count ' + model + ' rows' + matching(node)
-    if (node.op === 'groupBy') return 'Group ' + model + ' rows' + matching(node)
-    if (node.op === 'aggregate') return 'Calculate statistics for ' + model + ' rows' + matching(node)
+    }[node.op as string] ?? 'Read ') + model + rows(node)
+    if (node.op === 'count') return 'Count ' + model + rows(node) + matching(node)
+    if (node.op === 'groupBy') return 'Group ' + model + rows(node) + matching(node)
+    if (node.op === 'aggregate') return 'Calculate statistics for ' + model + rows(node) + matching(node)
     if (keys.length && !node.query?.complexMatch && (node.op?.startsWith('findUnique') || node.op?.startsWith('findFirst'))) {
       return (node.op.startsWith('findFirst') ? 'Find the first ' : 'Find one ') + model + ' by ' + list(keys) + related
     }
-    return 'Look up ' + (node.op?.startsWith('findUnique') ? 'the ' + model : model + ' rows') + related + matching(node)
+    return 'Look up ' + (node.op?.startsWith('findUnique') ? 'the ' + model : model + rows(node)) + related + matching(node)
   }
   if (node.via) return upper(hedged(node)!) + ' ' + hedgedObject(node) + causes[node.via]
   if (node.attempt || node.postgres) return upper(hedged(node)!.replace(/^tries/, 'try')) + ' ' + hedgedObject(node)
@@ -323,7 +327,7 @@ export function explainStep(feature: Feature, node: FlowNode) {
   } else if (node.kind === 'read') {
     const relations = feature.nodes.filter(item => item.relatedTo === node.id)
     what = 'It ' + (node.op === 'count' ? 'counts' : node.op === 'groupBy' ? 'groups' : node.op === 'aggregate' ? 'calculates statistics for' : 'reads') +
-      ' ' + (node.model ?? 'database') + ' rows' + matching(node) + literalFilters(node)
+      ' ' + (node.model ?? 'database') + rows(node) + matching(node) + literalFilters(node)
     if (relations.length) what += '. The query also uses ' + list(relations.map(item => item.model + ' rows for ' +
       ({ include: 'loading related data', select: 'selecting related data', where: 'filtering', orderBy: 'sorting' }[item.op ?? ''] ?? 'related data')))
     if (node.attempt) rules = 'Access rules can hide rows, and Supabase returns errors instead of throwing.'
@@ -505,6 +509,8 @@ export const scanCoverage = 'Pabalu traces server actions, route handlers, and s
 
 const stackNames = { nextjs: 'Next.js', prisma: 'Prisma', supabase: 'Supabase', pg: 'node-postgres', neon: 'Neon', drizzle: 'Drizzle', firestore: 'Firestore', laravel: 'Laravel' }
 
+export const firestoreNote = 'Firestore has no schema. Pabalu lists the fields it saw in your code and index file.'
+
 export function diagramSummary(facts: ProjectFacts, diagram: 'map' | 'database') {
   const reads = new Set(facts.features.flatMap(feature => feature.reads)).size
   const writes = new Set(facts.features.flatMap(feature => feature.writes.filter(write => write.op !== 'auth').map(write => write.model))).size
@@ -516,6 +522,7 @@ export function diagramSummary(facts: ProjectFacts, diagram: 'map' | 'database')
       ? ['Detected stack evidence for ' + list(facts.stack.map(item => stackNames[item.id])) + '.'] : []),
     facts.models.length ? 'The features read from ' + countOf(reads, 'table') + ' and write to ' + countOf(writes, 'table') + '.'
       : "No database schema was found, so Pabalu can't tell which tables the features use.",
+    ...(diagram === 'database' && facts.models.some(model => model.store === 'firestore') ? [firestoreNote] : []),
     ...(facts.schemaFiles?.some(file => /^supabase\//i.test(file))
       ? ['Supabase tables follow your SQL files. Changes made only in the Supabase dashboard are not visible.'] : []),
     ...(facts.schemaFiles?.some(file => /^db\//i.test(file))

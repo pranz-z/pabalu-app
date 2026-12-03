@@ -1,7 +1,7 @@
 import { Node, SyntaxKind, type CallExpression, type Project, type SourceFile } from 'ts-morph'
 import type { Field, Model, ProjectFacts, Relation } from '../../shared/index.js'
 import { location } from '../project/compiler.js'
-import { importSite, staticKey, unwrap } from '../project/syntax.js'
+import { directive, importSite, staticKey, unwrap } from '../project/syntax.js'
 import { firebasePaths, readIndexes, readRules } from './rules.js'
 
 /** Modules whose exported functions build or run Firestore references (the web SDK's function style). */
@@ -256,7 +256,34 @@ export function readFirestore(project: Project, files: ReadonlyMap<string, strin
     const parent = path.split('/').slice(0, -2).join('/')
     return parent && paths.has(parent) ? [{ from: paths.get(parent)!, field: '(subcollection)', to: paths.get(path)!, file, line }] : []
   })
+  const client = clientFiles(project)
+  const places = [...new Set(calls.filter(call => client.has(call.file)).map(call => call.file + ':' + call.line))]
+  if (places.length) {
+    const [file, line] = places[0].split(/:(?=\d+$)/)
+    diagnostics.push({ file, line: Number(line), message: `${places.length} Firestore calls run in client code. Pabalu follows server code, so their reads and writes aren't shown. ${places.slice(0, 5).join(', ')}` })
+  }
   return { models, relations, paths, calls, schemaFiles: [where.rules, where.indexes].filter((item): item is string => !!item) }
+}
+
+/**
+ * Files that only run in the browser: a `'use client'` file, or one that only client files import.
+ * Decided from the code before the trace, so the answer doesn't depend on which features ran where.
+ */
+function clientFiles(project: Project): Set<string> {
+  const sources = project.getSourceFiles().filter(source => !source.isDeclarationFile())
+  const client = new Set(sources.filter(source => directive(source, 'use client')))
+  for (let changed = true; changed;) {
+    changed = false
+    for (const source of sources) {
+      if (client.has(source) || directive(source, 'use server')) continue
+      const importers = source.getReferencingSourceFiles().filter(item => !item.isDeclarationFile())
+      if (importers.length && importers.every(item => client.has(item))) {
+        client.add(source)
+        changed = true
+      }
+    }
+  }
+  return new Set([...client].map(source => location(source).file))
 }
 
 /** A call on the Admin SDK's handle or namespace, such as `admin.firestore()`. */
