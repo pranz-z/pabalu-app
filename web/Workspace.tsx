@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, typ
 import { ArrowRight, ChevronDown, CircleHelp, CodeXml, Database, Ellipsis, Folder, GitBranch, GripVertical, Layers, ListTree, Map as MapIcon, Menu, Palette, PanelRight, Plug, RotateCw, Save, Search, Server, SlidersHorizontal, SquareSplitHorizontal, TriangleAlert, Workflow, X } from 'lucide-react'
 import { WorkspaceBrand } from './WorkspaceBrand.js'
 import type { Viewport } from '@xyflow/react'
-import { countOf, diagramSummary, featureName, featureStory, humanName, list, scanCoverage, stepHeadline } from '../src/explain/index.js'
+import { countOf, diagramSummary, featureName, featureStory, firestoreNote, humanName, list, scanCoverage, stepHeadline } from '../src/explain/index.js'
 import { explainTeachingStep, preferredFeature } from '../src/explain/steps.js'
 import type { Feature, Location, Unknown } from '../src/shared/index.js'
 import { framesFor } from '../src/shared/index.js'
@@ -864,6 +864,7 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
               {documentHeader}
               <div className="document-surface">
               {!facts.features.length && <p className="banner">No features found. {scanCoverage}</p>}
+              {view === 'database' && facts.models.some(model => model.store === 'firestore') && <p className="banner">{firestoreNote}</p>}
               {!facts.models.length && <p className="banner warning">No database schema found. Pabalu reads Prisma schemas, SQL migrations for Supabase and PostgreSQL, and supported Laravel migrations.</p>}
               {detailsHidden && view === 'feature' && !!feature?.unknowns.length && <p className="banner warning">
                 <TriangleAlert aria-hidden /> {countOf(feature.unknowns.length, 'unknown effect')}. <button className="text-button" onClick={() => navigate('unknowns')}>View unknowns</button>

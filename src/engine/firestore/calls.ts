@@ -91,8 +91,9 @@ function record(walk: Walker, effects: Effect[], site: Node, frame: Frame) {
   walk.queryCalls.add(site)
   for (const [item, op] of effects) for (const ref of alternatives(item)) {
     for (const model of targets(walk, ref, site, frame)) {
-      if (op === 'read') walk.flow.read(site, model, ref.kind === 'firestore-ref' && ref.doc ? 'findUnique' : 'findMany', frame)
-      else walk.flow.write(site, model, op, frame)
+      const id = op === 'read' ? walk.flow.read(site, model, ref.kind === 'firestore-ref' && ref.doc ? 'findUnique' : 'findMany', frame)
+        : walk.flow.write(site, model, op, frame)
+      walk.flow.nodes[Number(id)].store = 'firestore'
     }
   }
 }

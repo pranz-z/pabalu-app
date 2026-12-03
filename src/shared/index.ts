@@ -81,6 +81,8 @@ export interface FlowNode extends Location {
   attempt?: boolean
   postgres?: true
   via?: Write['via']
+  /** Set on a read or write of a Firestore collection, so explanations say document instead of row. */
+  store?: 'firestore'
   ai?: AiMark
 }
 
