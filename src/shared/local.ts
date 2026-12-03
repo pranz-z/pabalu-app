@@ -123,7 +123,7 @@ export interface ScanProgress {
 
 export type ScanStatus =
   | { phase: 'idle' }
-  | { phase: 'scanning'; message: string }
+  | { phase: 'scanning'; message: string; revision?: number; progress?: { traced: number; total: number } }
   | { phase: 'ready'; project: ProjectView }
   | { phase: 'error'; message: string }
 
