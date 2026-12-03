@@ -12,6 +12,7 @@ import { drizzleCall, drizzleQueryCall, embedded, executeDrizzle, relationalQuer
 import { postgresCall, observePostgres } from './postgres.js'
 import { factoryExport } from '../project/supabase.js'
 import { newClient, sendArguments, sendValue, supabaseCall, supabaseMember } from './supabase.js'
+import { firestoreFunction, firestoreMember, firestoreMethod, isStore } from '../firestore/calls.js'
 import { alternatives, capabilities, clone, data, dataOnly, empty, external, opaque, primitive, promise, properties, settle, shape, truth, unknown, type Frame, type Value } from './values.js'
 
 const terminators = new Set(['redirect','permanentRedirect','notFound','forbidden','unauthorized'])
@@ -20,6 +21,7 @@ const arrayMutators = new Set(['push','unshift','splice','fill'])
 const authKeys = new Set(['auth','signIn','signOut','handlers'])
 
 export function member(walk: Walker, receiver: Value, key: string | undefined, site: AstNode, frame: Frame, read = true): Frame[] {
+  if (isStore(receiver)) return firestoreMember(walk, receiver, key, site, frame)
   if (receiver.kind === 'drizzle-table') return [settle(frame,data)]
   if (receiver.kind === 'drizzle' && key === 'query') {
     walk.covered.add(site)
@@ -117,6 +119,8 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
         return [settle(frame, { ...receiver, name:key, auth: { key, config: receiver.auth.config } })]
       }
       if (receiver.module && (receiver.name === '*' || (receiver.module === 'pg' && receiver.name === 'default'))) return [settle(frame, { ...receiver, name:key })]
+      // `admin.firestore()` reads the same through the default import as through a namespace import.
+      if (walk.context.firestore && receiver.module === 'firebase-admin' && receiver.name === 'default') return [settle(frame, { ...receiver, name:key })]
       break
   }
   return [settle(frame, { kind:'method', receiver, name:key })]
@@ -154,6 +158,10 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
     const options = args.find(value => shape(value,frame)?.has('schema'))
     return [settle(frame,{kind:'drizzle',sqlite:/\/(?:libsql(?:\/.*)?|d1|.*sqlite.*)$/.test(target.module!),schema:options && shape(options,frame)?.get('schema')})]
   }
+  if (walk.context.firestore) {
+    const found = firestoreFunction(walk, target, args, site, frame, construct, observe)
+    if (found) return found
+  }
   if (target.kind === 'supabase') return supabaseCall(walk, target.ref, args, site, frame, observe)
   if (target.kind === 'external' && factoryExport(target.module, target.name)) return newClient(walk, args, site, frame)
   if (walk.context.postgres && target.kind === 'external') {
@@ -184,6 +192,7 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
   if (target.kind === 'method') {
     const { receiver: base, name } = target
     if (base.kind === 'drizzle') return drizzleCall(walk,base,name,args,site,frame,observe)
+    if (isStore(base)) return firestoreMethod(walk, base, name, args, site, frame, observe)
     if (base.kind === 'drizzle-relational') return relationalQuery(walk,base,name,args,site,frame)
     if (base.kind === 'drizzle-cte-name' && name === 'as' && args[0]?.kind === 'drizzle-query' && args[0].op === 'select') {
       walk.covered.add(site)
@@ -511,7 +520,9 @@ function auth(walk: Walker, boundary: NonNullable<Extract<Value,{kind:'external'
     if (!section) continue
     const fields = shape(section,frame)
     if (!fields) { walk.report(site,'Unresolved NextAuth ' + key,frame); continue }
-    for (const fn of fields.values()) {
+    for (const [name, fn] of fields) {
+      // Reading the session fires only the session event. Sign-in, sign-out and account events need a sign-in flow.
+      if (key === 'events' && boundary.key === 'auth' && name !== 'session') continue
       paths = walk.merge(site, paths.flatMap(path => path.kind !== 'next' ? [path] : [path, ...withDisplayFrame(path, display, displayFrames => walk.invoke(fn, [], site, clone(path, { displayFrames }), true)
         .map(result => ({ ...result, displayFrames: path.displayFrames })))]))
     }

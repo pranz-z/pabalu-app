@@ -71,6 +71,7 @@ export function readInfrastructure(sources: ReadonlyMap<string, string>, config:
     const evidence = item.evidence.slice(0, 1).map(({ file, line }) => ({ file, line }))
     if (item.id === 'pg') merge(database, { id: 'pg', label: 'PostgreSQL', evidence })
     if (item.id === 'neon') merge(database, { id: 'neon', label: 'Neon', evidence })
+    if (item.id === 'firestore') merge(database, { id: 'firestore', label: 'Cloud Firestore', evidence })
     if (item.id === 'supabase' && !database.has('supabase')) merge(database, { id: 'supabase', label: 'Supabase', evidence })
   }
 

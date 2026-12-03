@@ -81,6 +81,8 @@ export interface FlowNode extends Location {
   attempt?: boolean
   postgres?: true
   via?: Write['via']
+  /** Set on a read or write of a Firestore collection, so explanations say document instead of row. */
+  store?: 'firestore'
   ai?: AiMark
 }
 
@@ -130,6 +132,8 @@ export interface Field extends Location {
   default?: string
   mappedName?: string
   ai?: AiMark
+  /** Where a Firestore field was seen, since Firestore has no schema. */
+  seen?: 'code' | 'index'
 }
 
 export interface Model extends Location {
@@ -138,6 +142,8 @@ export interface Model extends Location {
   fields: Field[]
   mappedName?: string
   ai?: AiMark
+  /** A Firestore collection: no schema, fields are only those seen. */
+  store?: 'firestore'
 }
 
 export interface Relation extends Location {
@@ -154,7 +160,7 @@ export interface Page extends Location {
 }
 
 export interface StackDetection {
-  id: 'nextjs' | 'prisma' | 'supabase' | 'pg' | 'neon' | 'drizzle' | 'laravel'
+  id: 'nextjs' | 'prisma' | 'supabase' | 'pg' | 'neon' | 'drizzle' | 'firestore' | 'laravel'
   evidence: (Location & { kind: 'dependency' | 'import' | 'schema' | 'config'; detail: string })[]
 }
 
