@@ -49,6 +49,8 @@ const notice = async () => (await page.locator('.editor-notice').allInnerTexts()
 
 await page.goto(url)
 await nodes().first().waitFor({ timeout: 300000 })
+// The workspace opens read-only while the scan runs; editing starts once it finishes.
+await page.waitForFunction(() => !document.querySelector('.scan-bar'), undefined, { timeout: 300000 })
 await page.locator('.feature-list button').filter({ hasText: 'Logout' }).first().click()
 await settle()
 check('the steps diagram has the editor', await page.getByRole('toolbar', { name: 'Diagram editor' }).count() === 1)

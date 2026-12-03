@@ -108,7 +108,7 @@ The agent rule has it call `get_gaps` for what the parser missed, read that code
 - Page renders trace the default server page and local server components it renders. Layouts, metadata, client components, middleware, and scripts are outside this render trace.
 - Other frameworks and ORMs are not parsed. A connected agent can add AI-read parts for them, always labelled.
 - ML projects, hosted workspaces, chat, plugins, screen design, and real-time collaboration are outside the scope. The tool cannot edit source or write to GitHub. It does not run migrations.
-- Very large scans can still hit resource limits. If the app reports a size or time limit, open a smaller folder that includes the source and schema you want to inspect.
+- Very large scans can still hit resource limits. In the app, a local folder scan that reaches the 90-second limit keeps the features it traced and lists the rest as not traced. If the app reports a size limit, or the CLI or MCP server reports a time limit, open a smaller folder that includes the source and schema you want to inspect.
 
 ## How to read the evidence
 
