@@ -1,6 +1,6 @@
 import type { Node } from 'ts-morph'
 import type { Walker } from '../analysis/walker.js'
-import { data, settle, unknown, type Frame, type Value } from '../analysis/values.js'
+import { alternatives, clone, data, external, promise, properties, settle, unknown, type Frame, type Value } from '../analysis/values.js'
 import { firestoreDataFree, firestoreFactory } from './client.js'
 import { queryMethods, refMethods, staticRef, webModules } from './collections.js'
 
@@ -42,6 +42,61 @@ function reference(method: string, base: Value | undefined, parts: Value[], site
   return { kind: 'firestore-ref', path, doc, site }
 }
 
+const webReads = new Set(['getDoc', 'getDocs', 'getDocFromServer', 'getDocsFromServer', 'getDocFromCache', 'getDocsFromCache',
+  'getCountFromServer', 'getAggregateFromServer', 'getCount', 'getAggregate'])
+const webWrites = new Map([['addDoc', 'create'], ['setDoc', 'upsert'], ['updateDoc', 'update'], ['deleteDoc', 'delete']])
+const adminWrites = new Map([['add', 'create'], ['set', 'upsert'], ['create', 'upsert'], ['update', 'update'], ['delete', 'delete']])
+const unfollowed = new Map([
+  ['bulkWriter', "Pabalu doesn't follow Firestore bulk writers"],
+  ['listCollections', "Pabalu doesn't follow Firestore collection listings"],
+  ['listDocuments', "Pabalu doesn't follow Firestore document listings"],
+])
+
+/** `set` and `setDoc` with `{ merge: true }` or `mergeFields` change a document instead of replacing it. */
+function merges(options: Value | undefined, frame: Frame) {
+  return !!options && alternatives(options).some(item => {
+    if (item.kind !== 'object') return false
+    const fields = properties(item, frame)
+    const merge = fields.get('merge')
+    return fields.has('mergeFields') || (merge?.kind === 'primitive' && merge.value === true)
+  })
+}
+
+/** The models a reference stands for: one collection, or every known collection a collection group names. */
+function targets(walk: Walker, ref: Value, site: Node, frame: Frame): string[] {
+  if (ref.kind !== 'firestore-ref' || (!ref.path && !ref.group)) {
+    walk.reportData(site, 'Cannot resolve the Firestore collection', frame)
+    return []
+  }
+  const paths = walk.context.firestore?.paths ?? new Map<string, string>()
+  if (ref.group) {
+    const found = [...paths].filter(([path]) => path.split('/').at(-1) === ref.group).map(([, model]) => model)
+    if (!found.length) walk.reportData(site, `Pabalu found the collection group ${ref.group} only while tracing`, frame)
+    return found
+  }
+  const path = ref.path!.slice(0, ref.doc ? -1 : undefined).join('/')
+  const model = paths.get(path)
+  if (!model) walk.reportData(site, `Pabalu found the collection ${path} only while tracing`, frame)
+  return model ? [model] : []
+}
+
+/** Runs a read or a write on references. A running call gives a promise of data and, where failures are caught, a rejected one. */
+function run(walk: Walker, refs: Value[], op: string, site: Node, frame: Frame, listen = false): Frame[] {
+  walk.covered.add(site)
+  walk.queryCalls.add(site)
+  const failure = frame.capture && !listen ? clone(frame) : undefined
+  for (const ref of refs.flatMap(item => alternatives(item))) {
+    for (const model of targets(walk, ref, site, frame)) {
+      if (op === 'read') walk.flow.read(site, model, ref.kind === 'firestore-ref' && ref.doc ? 'findUnique' : 'findMany', frame)
+      else walk.flow.write(site, model, op, frame)
+    }
+  }
+  if (listen) return [settle(frame, data)]
+  const result: Frame[] = [{ ...frame, value: promise(frame, data) }]
+  if (failure) result.push({ ...failure, predecessors: frame.predecessors, value: promise(failure, external, true) })
+  return result
+}
+
 /** A call to a Firestore function or constructor: the handle, a reference, or a value that only builds data. */
 export function firestoreFunction(walk: Walker, target: Value, args: Value[], site: Node, frame: Frame, construct: boolean): Frame[] | undefined {
   if (target.kind !== 'external' || !target.module) return
@@ -50,6 +105,10 @@ export function firestoreFunction(walk: Walker, target: Value, args: Value[], si
     return [settle(frame, { kind: 'firestore' })]
   }
   if (!webModules.has(target.module) || !target.name) return
+  if (webReads.has(target.name)) return run(walk, args.slice(0, 1), 'read', site, frame)
+  if (target.name === 'onSnapshot') return run(walk, args.slice(0, 1), 'read', site, frame, true)
+  const write = webWrites.get(target.name)
+  if (write) return run(walk, args.slice(0, 1), write === 'upsert' && merges(args[2], frame) ? 'update' : write, site, frame)
   if (refMethods.has(target.name)) {
     walk.covered.add(site)
     return [settle(frame, reference(target.name, args[0], args.slice(1), site))]
@@ -84,7 +143,18 @@ export function firestoreMethod(walk: Walker, receiver: Store, name: string, arg
   if (receiver.kind !== 'firestore-batch' && refMethods.has(name) && (receiver.kind === 'firestore' || name !== 'collectionGroup')) {
     return [settle(frame, reference(name, receiver, args, site))]
   }
-  if (receiver.kind === 'firestore-ref' && queryMethods.has(name)) return [settle(frame, receiver)]
-  walk.reportData(site, 'Unknown Firestore method ' + name, frame)
+  if (receiver.kind === 'firestore-ref') {
+    // `count()` and `aggregate()` give a query whose `get()` reads the same collection.
+    if (queryMethods.has(name) || name === 'count' || name === 'aggregate') return [settle(frame, receiver)]
+    if (name === 'get' || name === 'stream') return run(walk, [receiver], 'read', site, frame)
+    if (name === 'onSnapshot') return run(walk, [receiver], 'read', site, frame, true)
+    const write = adminWrites.get(name)
+    if (write) return run(walk, [receiver], write === 'upsert' && name === 'set' && merges(args[1], frame) ? 'update' : write, site, frame)
+  }
+  if (receiver.kind === 'firestore') {
+    if (name === 'getAll') return run(walk, args.filter(arg => arg.kind !== 'object'), 'read', site, frame)
+    if (name === 'recursiveDelete') return run(walk, args.slice(0, 1), 'delete', site, frame)
+  }
+  walk.reportData(site, unfollowed.get(name) ?? 'Unknown Firestore method ' + name, frame)
   return [settle(frame, unknown)]
 }
