@@ -191,13 +191,14 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   const { entries, pages, symbolHashes } = discoverEntries(project)
   const analysis = context(project, prisma.models, generated, supabase, enabled.has('supabase'), postgres)
   analysis.drizzle = drizzle
+  if (firestore) analysis.firestore = { paths: firestore.paths }
   const sweep = createSweep(project, generated)
   const sourceHashes = new Map<string, string>()
   const fingerprint = (file: string) => {
     if (!sourceHashes.has(file)) sourceHashes.set(file, createHash('sha256').update(files.get(file) ?? '').digest('hex'))
     return sourceHashes.get(file)
   }
-  const foreignUse = foreignData(generated)
+  const foreignUse = foreignData(generated, enabled.has('firestore'))
   // Nothing below depends on the features, so it runs before them and the skeleton is complete.
   detectUnsupported(project.getSourceFiles(), diagnostics)
   const drizzleDatabase: InfraItem | undefined = drizzle?.dialect && drizzle.dialectEvidence ? {
@@ -246,7 +247,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
         else walker.reportData(found.node, found.reason)
       }
     }
-    if (!entry.kind && !models.length && !supabase.schemaFiles.length && !postgres?.schemaFiles.length) walker.report(entry.site, noSchemaReason)
+    if (!entry.kind && !models.length && !supabase.schemaFiles.length && !postgres?.schemaFiles.length && !firestore) walker.report(entry.site, noSchemaReason)
     const { reads, writes, nodes, edges, unknowns, exits, frameTable } = walker.flow
     const mayRead = [...walker.flow.mayRead].sort()
     const { id, name, file, line, triggers, route, method } = entry

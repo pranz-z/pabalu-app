@@ -3,6 +3,7 @@ import { modulePaths } from '../project/compiler.js'
 import { prismaModule } from '../project/prisma.js'
 import { postgresFactory } from '../project/stack.js'
 import { readableDrizzle } from '../drizzle/client.js'
+import { firestoreDataFree } from '../firestore/client.js'
 import { readableExport } from '../project/supabase.js'
 import { accessedKey, references } from '../project/syntax.js'
 
@@ -127,7 +128,7 @@ function rawSql(node: Node): boolean {
  * Judges every node the safety sweep could reach, independently of the precise walk.
  * Create it once per scan: features share helpers, so each node is only judged once.
  */
-export function foreignData(generated: ReadonlySet<string>) {
+export function foreignData(generated: ReadonlySet<string>, firestore = false) {
   const files = new Map<SourceFile, ReadonlyMap<string, Binding>>()
   const judged = new Map<Node, Verdict[]>()
 
@@ -141,6 +142,8 @@ export function foreignData(generated: ReadonlySet<string>) {
 
   function packageVerdict(site: Node, specifier: string, name?: string): Verdict[] {
     if (readableDrizzle(specifier,name)) return []
+    // Firebase app setup is only data-free in a Firestore app. Elsewhere it stays as it was.
+    if (firestore && firestoreDataFree(specifier, name, site)) return []
     if (dataFree.test(specifier) || readableExport(specifier, name) || postgresFactory(specifier, name) || prismaModule(site, specifier, generated) || asset.test(specifier)) return []
     if (fileModule.test(specifier)) return [{ key: 'files', outside: true, reason: "Uses the file system, which Pabalu doesn't follow" }]
     return [opaque(specifier)]
