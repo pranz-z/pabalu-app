@@ -36,8 +36,8 @@ interface Options {
   onPagesGone?: () => void
   userDir?: string
   github?: GitHub
-  /** For tests: the scan time limit, and a stop that acts like reaching it. */
-  scan?: { timeoutMs?: number; stopWhen?: (progress: { traced: number; total: number }) => boolean }
+  /** For tests: the scan time limit, a stop that acts like reaching it, and a wait before a scan's result is shown. */
+  scan?: { timeoutMs?: number; stopWhen?: (progress: { traced: number; total: number }) => boolean; beforeReady?: () => Promise<void> }
 }
 
 export async function openServer(options: Options) {
@@ -126,6 +126,7 @@ export async function openServer(options: Options) {
       return { result, entry }
     }
     const scan = open().then(async ({ result, entry }) => {
+      await options.scan?.beforeReady?.()
       if (active !== current) return
       partialSnapshot = undefined
       // A scan stopped at the time limit stays read-only: it is listed in the library but never saved or checked.
