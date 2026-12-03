@@ -1,6 +1,6 @@
 import { open, lstat, readdir, realpath } from 'node:fs/promises'
 import { constants } from 'node:fs'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import ignore, { type Ignore } from 'ignore'
 import type { Diagnostic } from '../../shared/index.js'
 import { laravelSource } from '../laravel/index.js'
@@ -14,6 +14,21 @@ const envExample = /^\.env\.(?:example|sample|template|dist)$/i
 const configLimit = 200_000
 /** Workflow files, only at this exact place. */
 const workflowFile = /^\.github\/workflows\/[^/]+\.ya?ml$/i
+/** Firestore's rules and index files, read as the Firestore reader's schema evidence. */
+const firestoreFile = /(?:^|\/)firestore\.(?:rules|indexes\.json)$/
+
+/** The rules and index paths a `firebase.json` names, when it sets up Firestore. Hosting-only files give nothing. */
+function firestoreSetup(text: string, folder: string): string[] | undefined {
+  try {
+    const firestore = JSON.parse(text)?.firestore
+    if (!firestore || typeof firestore !== 'object') return
+    return [firestore.rules, firestore.indexes].filter((item): item is string => typeof item === 'string')
+      .map(item => posix.normalize(folder + item)).filter(item => !item.startsWith('..') && !posix.isAbsolute(item))
+  } catch {
+    return
+  }
+}
+
 const skip = new Set(['.git', 'node_modules', '.next', '.output', '.nuxt', '.turbo', '.vercel', '.pabalu', 'dist', 'build', 'out', 'coverage'])
 
 export function inside(root: string, target: string) {
@@ -81,6 +96,7 @@ export async function discover(root: string, diagnostics: Diagnostic[], fixedRoo
   const files = new Map<string, string>()
   const config = new Map<string, string>()
   const others: string[] = []
+  const named: string[] = []
   const canonicalRoot = await realpath(resolve(root))
   if (fixedRoot && canonicalRoot !== root) throw new Error('The project root changed.')
   root = canonicalRoot
@@ -120,6 +136,17 @@ export async function discover(root: string, diagnostics: Diagnostic[], fixedRoo
         }
         if (excluded) continue
         if (directory) stack.push({ directory: path, rules: active })
+        else if (entry.isFile() && firestoreFile.test(path)) {
+          const content = await read(path)
+          if (content !== undefined) files.set(path, content)
+        } else if (entry.isFile() && entry.name === 'firebase.json' && citablePath(path)) {
+          const content = await read(path)
+          const paths = content === undefined ? undefined : firestoreSetup(content, prefix)
+          if (paths) {
+            files.set(path, content!)
+            named.push(...paths)
+          } else if (others.length < unparsedLimit) others.push(path)
+        }
         else if (entry.isFile() && (sourceExtension.test(path) || path.endsWith('.prisma') || supabaseSql(path) || postgresMigration.test(path) || /(?:^|\/)supabase\/migrations\/[^/]+\.sql$/i.test(path) || path === 'tsconfig.json' || path === 'jsconfig.json' || path === 'package.json' || path === 'composer.json' || laravelSource.test(path))) {
           const content = await read(path)
           if (content !== undefined) files.set(path, content)
@@ -133,6 +160,12 @@ export async function discover(root: string, diagnostics: Diagnostic[], fixedRoo
     } catch {
       diagnostics.push({ file: directory || '.', line: 1, message: 'Unable to list project directory' })
     }
+  }
+  // A non-default rules or index path named by firebase.json.
+  for (const path of named) {
+    if (files.has(path) || !citablePath(path)) continue
+    const content = await read(path)
+    if (content !== undefined) files.set(path, content)
   }
   return { root, others: others.sort((a, b) => a.localeCompare(b)), files: new Map([...files].sort(([a], [b]) => a.localeCompare(b))), config: new Map([...config].sort(([a], [b]) => a.localeCompare(b))) }
 }

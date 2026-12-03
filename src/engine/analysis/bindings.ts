@@ -5,6 +5,7 @@ import { Node, type BindingName, type BindingElement, type ArrayBindingPattern, 
 import { annotatedTransaction, prismaModule } from '../project/prisma.js'
 import { accessedKey, bindingSource, functionNode, importSite, references, staticKey, type FunctionNode } from '../project/syntax.js'
 import { postgresFactory } from '../project/stack.js'
+import { firebasePackage, requireSite } from '../firestore/modules.js'
 import { annotatedClient, exportedFactory, importedFactory } from '../project/supabase.js'
 import type { Walker } from './walker.js'
 import { joinValues } from './join.js'
@@ -24,6 +25,11 @@ export function identifier(walk: Walker, site: Node, frame: Frame): Frame[] {
   const specifier = importSite(site)
   if (specifier && prismaModule(site, specifier.module, walk.context.generated)) {
     return [settle(frame, { kind: 'external', module: '@prisma/client', name: specifier.name })]
+  }
+  if (walk.context.firestore && !specifier) {
+    // `const { getFirestore } = require('firebase-admin/firestore')` reads like an import.
+    const required = requireSite(site)
+    if (required && firebasePackage(required.module)) return [settle(frame, { kind: 'external', ...required })]
   }
   const rawFactory = walk.context.postgres && importedFactory(site, postgresFactory)
   const drizzle = walk.context.drizzle && importedFactory(site, drizzleFactory)

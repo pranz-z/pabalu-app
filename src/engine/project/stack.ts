@@ -1,4 +1,4 @@
-import type { Project } from 'ts-morph'
+import { Node, SyntaxKind, type Project } from 'ts-morph'
 import type { StackDetection } from '../../shared/index.js'
 import { postgresMigration, supabaseSql } from '../supabase/files.js'
 import { location } from './compiler.js'
@@ -13,12 +13,18 @@ export function postgresFactory(module?: string, name?: string, construct?: bool
   if (module === '@neondatabase/serverless' && name === 'neon' && construct !== true) return 'neon'
 }
 
+/** Firestore's own modules. `firebase` alone is not Firestore: many apps use it only for Auth or Hosting. */
+export function firestoreModule(name: string) {
+  return name === 'firebase/firestore' || name === 'firebase/firestore/lite' || name === 'firebase-admin/firestore' || name === '@google-cloud/firestore'
+}
+
 export function drizzleModule(name: string) {
   return name === 'drizzle-orm' || name.startsWith('drizzle-orm/')
 }
 
 function packageStack(name: string): Id | undefined {
   if (drizzleModule(name)) return 'drizzle'
+  if (firestoreModule(name)) return 'firestore'
   if (name === 'next' || name.startsWith('next/')) return 'nextjs'
   if (name === 'prisma' || name === '@prisma/client' || name.startsWith('@prisma/client/')) return 'prisma'
   if (supabaseModule(name)) return 'supabase'
@@ -62,18 +68,29 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
       const module = item.getModuleSpecifierValue()
       if (module && !item.isTypeOnly()) add(packageStack(module), { ...location(item), kind: 'import', detail: module })
     }
+    // `admin.firestore()` on the `firebase-admin` default or namespace import is Firestore; the package alone is not.
+    const admin = new Set(source.getImportDeclarations().filter(item => item.getModuleSpecifierValue() === 'firebase-admin' && !item.isTypeOnly())
+      .flatMap(item => [item.getDefaultImport()?.getText(), item.getNamespaceImport()?.getText()]).filter((name): name is string => !!name))
+    if (admin.size) for (const access of source.getDescendantsOfKind(SyntaxKind.PropertyAccessExpression)) {
+      const call = access.getParent()
+      if (access.getName() === 'firestore' && admin.has(access.getExpression().getText()) && Node.isCallExpression(call) && call.getExpression() === access) {
+        add('firestore', { ...location(call), kind: 'import', detail: 'firebase-admin' })
+      }
+    }
   }
   for (const file of files.keys()) {
     const at = { file, line: 1, detail: file }
     if (/^drizzle\.config\.(?:ts|js|mjs|cjs)$/.test(file)) add('drizzle', { ...at, kind: 'config' })
     if (/^next\.config\.[cm]?[jt]s$/i.test(file)) add('nextjs', { ...at, kind: 'config' })
     if (file.endsWith('.prisma')) add('prisma', { ...at, kind: 'schema' })
+    if (/(?:^|\/)firestore\.rules$/.test(file)) add('firestore', { ...at, kind: 'schema' })
+    if (/(?:^|\/)firestore\.indexes\.json$/.test(file)) add('firestore', { ...at, kind: 'config' })
     if (supabaseSql(file)) add('supabase', { ...at, kind: 'schema' })
     if (postgresMigration.test(file)) {
       for (const id of ['pg', 'neon'] as const) if (found.has(id)) add(id, { ...at, kind: 'schema' })
     }
   }
-  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'laravel'] as const).flatMap(id => {
+  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'laravel'] as const).flatMap(id => {
     const evidence = found.get(id)
     return evidence ? [{ id, evidence }] : []
   })

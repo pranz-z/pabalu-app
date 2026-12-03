@@ -143,3 +143,27 @@ test('NextAuth emits one provider unknown per feature and retains session callba
   }
   expect(features.find(item => item.name === 'session')?.unknowns).toEqual([])
 })
+
+test('reading the session runs session callbacks and the session event, not sign-in events', async () => {
+  const { features } = await scan(`
+    import { auth, signIn } from './auth'
+    export async function login() { return signIn('google') }
+    export async function session() { return auth() }
+  `, {
+    'auth.ts': `import NextAuth from 'next-auth'
+      import { db } from './db'
+      export const { auth, signIn } = NextAuth({
+        providers: [],
+        events: {
+          createUser: async () => { await db.record.update({ where: { id: '1' }, data: {} }) },
+          session: async () => { await db.record.findFirst() },
+        },
+        callbacks: { session({ session }) { return session } },
+      })`,
+  })
+  const session = features.find(item => item.name === 'session')!
+  expect(session.writes).toEqual([])
+  expect(session.reads).toEqual(['Record'])
+  const login = features.find(item => item.name === 'login')!
+  expect(login.writes.map(item => item.op)).toEqual(['update'])
+})
