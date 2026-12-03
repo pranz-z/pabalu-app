@@ -520,7 +520,9 @@ function auth(walk: Walker, boundary: NonNullable<Extract<Value,{kind:'external'
     if (!section) continue
     const fields = shape(section,frame)
     if (!fields) { walk.report(site,'Unresolved NextAuth ' + key,frame); continue }
-    for (const fn of fields.values()) {
+    for (const [name, fn] of fields) {
+      // Reading the session fires only the session event. Sign-in, sign-out and account events need a sign-in flow.
+      if (key === 'events' && boundary.key === 'auth' && name !== 'session') continue
       paths = walk.merge(site, paths.flatMap(path => path.kind !== 'next' ? [path] : [path, ...withDisplayFrame(path, display, displayFrames => walk.invoke(fn, [], site, clone(path, { displayFrames }), true)
         .map(result => ({ ...result, displayFrames: path.displayFrames })))]))
     }
