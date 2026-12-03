@@ -6,7 +6,7 @@ import { countOf, diagramSummary, featureName, featureStory, humanName, list, sc
 import { explainTeachingStep, preferredFeature } from '../src/explain/steps.js'
 import type { Feature, Location, Unknown } from '../src/shared/index.js'
 import { framesFor } from '../src/shared/index.js'
-import type { DocumentMemory, InspectorDock, ProjectDocument, ProjectView, ProjectViewId, SavedViewport } from '../src/shared/local.js'
+import type { DocumentMemory, InspectorDock, ProjectDocument, ProjectResume, ProjectView, ProjectViewId, SavedViewport } from '../src/shared/local.js'
 import { preset, type Settings } from '../src/shared/preferences.js'
 import { defaultToolsDock, maxNamedLayouts, toolDockWidths, workspaceTools, type PanelPlace, type SectionKey, type ToolsDock, type WorkspaceTool } from '../src/shared/appearance.js'
 import { useAppearance } from './appearance.js'
@@ -47,10 +47,16 @@ function documentTitle(document: ProjectDocument, features: Feature[]) {
   const feature = document.view === 'feature' && features.find(item => item.id === document.featureId)
   return feature ? featureName(feature) : viewTitles[document.view]
 }
-export function Workspace({ project, settings, save, onOpenProject, onConnectAgent, onExport, onRefresh, saving, onRescan, notices }: {
+export function Workspace({ project, settings, save, onOpenProject, onConnectAgent, onExport, onRefresh, saving, onRescan, notices, scanning, onPlace }: {
   project: ProjectView; settings: Settings; save: (settings: Settings) => void; onOpenProject?: () => void; onConnectAgent?: () => void; onExport?: () => void; onRefresh?: (id: string) => void; saving: boolean; onRescan?: (project: ProjectView) => void
   notices?: ReactNode
+  /** Set while the project is still being scanned. */
+  scanning?: { onCancel: () => void }
+  /** Reports where the user is, so a finished scan can open at the same place. */
+  onPlace?: (place: Pick<ProjectResume, 'view' | 'mode' | 'featureId'>) => void
 }) {
+  // A project still being scanned, or one stopped at the time limit, shows only what was traced.
+  const scanProgress = project.scanProgress
   const actions = useWorkspace(project, onRescan)
   // Views draw AI-read facts too, each marked. Every plan still goes to the server, which checks it against parser facts alone.
   const facts = useMemo(() => withAiFacts(project.facts, project.aiFacts ?? []), [project.facts, project.aiFacts])
@@ -227,6 +233,9 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
   }), [view, selection, supportingId, presentation, sequenceIndex, expanded, group, flowFile, openFolder, modelFocus])
 
   const libraryId = project.library?.id
+  useEffect(() => {
+    if (view !== 'settings') onPlace?.({ view, mode, ...(feature && { featureId: feature.id }) })
+  }, [view, mode, feature?.id])
   const savedStep = view === 'feature' && selection?.kind === 'step' ? selection.ids[0] : undefined
   useEffect(() => {
     if (!libraryId || view === 'settings') return
@@ -804,16 +813,22 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
         value={query} onChange={event => setQuery(event.currentTarget.value)} /></label>
       <div className="architecture-tree">
         {modular && <h2 className="tree-heading"><ChevronDown aria-hidden />Architecture</h2>}
-        {architecture.filter(item => !modular || item.label.toLowerCase().includes(query.toLowerCase().trim())).map(({ view: target, label, Icon }) =>
+        {architecture.filter(item => (!modular || item.label.toLowerCase().includes(query.toLowerCase().trim())) && !(scanProgress && item.view === 'review')).map(({ view: target, label, Icon }) =>
           <button key={target} aria-current={view === target ? 'page' : undefined} onClick={() => navigate(target)}><Icon aria-hidden />{label}{target === 'review' && <span className="count">{review.count}</span>}</button>)}
         {!modular && <button aria-current={view === 'unknowns' ? 'page' : undefined} onClick={() => navigate('unknowns')}><TriangleAlert aria-hidden />Unknowns <span className="count">{unknownCount}</span></button>}
       </div>
       <FeatureExplorer facts={facts} areas={system.areas} grouped={modular} query={query}
+        {...(scanProgress && { untraced: scanProgress.untraced, stopped: !!scanProgress.stopped })}
         current={view === 'feature' ? feature?.id : undefined} recent={feature?.id} onOpen={openFeature} />
       {compact && modular && shownDocuments.length > 0 && <details className="drawer-documents"><summary>Open documents</summary>
         {shownDocuments.map(item => <button key={documentKey(item)} onClick={() => navigate(item.view, item.featureId)}>{documentTitle(item, facts.features)}</button>)}</details>}
     </nav>
     <main className="content" id="workspace-content" tabIndex={-1}>
+      {scanProgress && <div className="scan-bar">
+        <p role="status">{(scanProgress.stopped ? 'Scan stopped at the 90-second limit' : 'Still scanning') + ' · ' + scanProgress.traced + ' of ' + scanProgress.total + ' features traced'}</p>
+        {scanning ? <button onClick={scanning.onCancel}>Cancel scan</button>
+          : scanProgress.stopped && libraryId && onRefresh && <button disabled={saving} onClick={() => onRefresh(libraryId)}><RotateCw aria-hidden />Scan again</button>}
+      </div>}
       {notices}
       {resumeError && <p className="banner warning" role="status">This project view could not be saved.</p>}
       {actions.error && <p className="app-message warning" role="alert">{actions.error}</p>}
