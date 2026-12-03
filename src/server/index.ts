@@ -36,6 +36,8 @@ interface Options {
   onPagesGone?: () => void
   userDir?: string
   github?: GitHub
+  /** For tests: the scan time limit, and a stop that acts like reaching it. */
+  scan?: { timeoutMs?: number; stopWhen?: (progress: { traced: number; total: number }) => boolean }
 }
 
 export async function openServer(options: Options) {
@@ -53,6 +55,9 @@ export async function openServer(options: Options) {
   let status: ScanStatus = { phase: 'idle' }
   let active: AbortController | undefined
   let snapshot: Snapshot | undefined
+  // What a running local folder scan has traced so far. Never a project anyone can edit, save or export.
+  let partialSnapshot: Snapshot | undefined
+  let revision = 0
   let store: ProjectStore | undefined
   let workspaceQueue = Promise.resolve()
   let libraryWriteFailed = false
@@ -74,12 +79,22 @@ export async function openServer(options: Options) {
     operations.signal.throwIfAborted()
     active?.abort()
     snapshot = undefined
+    partialSnapshot = undefined
     store = undefined
     const current = new AbortController()
     active = current
     status = { phase: 'scanning', message: reuse ? 'Opening project...' : 'Finding project files...' }
     const progress = (message: string) => {
-      if (active === current) status = { phase: 'scanning', message }
+      if (active === current && status.phase === 'scanning') status = { ...status, message }
+    }
+    const partial = {
+      onUpdate: (next: Snapshot) => {
+        if (active !== current || status.phase !== 'scanning') return
+        partialSnapshot = next
+        const { traced, total } = next.project.scanProgress!
+        status = { phase: 'scanning', message: status.message, revision: ++revision, progress: { traced, total } }
+      },
+      ...(options.scan?.stopWhen && { stopWhen: options.scan.stopWhen }),
     }
     async function open(): Promise<{ result: Snapshot; entry: ProjectSource }> {
       const root = typeof source === 'string' ? await resolveRoot(source) : undefined
@@ -103,13 +118,28 @@ export async function openServer(options: Options) {
       }
 
       progress('Finding project files...')
-      const result = typeof source === 'string' ? await scanFolder(root!, progress, current.signal, true)
+      // Only a local folder shows its project while it is traced. Samples keep their own flow.
+      const result = typeof source === 'string' ? await scanFolder(root!, progress, current.signal, true,
+        { ...(options.scan?.timeoutMs && { timeoutMs: options.scan.timeoutMs }), ...(entry.kind === 'folder' && { partial }) })
         : await scanRepository(github, source, signIn, progress, current.signal)
       result.project.scannedAt = new Date().toISOString()
       return { result, entry }
     }
     const scan = open().then(async ({ result, entry }) => {
       if (active !== current) return
+      partialSnapshot = undefined
+      // A scan stopped at the time limit stays read-only: it is listed in the library but never saved or checked.
+      if (result.project.scanProgress) {
+        try {
+          const { id, resume } = await library.remember(result.project.name, entry)
+          result.project.library = { id, resume }
+          libraryWriteFailed = false
+        } catch { libraryWriteFailed = true }
+        if (active !== current) return
+        snapshot = result
+        status = { phase: 'ready', project: result.project }
+        return
+      }
       let nextStore: ProjectStore | undefined
       if (entry.kind === 'sample' && entry.edition) {
         await attachAiFacts(result)
@@ -143,6 +173,7 @@ export async function openServer(options: Options) {
       status = { phase: 'ready', project: result.project }
     }, (error: Error) => {
       if (active !== current) return
+      partialSnapshot = undefined
       const fallback = typeof source === 'string'
         ? 'The scan could not finish. Check that the folder is readable and try again.'
         : 'The GitHub scan could not finish. Try opening the repository again.'
@@ -196,6 +227,7 @@ export async function openServer(options: Options) {
         const state: LocalState = { settings, scan: status, hasPath: !!options.path, folder: basename(options.cwd) || options.cwd, githubConfigured: github.configured, projects, libraryUnavailable }
         json(200, state)
       } else if ((method === 'GET' && path === '/api/review') || (method === 'POST' && path === '/api/review/accept')) {
+        if (snapshot?.project.scanProgress) throw new HttpError(409, 'Wait for the scan to finish before reviewing.')
         json(200,await reviewRoute(req,method === 'POST',snapshot,preferencesFile))
       } else if (method === 'GET' && path === '/api/mcp') {
         const folder = snapshot && !snapshot.project.readOnly && resolve(snapshot.root) !== resolve(options.sample) ? snapshot.root : undefined
@@ -258,6 +290,7 @@ export async function openServer(options: Options) {
         if (status.phase === 'scanning') {
           active?.abort()
           active = undefined
+          partialSnapshot = undefined
           status = { phase: 'idle' }
         }
         json(200, status)
@@ -299,8 +332,12 @@ export async function openServer(options: Options) {
           workspaceQueue = work.then(() => {}, () => {})
           json(200, await work)
         }
+      } else if (method === 'GET' && path === '/api/scan/partial') {
+        if (!partialSnapshot || status.phase !== 'scanning') throw new HttpError(404, 'No scan is reporting its project.')
+        json(200, partialSnapshot.project)
       } else if (method === 'GET' && path === '/api/export') {
         if (!snapshot) throw new HttpError(404, 'Open a project before exporting.')
+        if (snapshot.project.scanProgress) throw new HttpError(409, 'Wait for the scan to finish before exporting.')
         const html = renderHtml(options.assets, { mode: 'export', project: exportView(snapshot), appearance: await appearance.read() })
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Disposition': 'attachment; filename="pabalu.html"' })
         res.end(html)
@@ -308,7 +345,7 @@ export async function openServer(options: Options) {
         const query = new URLSearchParams(queryIndex === -1 ? '' : raw.slice(queryIndex + 1))
         const id = query.get('id') ?? ''
         const line = query.get('line') ?? ''
-        const snippet = /^\d{1,9}$/.test(line) && snapshotSnippet(snapshot, id, Number(line))
+        const snippet = /^\d{1,9}$/.test(line) && snapshotSnippet(snapshot ?? partialSnapshot, id, Number(line))
         if (!snippet) throw new HttpError(404, 'This source snippet is unavailable.')
         json(200, snippet)
       } else {
