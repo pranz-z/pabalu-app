@@ -36,6 +36,9 @@ export type Value =
   | { kind: 'postgres'; mode: 'pool' | 'client' | 'http' }
   | { kind: 'postgres-query'; site: Node; effects: import('../supabase/effects.js').QueryEffects }
   | { kind: 'supabase'; ref: import('./supabase.js').Ref }
+  | { kind: 'firestore'; transaction?: boolean }
+  | { kind: 'firestore-ref'; path?: string[]; doc: boolean; group?: string; site: Node }
+  | { kind: 'firestore-batch'; queued: { model: string; op: string; site: Node }[] }
   | { kind: 'method'; receiver: Value; name: string }
   | { kind: 'promise'; value: Value; rejected?: boolean; terminator?: string; writes: ReadonlySet<string> }
 
@@ -108,7 +111,8 @@ export function capabilities(value: Value, frame: Frame, seen = new Set<Value>()
   seen.add(value)
   if (value.kind === 'alternatives') return value.items.some(item => capabilities(item,frame,seen))
   if (value.kind === 'promise') return capabilities(value.value,frame,seen)
-  if (value.kind === 'drizzle' || value.kind === 'client' || value.kind === 'delegate' || value.kind === 'operation' || value.kind === 'supabase' || value.kind === 'postgres' || value.kind === 'postgres-query') return true
+  if (value.kind === 'drizzle' || value.kind === 'client' || value.kind === 'delegate' || value.kind === 'operation' || value.kind === 'supabase' || value.kind === 'postgres' || value.kind === 'postgres-query' ||
+    value.kind === 'firestore' || value.kind === 'firestore-ref' || value.kind === 'firestore-batch') return true
   if (value.kind === 'external') return !!value.risk || factoryExport(value.module, value.name) || !!postgresFactory(value.module, value.name)
   if (value.kind === 'method') return capabilities(value.receiver, frame, seen)
   if (value.kind === 'fn' && (value.closure?.size || value.receiver || value.bound?.length)) {

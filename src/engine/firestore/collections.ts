@@ -7,8 +7,8 @@ import { firebasePaths, readIndexes, readRules } from './rules.js'
 /** Modules whose exported functions build or run Firestore references (the web SDK's function style). */
 export const webModules = new Set(['firebase/firestore', 'firebase/firestore/lite'])
 const adminModules = new Set(['firebase-admin/firestore', '@google-cloud/firestore'])
-const refMethods = new Set(['collection', 'doc', 'collectionGroup'])
-const queryMethods = new Set(['where', 'orderBy', 'limit', 'limitToLast', 'startAt', 'startAfter', 'endAt', 'endBefore', 'offset', 'select', 'withConverter'])
+export const refMethods = new Set(['collection', 'doc', 'collectionGroup'])
+export const queryMethods = new Set(['where', 'orderBy', 'limit', 'limitToLast', 'startAt', 'startAfter', 'endAt', 'endBefore', 'offset', 'select', 'withConverter'])
 const writeFunctions = new Set(['addDoc', 'setDoc', 'updateDoc'])
 const writeMethods = new Set(['add', 'set', 'update', 'create'])
 

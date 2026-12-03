@@ -3,6 +3,7 @@ import { annotatedTransaction, prismaModule } from '../project/prisma.js'
 import { annotatedClient, factoryReference, usesSupabase } from '../project/supabase.js'
 import { importedFactory } from '../project/supabase.js'
 import { drizzleFactory } from '../drizzle/client.js'
+import { firestoreFactoryCall } from '../firestore/client.js'
 import { chainMethods } from '../analysis/supabase-methods.js'
 import { accessedKey, bindingSource, functionNode, importSite, isWriteOperator, references, staticKey, unwrap } from '../project/syntax.js'
 
@@ -150,6 +151,7 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>, {
         if (Node.isAwaitExpression(node)) node = unwrap(node.getExpression())
         if (supabase && Node.isParameterDeclaration(node) && annotatedClient(node)) return { found: true, seen }
         if (Node.isCallExpression(node) && importedFactory(node.getExpression(),drizzleFactory)) return { found: true, seen }
+        if (firestoreFactoryCall(node)) return { found: true, seen }
         if (supabase && (Node.isCallExpression(node) || Node.isNewExpression(node)) && factoryReference(node.getExpression())) return { found: true, seen }
         if (Node.isParameterDeclaration(node) &&
             (transactionParameters.has(node) || annotatedTransaction(node,generated))) return { found: true, seen }
