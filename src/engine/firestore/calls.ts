@@ -1,5 +1,7 @@
 import type { Node } from 'ts-morph'
 import type { Walker } from '../analysis/walker.js'
+import { transactionDisplay } from '../analysis/queries.js'
+import { withDisplayFrame } from '../analysis/teaching.js'
 import { alternatives, clone, data, external, promise, properties, settle, unknown, type Frame, type Value } from '../analysis/values.js'
 import { firestoreDataFree, firestoreFactory } from './client.js'
 import { queryMethods, refMethods, staticRef, webModules } from './collections.js'
@@ -71,7 +73,7 @@ function targets(walk: Walker, ref: Value, site: Node, frame: Frame): string[] {
   const paths = walk.context.firestore?.paths ?? new Map<string, string>()
   if (ref.group) {
     const found = [...paths].filter(([path]) => path.split('/').at(-1) === ref.group).map(([, model]) => model)
-    if (!found.length) walk.reportData(site, `Pabalu found the collection group ${ref.group} only while tracing`, frame)
+    if (!found.length) walk.reportData(site, 'Cannot resolve the Firestore collection', frame)
     return found
   }
   const path = ref.path!.slice(0, ref.doc ? -1 : undefined).join('/')
@@ -80,35 +82,84 @@ function targets(walk: Walker, ref: Value, site: Node, frame: Frame): string[] {
   return model ? [model] : []
 }
 
-/** Runs a read or a write on references. A running call gives a promise of data and, where failures are caught, a rejected one. */
-function run(walk: Walker, refs: Value[], op: string, site: Node, frame: Frame, listen = false): Frame[] {
+type Effect = [ref: Value, op: string]
+const each = (refs: Value[], op: string) => refs.map((ref): Effect => [ref, op])
+
+/** Records reads (`op` "read") and writes on references. */
+function record(walk: Walker, effects: Effect[], site: Node, frame: Frame) {
   walk.covered.add(site)
   walk.queryCalls.add(site)
-  const failure = frame.capture && !listen ? clone(frame) : undefined
-  for (const ref of refs.flatMap(item => alternatives(item))) {
+  for (const [item, op] of effects) for (const ref of alternatives(item)) {
     for (const model of targets(walk, ref, site, frame)) {
       if (op === 'read') walk.flow.read(site, model, ref.kind === 'firestore-ref' && ref.doc ? 'findUnique' : 'findMany', frame)
       else walk.flow.write(site, model, op, frame)
     }
   }
+}
+
+/** Runs reads and writes. A running call gives a promise of data and, where failures are caught, a rejected one. A listener gives data. */
+function run(walk: Walker, effects: Effect[], site: Node, frame: Frame, listen = false): Frame[] {
+  const failure = frame.capture && !listen ? clone(frame) : undefined
+  record(walk, effects, site, frame)
   if (listen) return [settle(frame, data)]
   const result: Frame[] = [{ ...frame, value: promise(frame, data) }]
   if (failure) result.push({ ...failure, predecessors: frame.predecessors, value: promise(failure, external, true) })
   return result
 }
 
+/** Walks a transaction callback with the transaction value, inside a transaction step. */
+function transaction(walk: Walker, callback: Value | undefined, site: Node, frame: Frame, observe: boolean): Frame[] {
+  walk.covered.add(site)
+  const display = transactionDisplay(walk, site, 'runTransaction', frame)
+  if (callback?.kind !== 'fn') {
+    walk.reportData(site, 'Cannot resolve the Firestore transaction callback', frame)
+    return [settle(frame, unknown)]
+  }
+  return withDisplayFrame(frame, display, displayFrames =>
+    walk.invoke(callback, [{ kind: 'firestore', transaction: true }], site, { ...frame, displayFrames }, observe)
+      .map(path => ({ ...path, displayFrames: frame.displayFrames })))
+}
+
+function newBatch(walk: Walker, site: Node, frame: Frame): Frame[] {
+  walk.covered.add(site)
+  const batch: Value = { kind: 'firestore-batch', site }
+  frame.objects.set(batch, new Map())
+  return [settle(frame, batch)]
+}
+
+/** `set`, `update`, `delete` and `create` on a batch queue a write; `commit()` runs them all at once. */
+function batchCall(walk: Walker, batch: Extract<Value, { kind: 'firestore-batch' }>, name: string, args: Value[], site: Node, frame: Frame): Frame[] {
+  walk.covered.add(site)
+  const queued = frame.objects.get(batch) ?? new Map<string, Value>()
+  const write = adminWrites.get(name)
+  if (write && name !== 'add') {
+    const op = name === 'set' && merges(args[2], frame) ? 'update' : write
+    frame.objects.set(batch, new Map(queued).set(queued.size + ':' + op, args[0] ?? unknown))
+    return [settle(frame, batch)]
+  }
+  if (name === 'commit') {
+    frame.objects.set(batch, new Map())
+    // Each queued write happens here, in the order it was queued.
+    return run(walk, [...queued].map(([key, ref]): Effect => [ref, key.slice(key.indexOf(':') + 1)]), site, frame)
+  }
+  walk.reportData(site, 'Unknown Firestore method ' + name, frame)
+  return [settle(frame, unknown)]
+}
+
 /** A call to a Firestore function or constructor: the handle, a reference, or a value that only builds data. */
-export function firestoreFunction(walk: Walker, target: Value, args: Value[], site: Node, frame: Frame, construct: boolean): Frame[] | undefined {
+export function firestoreFunction(walk: Walker, target: Value, args: Value[], site: Node, frame: Frame, construct: boolean, observe: boolean): Frame[] | undefined {
   if (target.kind !== 'external' || !target.module) return
   if (firestoreFactory(target.module, target.name, construct)) {
     walk.covered.add(site)
     return [settle(frame, { kind: 'firestore' })]
   }
   if (!webModules.has(target.module) || !target.name) return
-  if (webReads.has(target.name)) return run(walk, args.slice(0, 1), 'read', site, frame)
-  if (target.name === 'onSnapshot') return run(walk, args.slice(0, 1), 'read', site, frame, true)
+  if (webReads.has(target.name)) return run(walk, each(args.slice(0, 1), 'read'), site, frame)
+  if (target.name === 'runTransaction') return transaction(walk, args[1], site, frame, observe)
+  if (target.name === 'writeBatch') return newBatch(walk, site, frame)
+  if (target.name === 'onSnapshot') return run(walk, each(args.slice(0, 1), 'read'), site, frame, true)
   const write = webWrites.get(target.name)
-  if (write) return run(walk, args.slice(0, 1), write === 'upsert' && merges(args[2], frame) ? 'update' : write, site, frame)
+  if (write) return run(walk, each(args.slice(0, 1), write === 'upsert' && merges(args[2], frame) ? 'update' : write), site, frame)
   if (refMethods.has(target.name)) {
     walk.covered.add(site)
     return [settle(frame, reference(target.name, args[0], args.slice(1), site))]
@@ -138,22 +189,34 @@ export function firestoreMember(walk: Walker, receiver: Store, key: string | und
 }
 
 /** A method called on the handle or a reference, in the Admin SDK's chain style. */
-export function firestoreMethod(walk: Walker, receiver: Store, name: string, args: Value[], site: Node, frame: Frame): Frame[] {
+export function firestoreMethod(walk: Walker, receiver: Store, name: string, args: Value[], site: Node, frame: Frame, observe: boolean): Frame[] {
   walk.covered.add(site)
-  if (receiver.kind !== 'firestore-batch' && refMethods.has(name) && (receiver.kind === 'firestore' || name !== 'collectionGroup')) {
+  if (receiver.kind === 'firestore-batch') return batchCall(walk, receiver, name, args, site, frame)
+  if (receiver.kind === 'firestore' && receiver.transaction) {
+    if (name === 'get') return run(walk, each(args.slice(0, 1), 'read'), site, frame)
+    if (name === 'getAll') return run(walk, each(args.filter(arg => arg.kind !== 'object'), 'read'), site, frame)
+    const write = adminWrites.get(name)
+    if (write && name !== 'add') {
+      record(walk, each(args.slice(0, 1), name === 'set' && merges(args[2], frame) ? 'update' : write), site, frame)
+      return [settle(frame, receiver)]
+    }
+  }
+  if (refMethods.has(name) && (receiver.kind === 'firestore' || name !== 'collectionGroup')) {
     return [settle(frame, reference(name, receiver, args, site))]
   }
   if (receiver.kind === 'firestore-ref') {
     // `count()` and `aggregate()` give a query whose `get()` reads the same collection.
     if (queryMethods.has(name) || name === 'count' || name === 'aggregate') return [settle(frame, receiver)]
-    if (name === 'get' || name === 'stream') return run(walk, [receiver], 'read', site, frame)
-    if (name === 'onSnapshot') return run(walk, [receiver], 'read', site, frame, true)
+    if (name === 'get' || name === 'stream') return run(walk, each([receiver], 'read'), site, frame)
+    if (name === 'onSnapshot') return run(walk, each([receiver], 'read'), site, frame, true)
     const write = adminWrites.get(name)
-    if (write) return run(walk, [receiver], write === 'upsert' && name === 'set' && merges(args[1], frame) ? 'update' : write, site, frame)
+    if (write) return run(walk, each([receiver], write === 'upsert' && name === 'set' && merges(args[1], frame) ? 'update' : write), site, frame)
   }
-  if (receiver.kind === 'firestore') {
-    if (name === 'getAll') return run(walk, args.filter(arg => arg.kind !== 'object'), 'read', site, frame)
-    if (name === 'recursiveDelete') return run(walk, args.slice(0, 1), 'delete', site, frame)
+  if (receiver.kind === 'firestore' && !receiver.transaction) {
+    if (name === 'runTransaction') return transaction(walk, args[0], site, frame, observe)
+    if (name === 'batch') return newBatch(walk, site, frame)
+    if (name === 'getAll') return run(walk, each(args.filter(arg => arg.kind !== 'object'), 'read'), site, frame)
+    if (name === 'recursiveDelete') return run(walk, each(args.slice(0, 1), 'delete'), site, frame)
   }
   walk.reportData(site, unfollowed.get(name) ?? 'Unknown Firestore method ' + name, frame)
   return [settle(frame, unknown)]

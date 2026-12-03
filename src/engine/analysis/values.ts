@@ -38,7 +38,8 @@ export type Value =
   | { kind: 'supabase'; ref: import('./supabase.js').Ref }
   | { kind: 'firestore'; transaction?: boolean }
   | { kind: 'firestore-ref'; path?: string[]; doc: boolean; group?: string; site: Node }
-  | { kind: 'firestore-batch'; queued: { model: string; op: string; site: Node }[] }
+  // Its queued writes live in `frame.objects`, so each path keeps its own queue.
+  | { kind: 'firestore-batch'; site: Node }
   | { kind: 'method'; receiver: Value; name: string }
   | { kind: 'promise'; value: Value; rejected?: boolean; terminator?: string; writes: ReadonlySet<string> }
 
