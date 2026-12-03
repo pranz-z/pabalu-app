@@ -130,6 +130,8 @@ export interface Field extends Location {
   default?: string
   mappedName?: string
   ai?: AiMark
+  /** Where a Firestore field was seen, since Firestore has no schema. */
+  seen?: 'code' | 'index'
 }
 
 export interface Model extends Location {
@@ -138,6 +140,8 @@ export interface Model extends Location {
   fields: Field[]
   mappedName?: string
   ai?: AiMark
+  /** A Firestore collection: no schema, fields are only those seen. */
+  store?: 'firestore'
 }
 
 export interface Relation extends Location {

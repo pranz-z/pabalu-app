@@ -13,6 +13,7 @@ import { readPipeline } from './pipeline/index.js'
 import { accessedKey, importSite } from './project/syntax.js'
 import { readSchema } from './schema/index.js'
 import { readDrizzleSchema } from './drizzle/schema.js'
+import { readFirestore } from './firestore/collections.js'
 import { readSupabase } from './supabase/catalog.js'
 import { detectStack } from './project/stack.js'
 import { createSweep } from './sweep/index.js'
@@ -181,9 +182,11 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
     models.push(...drizzle.models)
     possibleRelations.push(...drizzle.possibleLinks)
   }
+  const firestore = enabled.has('firestore') ? readFirestore(project, files, diagnostics, new Set(models.map(model => model.name))) : undefined
+  if (firestore) models.push(...firestore.models)
   const laravel = enabled.has('laravel') ? scanLaravel(files, diagnostics, new Set(models.map(model => model.name))) : undefined
-  const declaredRelations = [...prisma.declaredRelations, ...supabase.relations, ...(postgres?.relations ?? []), ...(drizzle?.relations ?? [])]
-  const schemaFiles = [...prisma.schemaFiles, ...supabase.schemaFiles, ...(postgres?.schemaFiles ?? []), ...(drizzle?.schemaFiles ?? [])]
+  const declaredRelations = [...prisma.declaredRelations, ...supabase.relations, ...(postgres?.relations ?? []), ...(drizzle?.relations ?? []), ...(firestore?.relations ?? [])]
+  const schemaFiles = [...prisma.schemaFiles, ...supabase.schemaFiles, ...(postgres?.schemaFiles ?? []), ...(drizzle?.schemaFiles ?? []), ...(firestore?.schemaFiles ?? [])]
   const schemaHashes = { ...prisma.symbolHashes, ...supabase.symbolHashes, ...postgres?.symbolHashes, ...drizzle?.symbolHashes }
   const { entries, pages, symbolHashes } = discoverEntries(project)
   const analysis = context(project, prisma.models, generated, supabase, enabled.has('supabase'), postgres)
