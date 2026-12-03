@@ -52,3 +52,8 @@ test('a limit before the skeleton is still an error', async () => {
   await expect(scan.scanFolder(root, undefined, undefined, false, { timeoutMs: 1, partial: { onUpdate: () => {} } }))
     .rejects.toThrow('The scan took too long. Try opening a smaller folder.')
 }, 60_000)
+
+test('a bare number as the options is refused, so a caller can\'t lose its time limit', async () => {
+  const root = fixture(largeProjectFiles())
+  await expect(scan.scanFolder(root, undefined, undefined, false, 600_000 as never)).rejects.toThrow('scanFolder options must be an object')
+}, 60_000)

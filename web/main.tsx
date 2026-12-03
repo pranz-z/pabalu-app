@@ -5,6 +5,7 @@ import '@xyflow/react/dist/style.css'
 import './style.css'
 import './workbench.css'
 import type { LocalState, ProjectResume, ProjectView, ScanStatus } from '../src/shared/local.js'
+import { visiblePartial } from './scanProgress.js'
 import { defaults, type Settings } from '../src/shared/preferences.js'
 import { api, ApiError, bootstrap, downloadExport, stayConnected } from './api.js'
 import { ProjectLibrary, ProjectPicker, type ProjectChoice } from './Onboarding.js'
@@ -31,11 +32,13 @@ function LocalApp() {
   const shouldPoll = (state: LocalState) => state.scan.phase === 'scanning'
   const poll = !state || shouldPoll(state)
   // The project a running scan has traced so far, fetched when the scan reports a new revision.
-  const [partial, setPartial] = useState<{ revision: number; project: ProjectView }>()
+  const [kept, setPartial] = useState<{ revision: number; project: ProjectView }>()
+  const partial = visiblePartial(state?.scan, kept)
   const revision = state?.scan.phase === 'scanning' ? state.scan.revision : undefined
   useEffect(() => {
     if (revision === undefined) {
-      if (state?.scan.phase !== 'scanning') setPartial(undefined)
+      // A scan with no update yet is a new one: drop the previous scan's partial project.
+      setPartial(undefined)
       if (state && state.scan.phase !== 'scanning' && state.scan.phase !== 'ready') carryFor.current = undefined
       return
     }

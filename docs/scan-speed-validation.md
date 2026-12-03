@@ -61,7 +61,7 @@ The browser check `test/partial-browser.mjs` covers what the user sees:
 
 ## Tests
 
-`npm run check`: 75 of 75 test files and 643 of 643 tests passed. One earlier run had a single Windows `EPERM` while deleting a fixture folder in `test/partial-server.test.ts`; that test passed 4 of 4 times alone and the full rerun was green.
+`npm run check`: 76 of 76 test files and 648 of 648 tests passed, after the final review fixes. One earlier run had a single Windows `EPERM` while deleting a fixture folder in `test/partial-server.test.ts`; that test passed 4 of 4 times alone and the full rerun was green.
 
 Browser scripts, each run against this branch's build, and against main's build where a result needed comparing:
 
