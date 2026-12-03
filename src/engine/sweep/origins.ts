@@ -6,7 +6,14 @@ import { drizzleFactory } from '../drizzle/client.js'
 import { chainMethods } from '../analysis/supabase-methods.js'
 import { accessedKey, bindingSource, functionNode, importSite, isWriteOperator, references, staticKey, unwrap } from '../project/syntax.js'
 
-export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
+export interface OriginOptions {
+  /** Nodes one capability search may visit before it gives up and assumes a capability. */
+  searchLimit?: number
+  /** Skip nodes an earlier search of the same feature proved can't reach a capability. */
+  reuse?: boolean
+}
+
+export function buildOrigins(project: Project, generated: ReadonlySet<string>, { searchLimit = 30_000, reuse = true }: OriginOptions = {}) {
   const assignments = new Map<Node, Node[]>()
   const argumentsByParameter = new Map<Node, {call:Node; argument:Node}[]>()
   const members = new Map<string, Node[]>()
@@ -97,26 +104,60 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
       return found
     }
 
+    // Nodes a finished search proved can't reach a capability, per contents flag. Within one entry every
+    // input to a search is fixed, so their answer holds for any later search. `size` bounds how many
+    // nodes a search from them visits: what that search visited plus what it skipped in turn.
+    const cleared = [new Map<Node, { search: number; size: number }>(), new Map<Node, { search: number; size: number }>()]
+    const stats = { skipped: 0, reruns: 0 }
+    let searches = 0
+
     function traceCapability(start: Node, contents: boolean) {
+      if (!reuse) return search(start, contents).found
+      const known = cleared[contents ? 1 : 0]
+      const skipped = new Set<number>()
+      let bound = 0
+      const first = search(start, contents, node => {
+        const earlier = known.get(node)
+        if (!earlier) return false
+        stats.skipped++
+        if (!skipped.has(earlier.search)) {
+          skipped.add(earlier.search)
+          bound += earlier.size
+        }
+        return true
+      })
+      if (first.found) return true
+      // Skipping can hide that the full search would have reached its limit. Only when what was
+      // visited plus every skipped search's bound stays under the limit is the answer certain.
+      if (first.seen.size + bound >= searchLimit) {
+        stats.reruns++
+        return search(start, contents).found
+      }
+      const proof = { search: searches++, size: first.seen.size + bound }
+      for (const node of first.seen) known.set(node, proof)
+      return false
+    }
+
+    function search(start: Node, contents: boolean, skip: (node: Node) => boolean = () => false) {
       const seen = new Set<Node>()
       const pending = [start]
-      while (pending.length && seen.size < 30_000) {
+      while (pending.length && seen.size < searchLimit) {
         let node = unwrap(pending.pop()!)
-        if (seen.has(node)) continue
+        if (seen.has(node) || skip(node)) continue
         seen.add(node)
         // Awaiting a builder gives its result. The builder itself is a capability.
         const awaited = Node.isAwaitExpression(node)
         if (Node.isAwaitExpression(node)) node = unwrap(node.getExpression())
-        if (supabase && Node.isParameterDeclaration(node) && annotatedClient(node)) return true
-        if (Node.isCallExpression(node) && importedFactory(node.getExpression(),drizzleFactory)) return true
-        if (supabase && (Node.isCallExpression(node) || Node.isNewExpression(node)) && factoryReference(node.getExpression())) return true
+        if (supabase && Node.isParameterDeclaration(node) && annotatedClient(node)) return { found: true, seen }
+        if (Node.isCallExpression(node) && importedFactory(node.getExpression(),drizzleFactory)) return { found: true, seen }
+        if (supabase && (Node.isCallExpression(node) || Node.isNewExpression(node)) && factoryReference(node.getExpression())) return { found: true, seen }
         if (Node.isParameterDeclaration(node) &&
-            (transactionParameters.has(node) || annotatedTransaction(node,generated))) return true
+            (transactionParameters.has(node) || annotatedTransaction(node,generated))) return { found: true, seen }
         if (Node.isNewExpression(node)) {
           const target = node.getExpression()
           const imported = importSite(target)
-          if (imported?.name === 'PrismaClient' && prismaModule(target,imported.module,generated)) return true
-          if (!imported && /(?:^|\.)PrismaClient$/.test(target.getText()) && !references(target).length) return true
+          if (imported?.name === 'PrismaClient' && prismaModule(target,imported.module,generated)) return { found: true, seen }
+          if (!imported && /(?:^|\.)PrismaClient$/.test(target.getText()) && !references(target).length) return { found: true, seen }
           pending.push(...references(target).filter(decl => Node.isVariableDeclaration(decl)))
           if (contents) pending.push(...node.getArguments(), ...references(target))
         } else if (Node.isCallExpression(node)) {
@@ -167,7 +208,7 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
         pending.push(...(assignments.get(node) ?? []), ...argumentsFor(node,inScope))
         if (contents) pending.push(...(propertyWrites.get(node) ?? []))
       }
-      return pending.length > 0
+      return { found: pending.length > 0, seen }
     }
 
     // States a finished search proved can't reach a capability, per unreachable set. Within one entry
@@ -263,7 +304,7 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>) {
       return false
     }
 
-    return { capability, reachesThroughCallback }
+    return { capability, reachesThroughCallback, stats: () => ({ ...stats }) }
   }
 
   function memberDeclarations(node: Node) {

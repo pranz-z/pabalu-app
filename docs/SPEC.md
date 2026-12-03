@@ -183,6 +183,8 @@ Pabalu opens in its own window through installed Chrome or Edge, with a separate
 
 A folder with no app or schema at its top is not analyzed as an app: it shows the apps found inside it.
 
+While a local folder is scanned, the workspace opens read-only as soon as its tables, pages, infrastructure and pipeline are known. Features appear as they are traced, under a "Still scanning · N of M features traced" bar with Cancel. Entries not traced yet are listed apart as "Not traced yet" and can't be opened, so an untraced entry never reads as one with no effects. A scan that reaches the 90-second limit after that point keeps what finished: the bar says "Scan stopped at the 90-second limit", untraced entries say "Not traced (scan stopped)", and "Scan again" starts a new scan. A stopped scan stays read-only: it is not saved as the project's scan, its AI-read facts are not checked, and export and review wait for a full scan. The view and feature the user had open carry over when a scan finishes. GitHub repositories, the samples, saved scans, the CLI and MCP keep the all-or-error behavior.
+
 ## GitHub
 
 - GitHub App device flow, client ID from configuration, no client secret, refresh without a secret. With no client ID, the button explains that login isn't configured and guest still works.
