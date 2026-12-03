@@ -16,7 +16,7 @@ export function firestoreFactory(module?: string, name?: string, construct = fal
 // Values that only build data, references or queries. None of them reads or writes on its own.
 const builders = /^(?:serverTimestamp|increment|arrayUnion|arrayRemove|deleteField|Timestamp|FieldValue|FieldPath|GeoPoint|documentId|where|orderBy|limit|limitToLast|startAt|startAfter|endAt|endBefore|and|or|query|collection|doc|collectionGroup|getFirestore|initializeFirestore|Firestore|Filter|AggregateField|count|sum|average)$/
 // Calls the walker reads as Firestore effects, so they aren't unknown packages either.
-const runners = /^(?:getDoc|getDocs|getDocFromServer|getDocsFromServer|getDocFromCache|getDocsFromCache|getCountFromServer|getAggregateFromServer|getCount|getAggregate|onSnapshot|addDoc|setDoc|updateDoc|deleteDoc)$/
+const runners = /^(?:getDoc|getDocs|getDocFromServer|getDocsFromServer|getDocFromCache|getDocsFromCache|getCountFromServer|getAggregateFromServer|getCount|getAggregate|onSnapshot|addDoc|setDoc|updateDoc|deleteDoc|runTransaction|writeBatch)$/
 const appModules = new Set(['firebase/app', 'firebase-admin/app'])
 const appSetup = /^(?:initializeApp|getApps|getApp|cert|applicationDefault)$/
 const adminRoot = /^(?:initializeApp|apps|app|credential|firestore)$/

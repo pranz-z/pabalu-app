@@ -7,7 +7,7 @@ const setup = {
   'lib/firebase.ts': "import { getFirestore, collection } from 'firebase/firestore'\nexport const db = getFirestore()\nexport const ordersRef = collection(db, 'orders')\n",
   'lib/admin.ts': "import { getFirestore } from 'firebase-admin/firestore'\nexport const adb = getFirestore()\n",
 }
-const imports = "'use server'\nimport { collection, doc, query, where, getDoc, getDocs, getDocFromServer, getDocsFromServer, getCountFromServer, getAggregateFromServer, onSnapshot, addDoc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore'\n" +
+const imports = "'use server'\nimport { collection, doc, query, where, getDoc, getDocs, getDocFromServer, getDocsFromServer, getCountFromServer, getAggregateFromServer, onSnapshot, addDoc, setDoc, updateDoc, deleteDoc, runTransaction, writeBatch, collectionGroup } from 'firebase/firestore'\n" +
   "import { db, ordersRef } from '../lib/firebase'\nimport { adb } from '../lib/admin'\n"
 
 async function features(body: string) {
@@ -109,4 +109,53 @@ test('a collection seen only while tracing is reported, with no edge', async () 
   expect(reasons('late')).toContain('Pabalu found the collection archive only while tracing')
   expect(get('known').reads).toEqual(['orders'])
   expect(reasons('known')).toEqual([])
+})
+
+test('a transaction shows its reads and writes inside one step, in both SDK styles', async () => {
+  const { get } = await features([
+    "export async function web(id: string) { await runTransaction(db, async tx => { await tx.get(doc(db, 'orders', id)); tx.update(doc(db, 'users', id), { seen: true }) }) }",
+    "export async function admin(id: string) { await adb.runTransaction(async tx => { await tx.get(adb.collection('orders').doc(id)); tx.set(adb.collection('users').doc(id), { seen: true }, { merge: true }) }) }",
+  ].join('\n'))
+  for (const name of ['web', 'admin']) {
+    const feature = get(name)
+    expect(feature.nodes.some(node => node.kind === 'transaction')).toBe(true)
+    expect(feature.reads).toEqual(['orders'])
+    expect(feature.writes.map(item => item.model + '.' + item.op)).toEqual(['users.update'])
+    expect(feature.unknowns).toEqual([])
+  }
+})
+
+test('a batch writes at commit, and a batch never committed records nothing', async () => {
+  const { get } = await features([
+    "export async function web(id: string) { const batch = writeBatch(db); batch.set(doc(db, 'orders', id), { a: 1 }); batch.update(doc(db, 'users', id), { b: 1 }); batch.delete(doc(db, 'orders', id)); await batch.commit() }",
+    "export async function admin(id: string) { const batch = adb.batch(); batch.create(adb.collection('orders').doc(id), {}); await batch.commit() }",
+    "export async function forgotten(id: string) { const batch = writeBatch(db); batch.set(doc(db, 'orders', id), { a: 1 }) }",
+  ].join('\n'))
+  expect(get('web').writes.map(item => item.model + '.' + item.op)).toEqual(['orders.upsert', 'users.update', 'orders.delete'])
+  const commit = get('web').nodes.filter(node => node.kind === 'write').map(node => node.line)
+  expect(new Set(commit).size).toBe(1)
+  expect(get('admin').writes.map(item => item.model + '.' + item.op)).toEqual(['orders.upsert'])
+  expect(get('forgotten')).toMatchObject({ reads: [], writes: [], unknowns: [] })
+})
+
+test('the same collection ID under two parents, and collection groups', async () => {
+  const { get, reasons } = await features([
+    "export async function nested(uid: string, id: string) { await updateDoc(doc(db, 'users', uid, 'orders', id), { a: 1 }) }",
+    "export async function grouped() { return getDocs(collectionGroup(db, 'orders')) }",
+    "export async function missing() { return getDocs(collectionGroup(db, 'missing')) }",
+  ].join('\n'))
+  expect(get('nested').writes.map(item => item.model)).toEqual(['users/{id}/orders'])
+  expect(get('grouped').reads.sort()).toEqual(['orders', 'users/{id}/orders'])
+  expect(reasons('missing')).toContain('Cannot resolve the Firestore collection')
+})
+
+test('a helper given the collection name finds a collection only the trace sees', async () => {
+  const facts = await scanProject(fixture({
+    ...setup,
+    'lib/fetch.ts': "import { collection, getDocs } from 'firebase/firestore'\nimport { db } from './firebase'\nexport function getAll(name: string) { return getDocs(collection(db, name)) }",
+    'app/actions.ts': "'use server'\nimport { getAll } from '../lib/fetch'\nexport async function list() { return getAll('invoices') }",
+  }), undefined, false, { workers: 1 })
+  const feature = facts.features.find(item => item.name === 'list')!
+  expect(feature.reads).toEqual([])
+  expect(feature.unknowns.map(item => item.reason)).toContain('Pabalu found the collection invoices only while tracing')
 })

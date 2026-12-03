@@ -159,7 +159,7 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
     return [settle(frame,{kind:'drizzle',sqlite:/\/(?:libsql(?:\/.*)?|d1|.*sqlite.*)$/.test(target.module!),schema:options && shape(options,frame)?.get('schema')})]
   }
   if (walk.context.firestore) {
-    const found = firestoreFunction(walk, target, args, site, frame, construct)
+    const found = firestoreFunction(walk, target, args, site, frame, construct, observe)
     if (found) return found
   }
   if (target.kind === 'supabase') return supabaseCall(walk, target.ref, args, site, frame, observe)
@@ -192,7 +192,7 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
   if (target.kind === 'method') {
     const { receiver: base, name } = target
     if (base.kind === 'drizzle') return drizzleCall(walk,base,name,args,site,frame,observe)
-    if (isStore(base)) return firestoreMethod(walk, base, name, args, site, frame)
+    if (isStore(base)) return firestoreMethod(walk, base, name, args, site, frame, observe)
     if (base.kind === 'drizzle-relational') return relationalQuery(walk,base,name,args,site,frame)
     if (base.kind === 'drizzle-cte-name' && name === 'as' && args[0]?.kind === 'drizzle-query' && args[0].op === 'select') {
       walk.covered.add(site)
