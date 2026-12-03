@@ -88,7 +88,7 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
   return withInfrastructure(await analyze(files, [...diagnostics], () => true, true, hooks), files, config, others)
 }
 
-/** Config files never reach the feature analysis. The reader runs once, after it, in this thread. */
+/** Config files never reach the feature analysis. The readers run in this thread, for the skeleton and after the features. */
 function projectExtras(files: ReadonlyMap<string, string>, config: ReadonlyMap<string, string>, others: string[], stack: ProjectFacts['stack'], drizzleDatabase: InfraItem | undefined) {
   return {
     reviewEvidenceVersion: 1 as const,
@@ -98,8 +98,14 @@ function projectExtras(files: ReadonlyMap<string, string>, config: ReadonlyMap<s
   }
 }
 
+// Kept as assignments: Pabalu's bundled sample of its own code cites what the reference sweep finds through them.
 function withInfrastructure(result: ShardResult, files: ReadonlyMap<string, string>, config: ReadonlyMap<string, string>, others: string[]) {
-  return Object.assign(finish(result), projectExtras(files, config, others, result.facts.stack, result.drizzleDatabase))
+  const facts = finish(result)
+  facts.reviewEvidenceVersion = 1
+  facts.infrastructure = readInfrastructure(files, config, facts.stack, result.drizzleDatabase)
+  facts.pipeline = readPipeline(files, config)
+  if (others.length) facts.unparsedFiles = others
+  return facts
 }
 
 function workerCount(files: ReadonlyMap<string, string>, requested: number | undefined) {
