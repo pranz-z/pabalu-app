@@ -104,7 +104,7 @@ While scanning, if a partial project exists, render `Workspace` read-only with a
 ### 5. Validation (`docs/scan-speed-validation.md`)
 
 - **Pass bar:** resort-booking finishes inside 90 s through `scanFolder` (measured after the spike: 23.5 s and 22.3 s), and all seven hashes match. Further speed work is not in this PR.
-- **Projects and snapshots:** `D:\webpracesort-booking`, `medical-clinic-web`, `pos-web\medical-store`, `rental-websental-dress`, `valley-portfolio`, `bz-fitness-hub`, `lfg-platform`. Each is copied without `node_modules`, `.git`, `.next`, `dist`, `build`, `.vercel` and `.env*`. Both builds scan the same copies.
+- **Projects and snapshots:** `D:/webprac/resort-booking`, `medical-clinic-web`, `pos-web/medical-store`, `rental-webs/rental-dress`, `valley-portfolio`, `bz-fitness-hub`, `lfg-platform`. Each is copied without `node_modules`, `.git`, `.next`, `dist`, `build`, `.vercel` and `.env*`. Both builds scan the same copies.
 - **Hash:** SHA-256 of `JSON.stringify(facts)` for the object `scanProject` returns. Key order comes from the code and is deterministic. The features-only hash is recorded too. The baseline is a build of main `b747091`. The measuring script goes in `scripts/measure-scan.mjs` so it can be rerun.
 - **Short limit for tests:** `createServer` gains a `scanTimeoutMs` option, defaulting to 90,000. Tests pass a small value. Users get no setting.
 
