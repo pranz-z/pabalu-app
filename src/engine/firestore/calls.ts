@@ -82,20 +82,32 @@ function targets(walk: Walker, ref: Value, site: Node, frame: Frame): string[] {
   return model ? [model] : []
 }
 
-type Effect = [ref: Value, op: string]
+type Effect = [ref: Value, op: string, optional?: boolean]
+
+/** What a queued batch write holds on a path that never queued it. */
+const absent = (value: Value) => value.kind === 'unbound' || (value.kind === 'primitive' && value.value === undefined)
+
+/** A stable name for a reference's target, for the batch queue's keys. */
+const describe = (value: Value) => value.kind === 'firestore-ref' ? (value.group ? '*' + value.group : (value.path ?? []).join('/') || '?') : absent(value) ? '' : '?'
 const each = (refs: Value[], op: string) => refs.map((ref): Effect => [ref, op])
 
 /** Records reads (`op` "read") and writes on references. */
 function record(walk: Walker, effects: Effect[], site: Node, frame: Frame) {
   walk.covered.add(site)
   walk.queryCalls.add(site)
-  for (const [item, op] of effects) for (const ref of alternatives(item)) {
+  const before = new Set(frame.writes)
+  const sure = new Set<string>()
+  const maybe = new Set<string>()
+  for (const [item, op, optional] of effects) for (const ref of alternatives(item)) {
     for (const model of targets(walk, ref, site, frame)) {
       const id = op === 'read' ? walk.flow.read(site, model, ref.kind === 'firestore-ref' && ref.doc ? 'findUnique' : 'findMany', frame)
         : walk.flow.write(site, model, op, frame)
       walk.flow.nodes[Number(id)].store = 'firestore'
+      if (op !== 'read') (optional ? maybe : sure).add(model + '.' + op)
     }
   }
+  // A write only some paths queued is not one this path is sure to make.
+  for (const key of maybe) if (!sure.has(key) && !before.has(key)) frame.writes.delete(key)
 }
 
 /** Runs reads and writes. A running call gives a promise of data and, where failures are caught, a rejected one. A listener gives data. */
@@ -135,13 +147,25 @@ function batchCall(walk: Walker, batch: Extract<Value, { kind: 'firestore-batch'
   const write = adminWrites.get(name)
   if (write && name !== 'add') {
     const op = name === 'set' && merges(args[2], frame) ? 'update' : write
-    frame.objects.set(batch, new Map(queued).set(queued.size + ':' + op, args[0] ?? unknown))
+    const given = args[0] ?? unknown
+    const target = alternatives(given).map(describe).sort().join('|')
+    const key = `${site.getStart()}:${target}:${op}`
+    // One entry per queuing call and target, so a loop or a repeated helper call settles instead of growing
+    // the queue; a loop's next pass keeps the reference it queued before, which names the same target.
+    const before = queued.has(key) ? alternatives(queued.get(key)!).filter(item => !absent(item)) : []
+    const ref = before.length === 1 && describe(before[0]) === target ? before[0] : given
+    frame.objects.set(batch, new Map(queued).set(key, ref))
     return [settle(frame, batch)]
   }
   if (name === 'commit') {
     frame.objects.set(batch, new Map())
-    // Each queued write happens here, in the order it was queued.
-    return run(walk, [...queued].map(([key, ref]): Effect => [ref, key.slice(key.indexOf(':') + 1)]), site, frame)
+    // Each queued write happens here, in the order it was queued. A write queued on only some paths
+    // reaches here joined with nothing: it is a "may" write, and the nothing is not an unknown.
+    return run(walk, [...queued].flatMap(([key, value]): Effect[] => {
+      const refs = alternatives(value).filter(item => !absent(item))
+      const op = key.slice(key.lastIndexOf(':') + 1)
+      return refs.map(ref => [ref, op, refs.length < alternatives(value).length])
+    }), site, frame)
   }
   walk.reportData(site, 'Unknown Firestore method ' + name, frame)
   return [settle(frame, unknown)]

@@ -1,4 +1,4 @@
-import type { Project } from 'ts-morph'
+import { Node, SyntaxKind, type Project } from 'ts-morph'
 import type { StackDetection } from '../../shared/index.js'
 import { postgresMigration, supabaseSql } from '../supabase/files.js'
 import { location } from './compiler.js'
@@ -67,6 +67,15 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
     for (const item of [...source.getImportDeclarations(), ...source.getExportDeclarations()]) {
       const module = item.getModuleSpecifierValue()
       if (module && !item.isTypeOnly()) add(packageStack(module), { ...location(item), kind: 'import', detail: module })
+    }
+    // `admin.firestore()` on the `firebase-admin` default or namespace import is Firestore; the package alone is not.
+    const admin = new Set(source.getImportDeclarations().filter(item => item.getModuleSpecifierValue() === 'firebase-admin' && !item.isTypeOnly())
+      .flatMap(item => [item.getDefaultImport()?.getText(), item.getNamespaceImport()?.getText()]).filter((name): name is string => !!name))
+    if (admin.size) for (const access of source.getDescendantsOfKind(SyntaxKind.PropertyAccessExpression)) {
+      const call = access.getParent()
+      if (access.getName() === 'firestore' && admin.has(access.getExpression().getText()) && Node.isCallExpression(call) && call.getExpression() === access) {
+        add('firestore', { ...location(call), kind: 'import', detail: 'firebase-admin' })
+      }
     }
   }
   for (const file of files.keys()) {
