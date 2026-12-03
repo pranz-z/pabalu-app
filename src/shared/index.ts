@@ -154,7 +154,7 @@ export interface Page extends Location {
 }
 
 export interface StackDetection {
-  id: 'nextjs' | 'prisma' | 'supabase' | 'pg' | 'neon' | 'drizzle' | 'laravel'
+  id: 'nextjs' | 'prisma' | 'supabase' | 'pg' | 'neon' | 'drizzle' | 'firestore' | 'laravel'
   evidence: (Location & { kind: 'dependency' | 'import' | 'schema' | 'config'; detail: string })[]
 }
 
