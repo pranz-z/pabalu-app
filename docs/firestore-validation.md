@@ -1,6 +1,6 @@
 # Firestore reader validation
 
-Measured 2026-12-03 on one Windows 11 machine with Node 26.13.1. `main` is a build of `23f7acb`; `branch` is this branch at `e823063`. Builds are `tsc -p tsconfig.build.json` output. Scans ran with one worker on source snapshots, without `node_modules`, `.git`, build output or `.env*` files. No application code was run, and no dependencies of the scanned apps were installed.
+Measured 2026-12-03 on one Windows 11 machine with Node 26.13.1. `main` is a build of `23f7acb`; `branch` is this branch at `06e655b` (after the final review fixes). Builds are `tsc -p tsconfig.build.json` output. Scans ran with one worker on source snapshots, without `node_modules`, `.git`, build output or `.env*` files. No application code was run, and no dependencies of the scanned apps were installed.
 
 ## Recorded projects
 
@@ -8,13 +8,13 @@ Measured 2026-12-03 on one Windows 11 machine with Node 26.13.1. `main` is a bui
 
 | Project | main s | branch s | Features | Reads | Writes | Unknowns | Full facts SHA-256 (main = branch) |
 |---|---:|---:|---:|---:|---:|---:|---|
-| resort-booking | 29.6 | 29 | 66 | 0 | 0 | 11230 | identical `6a39e0820382cb28…` |
-| medical-clinic-web | 13.7 | 14 | 38 | 0 | 0 | 2266 | identical `15d7a3e3eb422edc…` |
-| medical-store | 11.7 | 12 | 102 | 34 | 22 | 1720 | identical `4dda9b30396670b9…` |
-| rental-dress | 8.8 | 8.7 | 101 | 303 | 220 | 591 | identical `ac39bdec5e5cfe95…` |
-| valley-portfolio | 5.7 | 5.6 | 22 | 24 | 11 | 114 | identical `22504c5396f77e79…` |
-| bz-fitness-hub | 2.5 | 2.5 | 41 | 136 | 49 | 27 | identical `1002a22e81a320f6…` |
-| lfg-platform | 1.9 | 2 | 26 | 24 | 19 | 8 | identical `6bcaecdd7b4c6ffe…` |
+| resort-booking | 28.4 | 28.7 | 66 | 0 | 0 | 11230 | identical `6a39e0820382cb28…` |
+| medical-clinic-web | 13.6 | 13.6 | 38 | 0 | 0 | 2266 | identical `15d7a3e3eb422edc…` |
+| medical-store | 11.7 | 11.8 | 102 | 34 | 22 | 1720 | identical `4dda9b30396670b9…` |
+| rental-dress | 8.5 | 8.7 | 101 | 303 | 220 | 591 | identical `ac39bdec5e5cfe95…` |
+| valley-portfolio | 5.6 | 5.5 | 22 | 24 | 11 | 114 | identical `22504c5396f77e79…` |
+| bz-fitness-hub | 2.4 | 2.3 | 41 | 136 | 49 | 27 | identical `1002a22e81a320f6…` |
+| lfg-platform | 1.8 | 1.8 | 26 | 24 | 19 | 8 | identical `6bcaecdd7b4c6ffe…` |
 
 Every row is identical, and each hash matches the one recorded in [the scan speed validation](scan-speed-validation.md).
 
@@ -79,13 +79,23 @@ First scan: 6 of 11 exact, 5 wrong edges, 0 missing. All 5 wrong edges were the 
 
 After the fix: 11 of 11 exact, 0 wrong edges, 0 missing edges. The actions that call `auth()` now carry "Reference sweep may reach a database effect or pass a database client" for the event they may not run. The scan also lists a `users` collection the key left out; it is real, written by `events.createUser`. Firebase Storage calls stay unknown ("Uses firebase-admin/storage").
 
+## Final review fixes
+
+A fresh review of the whole branch found three problems, fixed in `06e655b` with tests that failed first:
+
+- A batch write queued inside an `if` showed as unconditional and added "Cannot resolve the Firestore collection". It is now a "may" write with no unknown, including `if`/`else` branches that queue different writes.
+- A batch filled in a loop added "Loop state did not stabilize" and "Cannot resolve the Firestore collection". It now settles.
+- An app that only uses `admin.firestore()` on the `firebase-admin` import wasn't detected as Firestore. That call is now Firestore evidence.
+
+After these fixes the two real apps give the same results as above, the holdout is still 11 of 11 exact, and the 7 recorded projects are still identical to `main`.
+
 ## Fixture
 
 `test/firestore-app.test.ts` holds a small app with an answer key written before its first run: rules, an index file, both SDK styles, a transaction, a batch, a collection group, a client component and one runtime path. The scan matches the key exactly, and `workers: 1` and `workers: 3` give the same JSON.
 
 ## Tests
 
-`npm run check`: 82 of 82 test files and 694 of 694 tests passed; the bundled sample still reports 34 checked facts. `node test/partial-browser.mjs`: ok. One earlier full run had `test/sweep-reuse.test.ts` time out at 20 s while repo scans ran alongside; alone it passes in 11 s, and the final run was green.
+`npm run check`: 82 of 82 test files and 697 of 697 tests passed; the bundled sample still reports 34 checked facts. `node test/partial-browser.mjs`: ok. One earlier full run had `test/sweep-reuse.test.ts` time out at 20 s while repo scans ran alongside; alone it passes in 11 s, and the final run was green.
 
 ## Commands
 
