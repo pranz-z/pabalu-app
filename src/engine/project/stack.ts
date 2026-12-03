@@ -13,12 +13,18 @@ export function postgresFactory(module?: string, name?: string, construct?: bool
   if (module === '@neondatabase/serverless' && name === 'neon' && construct !== true) return 'neon'
 }
 
+/** Firestore's own modules. `firebase` alone is not Firestore: many apps use it only for Auth or Hosting. */
+export function firestoreModule(name: string) {
+  return name === 'firebase/firestore' || name === 'firebase/firestore/lite' || name === 'firebase-admin/firestore' || name === '@google-cloud/firestore'
+}
+
 export function drizzleModule(name: string) {
   return name === 'drizzle-orm' || name.startsWith('drizzle-orm/')
 }
 
 function packageStack(name: string): Id | undefined {
   if (drizzleModule(name)) return 'drizzle'
+  if (firestoreModule(name)) return 'firestore'
   if (name === 'next' || name.startsWith('next/')) return 'nextjs'
   if (name === 'prisma' || name === '@prisma/client' || name.startsWith('@prisma/client/')) return 'prisma'
   if (supabaseModule(name)) return 'supabase'
@@ -68,12 +74,14 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
     if (/^drizzle\.config\.(?:ts|js|mjs|cjs)$/.test(file)) add('drizzle', { ...at, kind: 'config' })
     if (/^next\.config\.[cm]?[jt]s$/i.test(file)) add('nextjs', { ...at, kind: 'config' })
     if (file.endsWith('.prisma')) add('prisma', { ...at, kind: 'schema' })
+    if (/(?:^|\/)firestore\.rules$/.test(file)) add('firestore', { ...at, kind: 'schema' })
+    if (/(?:^|\/)firestore\.indexes\.json$/.test(file)) add('firestore', { ...at, kind: 'config' })
     if (supabaseSql(file)) add('supabase', { ...at, kind: 'schema' })
     if (postgresMigration.test(file)) {
       for (const id of ['pg', 'neon'] as const) if (found.has(id)) add(id, { ...at, kind: 'schema' })
     }
   }
-  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'laravel'] as const).flatMap(id => {
+  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'laravel'] as const).flatMap(id => {
     const evidence = found.get(id)
     return evidence ? [{ id, evidence }] : []
   })

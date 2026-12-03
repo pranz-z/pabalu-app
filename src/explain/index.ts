@@ -503,7 +503,7 @@ function externalStory(feature: Feature) {
 
 export const scanCoverage = 'Pabalu traces server actions, route handlers, and supported backend work in page renders, shared layouts, and dynamic metadata.'
 
-const stackNames = { nextjs: 'Next.js', prisma: 'Prisma', supabase: 'Supabase', pg: 'node-postgres', neon: 'Neon', drizzle: 'Drizzle', laravel: 'Laravel' }
+const stackNames = { nextjs: 'Next.js', prisma: 'Prisma', supabase: 'Supabase', pg: 'node-postgres', neon: 'Neon', drizzle: 'Drizzle', firestore: 'Firestore', laravel: 'Laravel' }
 
 export function diagramSummary(facts: ProjectFacts, diagram: 'map' | 'database') {
   const reads = new Set(facts.features.flatMap(feature => feature.reads)).size
