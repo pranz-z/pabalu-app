@@ -1,8 +1,9 @@
 import { Node, SyntaxKind, type CallExpression, type Project, type SourceFile } from 'ts-morph'
 import type { Field, Model, ProjectFacts, Relation } from '../../shared/index.js'
 import { location } from '../project/compiler.js'
-import { directive, importSite, staticKey, unwrap } from '../project/syntax.js'
+import { directive, staticKey, unwrap } from '../project/syntax.js'
 import { firebasePaths, readIndexes, readRules } from './rules.js'
+import { moduleSite } from './modules.js'
 
 /** Modules whose exported functions build or run Firestore references (the web SDK's function style). */
 export const webModules = new Set(['firebase/firestore', 'firebase/firestore/lite'])
@@ -16,7 +17,7 @@ const writeMethods = new Set(['add', 'set', 'update', 'create'])
 export interface StaticRef { segments: string[]; doc: boolean; group?: string }
 
 function webFunction(node: Node, names?: Set<string>): string | undefined {
-  const site = importSite(unwrap(node))
+  const site = moduleSite(unwrap(node))
   return site && webModules.has(site.module) && (!names || names.has(site.name)) ? site.name : undefined
 }
 
@@ -37,7 +38,8 @@ function constInitializer(node: Node): Node | undefined {
 
 function strip(node: Node): Node {
   let current = unwrap(node)
-  while (Node.isAsExpression(current) || Node.isSatisfiesExpression(current) || Node.isParenthesizedExpression(current) || Node.isNonNullExpression(current)) current = unwrap(current.getExpression())
+  // Awaiting a reference gives the same reference.
+  while (Node.isAsExpression(current) || Node.isSatisfiesExpression(current) || Node.isParenthesizedExpression(current) || Node.isNonNullExpression(current) || Node.isAwaitExpression(current)) current = unwrap(current.getExpression())
   return current
 }
 
@@ -71,15 +73,15 @@ export function isHandle(node: Node, depth = 0): boolean {
   }
   if (Node.isCallExpression(value)) {
     const callee = strip(value.getExpression())
-    const site = importSite(callee)
+    const site = moduleSite(callee)
     if (site && (webModules.has(site.module) || site.module === 'firebase-admin/firestore') && (site.name === 'getFirestore' || site.name === 'initializeFirestore')) return true
     if (Node.isPropertyAccessExpression(callee) && callee.getName() === 'firestore') {
-      const base = importSite(strip(callee.getExpression()))
+      const base = moduleSite(strip(callee.getExpression()))
       return base?.module === 'firebase-admin' && (base.name === 'default' || base.name === '*')
     }
   }
   if (Node.isNewExpression(value)) {
-    const site = importSite(strip(value.getExpression()))
+    const site = moduleSite(strip(value.getExpression()))
     return site?.module === '@google-cloud/firestore' && site.name === 'Firestore'
   }
   return false
@@ -288,6 +290,6 @@ function clientFiles(project: Project): Set<string> {
 
 /** A call on the Admin SDK's handle or namespace, such as `admin.firestore()`. */
 function adminCall(callee: Node) {
-  const site = importSite(callee)
+  const site = moduleSite(callee)
   return !!site && (adminModules.has(site.module) || (site.module === 'firebase-admin' && site.name === 'firestore'))
 }

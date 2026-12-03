@@ -67,3 +67,25 @@ test('the handle passed to an unknown function may reach database effects', asyn
   })
   expect(reasons('escape')).toMatch(/may reach database effects/i)
 })
+
+test('a handle from a destructured require is followed, in the trace and the collection list', async () => {
+  const facts = await scanProject(fixture({
+    'package.json': '{}',
+    'lib/server.ts': "import { initializeApp, getApps } from 'firebase-admin/app'\nconst { getFirestore } = require('firebase-admin/firestore')\nif (getApps().length < 1) initializeApp()\nexport const db = getFirestore()\nexport const gamesRef = db.collection('games')\n",
+    'app/actions.ts': "'use server'\nimport { FieldValue } from 'firebase-admin/firestore'\nimport { gamesRef } from '../lib/server'\nexport async function nudge(id: string) { const ref = gamesRef.doc(id); await ref.get(); await ref.update({ state: 1, at: FieldValue.serverTimestamp() }) }",
+  }), undefined, false, { workers: 1 })
+  expect(facts.models.map(model => model.name)).toEqual(['games'])
+  const nudge = facts.features.find(item => item.name === 'nudge')!
+  expect(nudge.reads).toEqual(['games'])
+  expect(nudge.writes.map(item => item.model + '.' + item.op)).toEqual(['games.update'])
+  expect(nudge.unknowns.map(item => item.reason)).toEqual([])
+})
+
+test('a require of another package is not a Firestore handle', async () => {
+  const { reasons } = await scan({
+    'lib/firebase.ts': firebase,
+    'lib/other.ts': "const { getFirestore } = require('not-firestore')\nexport const db = getFirestore()\n",
+    'app/actions.ts': "'use server'\nimport { db } from '../lib/other'\nexport async function probe() { return db.custom() }",
+  })
+  expect(reasons('probe')).not.toContain('Unknown Firestore method')
+})
