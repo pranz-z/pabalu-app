@@ -230,21 +230,21 @@
    "kind": "fill",
    "unknown": {
     "file": "src/server/scan.ts",
-    "line": 53,
+    "line": 56,
     "reason": "Uses node:worker_threads, which Pabalu can't see inside. It may read or write data"
    },
    "text": "Starts the local scan worker with the resolved project root and memory limits.",
    "citations": [
     {
      "file": "src/server/scan.ts",
-     "line": 53,
+     "line": 56,
      "quote": "const worker = new Worker(new URL('./scan-worker.js', import.meta.url), {"
     }
    ],
    "id": "cd81dbb4-1873-4421-a2aa-9d5add32b8a1",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "663c6a0b7a4bd23b951190eed0548b12db01c1f3c3a10dbdcb1d5642b5ab7557"
+   "codeHash": "f1220760aba3ef52bca64969b5d28092ab37df3c52387198d23c628330004057"
   },
   {
    "kind": "fill",

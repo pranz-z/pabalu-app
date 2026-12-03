@@ -46,7 +46,10 @@ export async function resolveRoot(path: string, fixedRoot = false) {
   return root
 }
 
-export async function scanFolder(path: string, onProgress?: (message: string) => void, signal?: AbortSignal, fixedRoot = false, { timeoutMs = 90_000, partial }: ScanFolderOptions = {}) {
+export async function scanFolder(path: string, onProgress?: (message: string) => void, signal?: AbortSignal, fixedRoot = false, options: ScanFolderOptions = {}) {
+  // Older callers passed the time limit as a number here; refuse it rather than scan with the default.
+  if (typeof options !== 'object' || options === null) throw new TypeError('scanFolder options must be an object')
+  const { timeoutMs = 90_000, partial } = options
   const root = await resolveRoot(path, fixedRoot)
   signal?.throwIfAborted()
   return new Promise<Snapshot>((resolve, reject) => {
