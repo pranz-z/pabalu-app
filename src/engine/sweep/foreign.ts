@@ -4,6 +4,7 @@ import { prismaModule } from '../project/prisma.js'
 import { postgresFactory } from '../project/stack.js'
 import { readableDrizzle } from '../drizzle/client.js'
 import { firestoreDataFree } from '../firestore/client.js'
+import { requiredNames } from '../firestore/modules.js'
 import { readableExport } from '../project/supabase.js'
 import { accessedKey, references } from '../project/syntax.js'
 
@@ -144,6 +145,9 @@ export function foreignData(generated: ReadonlySet<string>, firestore = false) {
     if (readableDrizzle(specifier,name)) return []
     // Firebase app setup is only data-free in a Firestore app. Elsewhere it stays as it was.
     if (firestore && firestoreDataFree(specifier, name, site)) return []
+    // `const { getFirestore } = require(...)`: judged by the names it takes.
+    const taken = firestore && name === undefined ? requiredNames(site) : undefined
+    if (taken?.length && taken.every(item => firestoreDataFree(specifier, item))) return []
     if (dataFree.test(specifier) || readableExport(specifier, name) || postgresFactory(specifier, name) || prismaModule(site, specifier, generated) || asset.test(specifier)) return []
     if (fileModule.test(specifier)) return [{ key: 'files', outside: true, reason: "Uses the file system, which Pabalu doesn't follow" }]
     return [opaque(specifier)]

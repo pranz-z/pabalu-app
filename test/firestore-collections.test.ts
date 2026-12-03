@@ -93,3 +93,8 @@ test('a scan lists the collections in the project facts', async () => {
   const facts = await scanProject(root, undefined, false, { workers: 1 })
   expect(facts.models.map(model => [model.name, model.store])).toEqual([['orders', 'firestore']])
 })
+
+test('an awaited reference still gives its written fields', () => {
+  const result = read({ 'lib/db.ts': admin + "export async function f(id: string) {\n  const ref = await adb.collection('games').doc(id)\n  await ref.update({ state: 1 })\n}" })
+  expect(result.fields('games')).toEqual([['state', 'code']])
+})
