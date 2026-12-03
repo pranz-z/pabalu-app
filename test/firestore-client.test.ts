@@ -89,3 +89,15 @@ test('a require of another package is not a Firestore handle', async () => {
   })
   expect(reasons('probe')).not.toContain('Unknown Firestore method')
 })
+
+test('an app that only uses admin.firestore() is a Firestore app', async () => {
+  const facts = await scanProject(fixture({
+    'package.json': '{}',
+    'lib/admin.ts': "import admin from 'firebase-admin'\nexport const db = admin.firestore()\n",
+    'app/actions.ts': "'use server'\nimport { db } from '../lib/admin'\nexport async function save(id: string) { await db.collection('orders').doc(id).set({ a: 1 }) }",
+  }), undefined, false, { workers: 1 })
+  expect(facts.models.map(model => model.name)).toEqual(['orders'])
+  const save = facts.features.find(item => item.name === 'save')!
+  expect(save.writes.map(item => item.model + '.' + item.op)).toEqual(['orders.upsert'])
+  expect(save.unknowns.map(item => item.reason)).toEqual([])
+})

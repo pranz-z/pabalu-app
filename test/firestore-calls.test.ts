@@ -159,3 +159,26 @@ test('a helper given the collection name finds a collection only the trace sees'
   expect(feature.reads).toEqual([])
   expect(feature.unknowns.map(item => item.reason)).toContain('Pabalu found the collection invoices only while tracing')
 })
+
+test('a batch write queued on one branch is a may write, with no false unknown', async () => {
+  const { get, reasons } = await features([
+    "export async function maybe(id: string, x: boolean) { const batch = writeBatch(db); if (x) batch.set(doc(db, 'orders', id), { a: 1 }); await batch.commit() }",
+    "export async function either(id: string, x: boolean) { const batch = writeBatch(db); if (x) batch.set(doc(db, 'orders', id), { a: 1 }); else batch.delete(doc(db, 'users', id)); await batch.commit() }",
+  ].join('\n'))
+  expect(get('maybe').writes).toEqual([{ model: 'orders', op: 'upsert', conditional: true }])
+  expect(reasons('maybe')).toEqual([])
+  expect(get('either').writes).toEqual([{ model: 'orders', op: 'upsert', conditional: true }, { model: 'users', op: 'delete', conditional: true }])
+  expect(reasons('either')).toEqual([])
+})
+
+test('a batch filled in a loop settles, with no false unknowns', async () => {
+  const { get, reasons } = await features([
+    "export async function many(ids: string[]) { const batch = writeBatch(db); for (const id of ids) batch.set(doc(db, 'orders', id), { a: 1 }); await batch.commit() }",
+    "function queue(batch: any, ref: any) { batch.delete(ref) }",
+    "export async function twice(id: string) { const batch = writeBatch(db); queue(batch, doc(db, 'orders', id)); queue(batch, doc(db, 'users', id)); await batch.commit() }",
+  ].join('\n'))
+  expect(get('many').writes.map(item => item.model + '.' + item.op)).toEqual(['orders.upsert'])
+  expect(reasons('many')).toEqual([])
+  expect(get('twice').writes.map(item => item.model + '.' + item.op)).toEqual(['orders.delete', 'users.delete'])
+  expect(reasons('twice')).toEqual([])
+})
