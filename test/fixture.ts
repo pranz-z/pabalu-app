@@ -8,7 +8,8 @@ export function fixture(files: Record<string, string>) {
   onTestFinished(() => {
     const absolute = resolve(root)
     if (dirname(absolute) !== resolve(tmpdir())) throw new Error('Invalid fixture path')
-    rmSync(absolute, { recursive: true, force: true })
+    // Windows can briefly hold a just-scanned folder under full-suite load; rmSync retries EPERM and EBUSY.
+    rmSync(absolute, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   })
   for (const [file, content] of Object.entries(files)) {
     const target = join(root, file)
