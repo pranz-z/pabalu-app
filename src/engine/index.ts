@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { availableParallelism } from 'node:os'
 import { Worker } from 'node:worker_threads'
 import { Node } from 'ts-morph'
-import type { ProjectFacts } from '../shared/index.js'
+import type { Feature, InfraItem, NextEntryKind, ProjectFacts } from '../shared/index.js'
 import { Walker, context } from './analysis/walker.js'
 import { scanLaravel } from './laravel/index.js'
 import { discoverEntries } from './entries/index.js'
@@ -22,11 +22,30 @@ export interface ScanOptions {
   /** Worker threads for the per-feature analysis. Defaults to a count based on project size. 1 disables them. */
   workers?: number
   onWorkers?: (count: number) => void
+  /** Called once, before any feature, with everything but the features. */
+  onSkeleton?: (skeleton: ScanSkeleton) => void
+  /** Called once per traced entry, in the order entries finish. */
+  onFeature?: (event: FeatureEvent) => void
 }
+
+/** An entry the scan will trace, in entry order. */
+export interface ScanEntry { id: string; name: string; file: string; line: number; route?: string; method?: string; kind?: NextEntryKind }
+
+/** The project before its features: page links are not yet filtered to the features that are shown. */
+export interface ScanSkeleton { facts: Omit<ProjectFacts, 'features' | 'symbolHashes'>; entries: ScanEntry[] }
+
+/** One traced entry. `feature` is absent when the entry is not shown as a feature. */
+export interface FeatureEvent { at: number; id: string; feature?: Feature }
+
+/** What analyze knows before its feature loop. Infrastructure is added by scanProject. */
+interface AnalysisSkeleton { facts: Omit<ProjectFacts, 'features' | 'symbolHashes'>; entries: ScanEntry[]; drizzleDatabase?: InfraItem }
+
+/** Progress hooks for one analysis, on this thread or posted from a worker. */
+export interface AnalysisHooks { skeleton?: (skeleton: AnalysisSkeleton) => void; feature?: (event: FeatureEvent) => void }
 
 /** Part of a scan, for features whose index is kept. */
 export interface ShardResult {
-  drizzleDatabase?: import('../shared/index.js').InfraItem
+  drizzleDatabase?: InfraItem
   facts: ProjectFacts
   /** Entries this part analysed, including ones dropped from the features. */
   ran: string[]
@@ -37,20 +56,49 @@ export async function scanProject(root: string, onFiles?: (files: ReadonlyMap<st
   const diagnostics: ProjectFacts['diagnostics'] = []
   const { files, config, others } = await discover(root, diagnostics, fixedRoot)
   onFiles?.(files)
+  // A worker that fails hands the scan back to this thread, which reports only what it hasn't yet.
+  // Another shard can finish a feature before the first one reports the skeleton: those wait for it.
+  let skeletonSent = false
+  const reported = new Set<number>()
+  const waiting: FeatureEvent[] = []
+  const report = (event: FeatureEvent) => {
+    if (reported.has(event.at)) return
+    reported.add(event.at)
+    options.onFeature?.(event)
+  }
+  const hooks: AnalysisHooks = options.onSkeleton || options.onFeature ? {
+    skeleton: ({ facts, entries, drizzleDatabase }: AnalysisSkeleton) => {
+      if (skeletonSent) return
+      skeletonSent = true
+      options.onSkeleton?.({ facts: { ...structuredClone(facts), ...projectExtras(files, config, others, facts.stack, drizzleDatabase) }, entries })
+      waiting.splice(0).forEach(report)
+    },
+    feature: event => skeletonSent ? report(event) : void waiting.push(event),
+  } : {}
   const workers = workerCount(files, options.workers)
   if (workers > 1) {
     try {
-      const facts = await inWorkers(files, diagnostics, workers)
+      const facts = await inWorkers(files, diagnostics, workers, hooks)
       options.onWorkers?.(workers)
       return withInfrastructure(facts, files, config, others)
     } catch {
       // A worker that fails or can't start leaves the scan to this thread.
     }
   }
-  return withInfrastructure(await analyze(files, [...diagnostics], () => true), files, config, others)
+  return withInfrastructure(await analyze(files, [...diagnostics], () => true, true, hooks), files, config, others)
 }
 
-/** Config files never reach the feature analysis. The reader runs once, after it, in this thread. */
+/** Config files never reach the feature analysis. The readers run in this thread, for the skeleton and after the features. */
+function projectExtras(files: ReadonlyMap<string, string>, config: ReadonlyMap<string, string>, others: string[], stack: ProjectFacts['stack'], drizzleDatabase: InfraItem | undefined) {
+  return {
+    reviewEvidenceVersion: 1 as const,
+    infrastructure: readInfrastructure(files, config, stack, drizzleDatabase),
+    pipeline: readPipeline(files, config),
+    ...(others.length && { unparsedFiles: others }),
+  }
+}
+
+// Kept as assignments: Pabalu's bundled sample of its own code cites what the reference sweep finds through them.
 function withInfrastructure(result: ShardResult, files: ReadonlyMap<string, string>, config: ReadonlyMap<string, string>, others: string[]) {
   const facts = finish(result)
   facts.reviewEvidenceVersion = 1
@@ -73,14 +121,20 @@ function workerCount(files: ReadonlyMap<string, string>, requested: number | und
   return Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2), Math.floor(sources / 40)))
 }
 
-async function inWorkers(files: Map<string, string>, diagnostics: ProjectFacts['diagnostics'], count: number): Promise<ShardResult> {
+/** A message from a shard worker: progress while it runs, then its result or error. */
+export type ShardMessage = { skeleton: AnalysisSkeleton } | { feature: FeatureEvent } | { result: ShardResult } | { error: string }
+
+async function inWorkers(files: Map<string, string>, diagnostics: ProjectFacts['diagnostics'], count: number, hooks: AnalysisHooks): Promise<ShardResult> {
   const shared = [...files]
+  const progress = !!(hooks.skeleton || hooks.feature)
   const parts = await Promise.all(Array.from({ length: count }, (_, shard) => new Promise<ShardResult>((resolve, reject) => {
-    const worker = new Worker(new URL('./shard.js', import.meta.url), { workerData: { files: shared, diagnostics, shard, count } })
-    worker.once('message', (message: { result?: ShardResult; error?: string }) => {
+    const worker = new Worker(new URL('./shard.js', import.meta.url), { workerData: { files: shared, diagnostics, shard, count, progress } })
+    worker.on('message', (message: ShardMessage) => {
+      if ('skeleton' in message) return hooks.skeleton?.(message.skeleton)
+      if ('feature' in message) return hooks.feature?.(message.feature)
       void worker.terminate()
-      if (message.result) resolve(message.result)
-      else reject(new Error(message.error ?? 'Scan worker failed'))
+      if ('result' in message) resolve(message.result)
+      else reject(new Error(message.error || 'Scan worker failed'))
     })
     worker.once('error', reject)
     worker.once('exit', code => reject(new Error('Scan worker exited with ' + code)))
@@ -95,8 +149,9 @@ async function inWorkers(files: Map<string, string>, diagnostics: ProjectFacts['
 }
 
 /** Runs in a worker: the part of a scan whose entries fall in this shard. */
-export async function analyzeShard(files: Map<string, string>, diagnostics: ProjectFacts['diagnostics'], shard: number, count: number) {
-  return analyze(files, diagnostics, index => index % count === shard, shard === 0)
+export async function analyzeShard(files: Map<string, string>, diagnostics: ProjectFacts['diagnostics'], shard: number, count: number, hooks: AnalysisHooks = {}) {
+  // Every shard knows the whole skeleton; the first one reports it.
+  return analyze(files, diagnostics, index => index % count === shard, shard === 0, shard === 0 ? hooks : { feature: hooks.feature })
 }
 
 /** Drops page links to features that were filtered out, once all features are known. */
@@ -106,7 +161,11 @@ function finish({ facts }: ShardResult): ProjectFacts {
   return facts
 }
 
-async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['diagnostics'], keep: (index: number) => boolean, extras = true): Promise<ShardResult> {
+function shown(feature: Feature) {
+  return !feature.kind || feature.reads.length || feature.writes.length || feature.mayRead?.length || feature.unknowns.length || feature.outside?.length
+}
+
+async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['diagnostics'], keep: (index: number) => boolean, extras = true, hooks: AnalysisHooks = {}): Promise<ShardResult> {
   const project = compiler(files, diagnostics)
   const stack = detectStack(files, project)
   const enabled = new Set(stack.map(item => item.id))
@@ -136,6 +195,20 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
     return sourceHashes.get(file)
   }
   const foreignUse = foreignData(generated)
+  // Nothing below depends on the features, so it runs before them and the skeleton is complete.
+  detectUnsupported(project.getSourceFiles(), diagnostics)
+  const drizzleDatabase: InfraItem | undefined = drizzle?.dialect && drizzle.dialectEvidence ? {
+    id:'drizzle:' + drizzle.dialect, label:({postgresql:'PostgreSQL',sqlite:'SQLite',mysql:'MySQL',turso:'Turso'})[drizzle.dialect] + ' via Drizzle',
+    evidence:[drizzle.dialectEvidence],
+  } : undefined
+  hooks.skeleton?.({
+    facts: {
+      models: [...models, ...(laravel?.models ?? [])], declaredRelations, possibleRelations, pages,
+      schemaFiles: [...schemaFiles, ...(laravel?.schemaFiles ?? [])], ...(stack.length && { stack }), diagnostics,
+    },
+    entries: entries.map(({ id, name, file, line, route, method, kind }) => ({ id, name, file, line, ...(route !== undefined && { route }), ...(method !== undefined && { method }), ...(kind && { kind }) })),
+    ...(drizzleDatabase && { drizzleDatabase }),
+  })
   const ran: string[] = []
   const index: number[] = []
   const features = entries.flatMap((entry, at) => keep(at) ? [{ entry, at }] : []).map(({ entry, at }) => {
@@ -185,19 +258,16 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
       const connected = new Set(edges.map(edge => edge.to))
       for (const node of nodes) if (node.kind === 'unknown' && !connected.has(node.id)) edges.push({from:entryNode.id,to:node.id,label:'may reach'})
     }
-    return { id, name, file, line, triggers, route, method, ...(entry.kind && { kind: entry.kind }), exits: [...exits], reads:[...reads], writes:[...writes.values()], ...(frameTable.length && { frameTable }), nodes, edges, unknowns, ...(outside.length && { outside }), ...(mayRead.length && { mayRead }) }
+    const feature: Feature = { id, name, file, line, triggers, route, method, ...(entry.kind && { kind: entry.kind }), exits: [...exits], reads:[...reads], writes:[...writes.values()], ...(frameTable.length && { frameTable }), nodes, edges, unknowns, ...(outside.length && { outside }), ...(mayRead.length && { mayRead }) }
+    hooks.feature?.({ at, id, ...(shown(feature) && { feature }) })
+    return feature
   })
-  const shown = features.flatMap((feature, i) => !feature.kind || feature.reads.length || feature.writes.length ||
-    feature.mayRead?.length || feature.unknowns.length || feature.outside?.length ? [{ feature, at: index[i] }] : [])
-  detectUnsupported(project.getSourceFiles(), diagnostics)
+  const visible = features.flatMap((feature, i) => shown(feature) ? [{ feature, at: index[i] }] : [])
   return {
-    ran, index: shown.map(item => item.at),
-    ...(drizzle?.dialect && drizzle.dialectEvidence && {drizzleDatabase: {
-      id:'drizzle:' + drizzle.dialect, label:({postgresql:'PostgreSQL',sqlite:'SQLite',mysql:'MySQL',turso:'Turso'})[drizzle.dialect] + ' via Drizzle',
-      evidence:[drizzle.dialectEvidence],
-    }}),
+    ran, index: visible.map(item => item.at),
+    ...(drizzleDatabase && { drizzleDatabase }),
     facts: {
-      features: [...shown.map(item => item.feature), ...(extras ? laravel?.features ?? [] : [])], models: [...models, ...(laravel?.models ?? [])],
+      features: [...visible.map(item => item.feature), ...(extras ? laravel?.features ?? [] : [])], models: [...models, ...(laravel?.models ?? [])],
       declaredRelations, possibleRelations, pages, schemaFiles: [...schemaFiles, ...(laravel?.schemaFiles ?? [])],
       ...(stack.length && { stack }), symbolHashes: { ...schemaHashes, ...symbolHashes, ...laravel?.symbolHashes }, diagnostics,
     },

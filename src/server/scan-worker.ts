@@ -4,12 +4,14 @@ import { inspectFolder } from './apps.js'
 
 const port = parentPort
 if (!port) throw new Error('Scan worker requires a parent.')
+// A string is a plain scan. With partial set, the worker also reports the project as it is traced.
+const { root, partial } = typeof workerData === 'string' ? { root: workerData as string, partial: false } : workerData as { root: string; partial: boolean }
 
 try {
   const sourceFiles = new Map<string, string[]>()
   let bytes = 0
   let paths: string[] = []
-  const facts = await scanProject(workerData as string, files => {
+  const facts = await scanProject(root, files => {
     paths = [...files.keys()]
     port.postMessage({ phase: 'progress', message: 'Tracing features and database effects...' })
     for (const [file, text] of files) {
@@ -19,7 +21,11 @@ try {
       bytes += size
       sourceFiles.set(file, text.split(/\r\n?|\n/))
     }
-  }, true)
+    if (partial) port.postMessage({ phase: 'sources', sourceFiles })
+  }, true, partial ? {
+    onSkeleton: skeleton => port.postMessage({ phase: 'skeleton', skeleton, folder: inspectFolder(paths, skeleton.facts.schemaFiles, skeleton.facts.stack?.some(item => item.id === 'laravel')) }),
+    onFeature: event => port.postMessage({ phase: 'feature', event }),
+  } : {})
   if (Buffer.byteLength(JSON.stringify(facts)) > 16_000_000) throw new Error('The scan results exceed the local app size limit. Open a smaller folder.')
   port.postMessage({ phase: 'ready', folder: inspectFolder(paths, facts.schemaFiles, facts.stack?.some(item => item.id === 'laravel') || facts.features.some(f => /@(handle|registerTool):\d+$/.test(f.id))), facts, sourceFiles })
 } catch (error) {

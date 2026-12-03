@@ -109,11 +109,21 @@ export interface ProjectView {
   /** What the user's agent says exists, with each fact's state. Never part of `facts`. */
   aiFacts?: AiFactView[]
   aiLoadFailures?: AiLoadFailure[]
+  /** Set while a scan runs and on a scan that stopped at the time limit. A finished scan has none. */
+  scanProgress?: ScanProgress
+}
+
+/** How far a scan got. `traced` counts every traced entry, including ones not shown as a feature. */
+export interface ScanProgress {
+  traced: number
+  total: number
+  stopped?: 'time-limit'
+  untraced: { id: string; name: string; file: string; line: number; route?: string; method?: string }[]
 }
 
 export type ScanStatus =
   | { phase: 'idle' }
-  | { phase: 'scanning'; message: string }
+  | { phase: 'scanning'; message: string; revision?: number; progress?: { traced: number; total: number } }
   | { phase: 'ready'; project: ProjectView }
   | { phase: 'error'; message: string }
 

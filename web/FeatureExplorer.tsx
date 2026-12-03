@@ -2,10 +2,13 @@ import { useMemo, useState } from 'react'
 import { ChevronDown, FileCode, Folder, GitBranch, Route } from 'lucide-react'
 import { featureName, humanName } from '../src/explain/index.js'
 import type { Feature, ProjectFacts } from '../src/shared/index.js'
+import type { ScanProgress } from '../src/shared/local.js'
 import { areaIdOf, type SystemArea } from '../src/shared/system.js'
 
-export function FeatureExplorer({ facts, areas, current, recent, grouped, query, onOpen }: {
+export function FeatureExplorer({ facts, areas, current, recent, grouped, query, onOpen, untraced = [], stopped = false }: {
   facts: ProjectFacts; areas: SystemArea[]; current?: string; recent?: string; grouped: boolean; query: string; onOpen: (id: string) => void
+  /** Entries a running or stopped scan has not traced: listed, never opened, never read as "no effects". */
+  untraced?: ScanProgress['untraced']; stopped?: boolean
 }) {
   const [showAll, setShowAll] = useState(false)
   const [expanded, setExpanded] = useState(new Map<string, boolean>())
@@ -60,7 +63,7 @@ export function FeatureExplorer({ facts, areas, current, recent, grouped, query,
 
   return <>
     <h2 className="tree-heading"><ChevronDown aria-hidden />Features</h2>
-    {!visible.length && <p className="muted">{terms.length ? 'No matching features.' : 'No features found.'}</p>}
+    {!visible.length && (!untraced.length || terms.length) && <p className="muted">{terms.length ? 'No matching features.' : 'No features found.'}</p>}
     {grouped ? ordered.map(([id, items]) => <details className="feature-area" key={id} open={!!terms.length || (expanded.get(id) ?? id === (currentGroup ?? ordered[0]?.[0]))}>
       <summary onClick={event => {
         event.preventDefault()
@@ -75,5 +78,12 @@ export function FeatureExplorer({ facts, areas, current, recent, grouped, query,
     {!terms.length && filtered.length > 20 && <button onClick={() => setShowAll(!showAll)}>
       {showAll ? 'Show fewer features' : 'Show all ' + filtered.length + ' features'}
     </button>}
+    {!terms.length && untraced.length > 0 && <ul className="feature-list untraced-list" aria-label={stopped ? 'Not traced' : 'Not traced yet'}>
+      {(showAll ? untraced : untraced.slice(0, 20)).map(entry => <li key={entry.id} className="untraced" title={entry.file}>
+        <span className="feature-name">{entry.method && entry.route ? entry.method + ' ' + entry.route : entry.name}</span>
+        <span className="feature-meta"><span>{stopped ? 'Not traced (scan stopped)' : 'Not traced yet'}</span><small dir="rtl"><bdi>{entry.file}</bdi></small></span>
+      </li>)}
+      {!showAll && untraced.length > 20 && <li className="untraced muted">{'and ' + (untraced.length - 20) + ' more'}</li>}
+    </ul>}
   </>
 }
