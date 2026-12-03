@@ -49,6 +49,8 @@ const notice = async () => (await page.locator('.editor-notice').allInnerTexts()
 
 await page.goto(url)
 await nodes().first().waitFor({ timeout: 300000 })
+// The workspace opens read-only while the scan runs; editing starts once it finishes.
+await page.waitForFunction(() => !document.querySelector('.scan-bar'), undefined, { timeout: 300000 })
 
 // Page flow: open a page from an area.
 await page.getByRole('button', { name: /^System/ }).first().click(); await settle()
