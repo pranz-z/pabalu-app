@@ -1,6 +1,6 @@
 # Firestore reader: design
 
-Status: draft for the owner's review (2026-12-03). Roadmap project 2 ("More data readers"), first reader. Each later reader (Mongoose, SQL migrations for MySQL/SQLite, and so on) gets its own design and pull request.
+Status: approved by the owner (2026-12-03). Roadmap project 2 ("More data readers"), first reader. Each later reader (Mongoose, SQL migrations for MySQL/SQLite, and so on) gets its own design and pull request.
 
 ## Intent
 
