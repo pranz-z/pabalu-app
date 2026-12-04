@@ -1,0 +1,33 @@
+import { Node } from 'ts-morph'
+import { mongoModule } from '../project/stack.js'
+import { importSite, strip } from '../project/syntax.js'
+import { requireSite } from '../firestore/modules.js'
+
+/** An import of `mongoose` or `mongodb`, or a `require` of one. */
+export function mongoSite(node: Node): { module: 'mongoose' | 'mongodb'; name: string } | undefined {
+  const site = importSite(node) ?? requireSite(node)
+  const module = site && mongoModule(site.module)
+  return module && site ? { module, name: site.name } : undefined
+}
+
+/** The `mongoose` package itself: its default or namespace import, or a whole-module `require`. */
+export function mongooseRoot(node: Node): boolean {
+  const site = mongoSite(strip(node))
+  return site?.module === 'mongoose' && (site.name === 'default' || site.name === '*')
+}
+
+/** A Mongoose connection: `mongoose.connection`, or the named `connection` import. */
+export function mongooseConnection(node: Node): boolean {
+  const value = strip(node)
+  if (Node.isPropertyAccessExpression(value) && value.getName() === 'connection') return mongooseRoot(value.getExpression())
+  const site = mongoSite(value)
+  return site?.module === 'mongoose' && site.name === 'connection'
+}
+
+/** A name exported by `mongoose`, reached directly (`Schema`) or through the package (`mongoose.Schema`). */
+export function mongooseName(node: Node, name: string): boolean {
+  const value = strip(node)
+  if (Node.isPropertyAccessExpression(value) && value.getName() === name && mongooseRoot(value.getExpression())) return true
+  const site = mongoSite(value)
+  return site?.module === 'mongoose' && site.name === name
+}
