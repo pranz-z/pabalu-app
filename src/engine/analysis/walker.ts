@@ -105,6 +105,8 @@ export class Walker {
 
   constructor(readonly context: Context, readonly nextEntry?: NextEntryKind) {
     this.models = context.models
+    // MongoDB handles come from the pre-pass, so the calls that make them count as followed.
+    for (const node of context.mongodb?.setup ?? []) this.covered.add(node)
     for (const model of this.models.values()) if (model.kind !== 'type') {
       this.byAccessor.set(model.name[0].toLowerCase() + model.name.slice(1), model)
     }

@@ -2,7 +2,7 @@ import { Node, SyntaxKind, type Project } from 'ts-morph'
 import type { Diagnostic, Field, Model, Relation } from '../../shared/index.js'
 import { location } from '../project/compiler.js'
 import { staticKey, strip } from '../project/syntax.js'
-import { collectionOf } from './handles.js'
+import { collectionOf, staticHandle } from './handles.js'
 import { readMongoose, type MongooseModel } from './schema.js'
 
 export interface MongoContext {
@@ -14,6 +14,8 @@ export interface MongoContext {
   names: Map<string, string>
   /** Mongoose model names defined more than once. */
   duplicates: Set<string>
+  /** Calls that only make a client, database or collection handle (`client.connect()`): the trace follows handles from here. */
+  setup: Node[]
 }
 
 /** Driver methods whose first argument is a filter, a document, or a list of documents. */
@@ -40,6 +42,7 @@ export function readMongo(project: Project, diagnostics: Diagnostic[], taken: Re
   const { models: mongoose, duplicates } = readMongoose(project, diagnostics)
   const owned = new Map(mongoose.map(model => [model.collection, model.name]))
   const order: { name: string; file: string; line: number }[] = []
+  const setup: Node[] = []
   const fields = new Map<string, Map<string, Field>>()
   const addField = (collection: string, name: string, at: { file: string; line: number }) => {
     if (owned.has(collection) || name === '_id') return
@@ -55,6 +58,7 @@ export function readMongo(project: Project, diagnostics: Diagnostic[], taken: Re
       if (!Node.isPropertyAccessExpression(callee)) continue
       const method = callee.getName()
       const at = location(call)
+      if (['connect', 'db', 'collection', 'getClient'].includes(method) && staticHandle(call)) setup.push(call)
       if (method === 'collection') {
         const name = collectionOf(call)
         if (name && !order.some(item => item.name === name)) order.push({ name, ...at })
@@ -103,7 +107,7 @@ export function readMongo(project: Project, diagnostics: Diagnostic[], taken: Re
     const name = shown(item.name, item)
     collections.set(item.name, name)
     const key: Field = { name: '_id', type: 'ObjectId', optional: false, list: false, key: true, file: item.file, line: item.line }
-    models.push({ name, kind: 'model', store: 'mongodb', file: item.file, line: item.line, fields: [key, ...(fields.get(item.name)?.values() ?? [])] })
+    models.push({ name, kind: 'model', store: 'mongodb', noSchema: true, file: item.file, line: item.line, fields: [key, ...(fields.get(item.name)?.values() ?? [])] })
   }
   const relations: Relation[] = []
   for (const model of mongoose) for (const [field, to] of model.refs) {
@@ -114,5 +118,5 @@ export function readMongo(project: Project, diagnostics: Diagnostic[], taken: Re
     }
     relations.push({ from: names.get(model.name)!, field, to: names.get(to)!, file: at.file, line: at.line })
   }
-  return { models, relations, context: { collections, mongoose: new Map(mongoose.map(model => [model.name, model])), names, duplicates } }
+  return { models, relations, context: { collections, mongoose: new Map(mongoose.map(model => [model.name, model])), names, duplicates, setup } }
 }

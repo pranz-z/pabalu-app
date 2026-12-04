@@ -23,8 +23,7 @@ async function features(body: string) {
     get,
     reads: (name: string) => get(name).nodes.filter(node => node.kind === 'read').map(node => node.model + '.' + node.op),
     writes: (name: string) => get(name).writes.map(item => item.model + '.' + item.op),
-    // The package sweep's "Uses mongoose" and "Uses mongodb" go away in the sweep task; until then they are left out here.
-    reasons: (name: string) => get(name).unknowns.map(item => item.reason).filter(reason => !/^Uses (mongoose|mongodb),/.test(reason)),
+    reasons: (name: string) => get(name).unknowns.map(item => item.reason),
   }
 }
 
