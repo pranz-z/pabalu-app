@@ -26,7 +26,7 @@ test('a Supabase write behind a helper is never "no writes, no unknowns"', async
 test.each([
   ['pg', "import { Pool } from 'pg'\nconst db = new Pool()\nexport async function a() { await db.query(process.env.Q!) }"],
   ['drizzle', "import { drizzle } from 'drizzle-orm/libsql'\nconst db = drizzle('x')\nexport async function a() { await db.insert({}).values({}) }"],
-  ['namespace', "import * as mongo from 'mongodb'\nexport async function a() { await new mongo.MongoClient('x').connect() }"],
+  ['namespace', "import * as redis from 'redis'\nexport async function a() { await redis.createClient().connect() }"],
   ['dynamic import', "export async function a() { const db = await import('better-sqlite3'); return db }"],
   ['sql through an unlisted package', "import { run } from 'some-driver'\nexport async function a() { await run('INSERT INTO users VALUES (1)') }"],
   ['lower-case sql', "import { run } from 'some-driver'\nexport async function a() { await run('select * from users where id = $1') }"],
