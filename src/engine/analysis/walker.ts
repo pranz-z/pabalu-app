@@ -26,6 +26,8 @@ export interface Context {
   usesSupabase: boolean
   /** Firestore collection paths and the model names they were listed under. */
   firestore?: { paths: Map<string, string> }
+  /** MongoDB collections, Mongoose models and the names they are shown under. */
+  mongodb?: import('../mongodb/collections.js').MongoContext
 }
 
 function globalAlias(node: Node, seen = new Set<Node>()): boolean {
@@ -221,7 +223,7 @@ export class Walker {
 
   report(node: Node, reason: string, frame?: Frame) {
     // Use database-neutral wording for projects with non-Prisma clients.
-    const text = (this.context.usesSupabase || this.context.postgres || this.context.drizzle || this.context.firestore) && !this.models.size ? reason.replace(/\bPrisma\b/g, 'database') : reason
+    const text = (this.context.usesSupabase || this.context.postgres || this.context.drizzle || this.context.firestore || this.context.mongodb) && !this.models.size ? reason.replace(/\bPrisma\b/g, 'database') : reason
     return this.flow.step(node, 'unknown', text, frame)
   }
 
