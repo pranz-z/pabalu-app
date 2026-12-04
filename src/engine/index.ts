@@ -14,6 +14,7 @@ import { accessedKey, importSite } from './project/syntax.js'
 import { readSchema } from './schema/index.js'
 import { readDrizzleSchema } from './drizzle/schema.js'
 import { readFirestore } from './firestore/collections.js'
+import { readMongo } from './mongodb/collections.js'
 import { readSupabase } from './supabase/catalog.js'
 import { detectStack } from './project/stack.js'
 import { createSweep } from './sweep/index.js'
@@ -184,23 +185,26 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   }
   const firestore = enabled.has('firestore') ? readFirestore(project, files, diagnostics, new Set(models.map(model => model.name))) : undefined
   if (firestore) models.push(...firestore.models)
+  const mongo = enabled.has('mongodb') ? readMongo(project, diagnostics, new Set(models.map(model => model.name))) : undefined
+  if (mongo) models.push(...mongo.models)
   const laravel = enabled.has('laravel') ? scanLaravel(files, diagnostics, new Set(models.map(model => model.name))) : undefined
-  const declaredRelations = [...prisma.declaredRelations, ...supabase.relations, ...(postgres?.relations ?? []), ...(drizzle?.relations ?? []), ...(firestore?.relations ?? [])]
+  const declaredRelations = [...prisma.declaredRelations, ...supabase.relations, ...(postgres?.relations ?? []), ...(drizzle?.relations ?? []), ...(firestore?.relations ?? []), ...(mongo?.relations ?? [])]
   const schemaFiles = [...prisma.schemaFiles, ...supabase.schemaFiles, ...(postgres?.schemaFiles ?? []), ...(drizzle?.schemaFiles ?? []), ...(firestore?.schemaFiles ?? [])]
   const schemaHashes = { ...prisma.symbolHashes, ...supabase.symbolHashes, ...postgres?.symbolHashes, ...drizzle?.symbolHashes }
   const { entries, pages, symbolHashes } = discoverEntries(project)
   const analysis = context(project, prisma.models, generated, supabase, enabled.has('supabase'), postgres)
   analysis.drizzle = drizzle
   if (firestore) analysis.firestore = { paths: firestore.paths }
-  const sweep = createSweep(project, generated)
+  if (mongo) analysis.mongodb = mongo.context
+  const sweep = createSweep(project, generated, !!mongo)
   const sourceHashes = new Map<string, string>()
   const fingerprint = (file: string) => {
     if (!sourceHashes.has(file)) sourceHashes.set(file, createHash('sha256').update(files.get(file) ?? '').digest('hex'))
     return sourceHashes.get(file)
   }
-  const foreignUse = foreignData(generated, enabled.has('firestore'))
+  const foreignUse = foreignData(generated, enabled.has('firestore'), !!mongo)
   // Nothing below depends on the features, so it runs before them and the skeleton is complete.
-  detectUnsupported(project.getSourceFiles(), diagnostics)
+  detectUnsupported(project.getSourceFiles(), diagnostics, !!mongo)
   const drizzleDatabase: InfraItem | undefined = drizzle?.dialect && drizzle.dialectEvidence ? {
     id:'drizzle:' + drizzle.dialect, label:({postgresql:'PostgreSQL',sqlite:'SQLite',mysql:'MySQL',turso:'Turso'})[drizzle.dialect] + ' via Drizzle',
     evidence:[drizzle.dialectEvidence],
@@ -247,7 +251,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
         else walker.reportData(found.node, found.reason)
       }
     }
-    if (!entry.kind && !models.length && !supabase.schemaFiles.length && !postgres?.schemaFiles.length && !firestore) walker.report(entry.site, noSchemaReason)
+    if (!entry.kind && !models.length && !supabase.schemaFiles.length && !postgres?.schemaFiles.length && !firestore && !mongo) walker.report(entry.site, noSchemaReason)
     const { reads, writes, nodes, edges, unknowns, exits, frameTable } = walker.flow
     const mayRead = [...walker.flow.mayRead].sort()
     const { id, name, file, line, triggers, route, method } = entry
@@ -278,7 +282,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   }
 }
 
-function detectUnsupported(sources: import('ts-morph').SourceFile[], diagnostics: ProjectFacts['diagnostics']) {
+function detectUnsupported(sources: import('ts-morph').SourceFile[], diagnostics: ProjectFacts['diagnostics'], mongodb = false) {
   const reported = new Set<string>()
   for (const source of sources) {
     source.forEachDescendant(node => {
@@ -289,7 +293,8 @@ function detectUnsupported(sources: import('ts-morph').SourceFile[], diagnostics
       if (!imported) return
       const module = imported.module
       const name = root ? accessedKey(target) ?? imported.name : imported.name
-      const unknownOrm = /^(?:typeorm$|sequelize$|@mikro-orm\/|mongoose$|knex$)/.test(module) &&
+      // Mongoose is read when MongoDB is detected.
+      const unknownOrm = /^(?:typeorm$|sequelize$|@mikro-orm\/|mongoose$|knex$)/.test(module) && !(mongodb && module === 'mongoose') &&
         /^(?:drizzle|DataSource|Sequelize|MikroORM|connect|createConnection|createPool|default|knex)$/.test(name)
       const framework = /^(?:express|fastify|koa|@nestjs\/core|@sveltejs\/kit|nuxt|hono)$/.test(module) &&
         /^(?:default|fastify|Hono|NestFactory|create|defineNuxtConfig)$/.test(name)

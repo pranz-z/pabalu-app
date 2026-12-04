@@ -25,7 +25,7 @@ AI-read facts never enter the scanned facts. Views draw a merged copy in which e
 
 ## Supported
 
-- Backend architecture in Next.js App Router with Prisma, Drizzle, Supabase, Firestore, node-postgres or Neon, plus a limited Laravel reader for HTTP controller routes, direct database calls and migrations. Client code matters when it identifies the trigger for a backend call.
+- Backend architecture in Next.js App Router with Prisma, Drizzle, Supabase, Firestore, MongoDB (Mongoose or the driver), node-postgres or Neon, plus a limited Laravel reader for HTTP controller routes, direct database calls and migrations. Client code matters when it identifies the trigger for a backend call.
 - Local folders, public GitHub repos, and private GitHub repos after login.
 - Not supported: other frameworks and ORMs (detect by usage, not package names, and say so plainly), ML projects, hosting, our own accounts or backend, writing to GitHub, plugins, chat, editing source code, screen design, real-time collaboration.
 
@@ -83,6 +83,15 @@ The sweep must not reuse the walker's decisions about what is callable or harmle
 - Trace the handle from `getFirestore`, `initializeFirestore`, `admin.firestore()` or `new Firestore`, imported or required, through local code. A typed parameter alone is not trusted. References carry their path. Only a call that runs one adds an effect: `get`/`getDoc(s)`/`onSnapshot`/counts read (`findUnique` for a document); `add`/`addDoc` create; `set`/`setDoc`/`create` upsert, or update with `merge`; `update`/`updateDoc` update; `delete`/`deleteDoc`/`recursiveDelete` delete.
 - Transactions group their steps like Prisma's. A batch writes at `commit()`, and one never committed records nothing. A collection group reads every known collection with that ID. A path known only during the walk, an unresolved reference, bulk writers, listings and unknown methods report an unknown with a location.
 - Calls in client-only files (`'use client'`, or imported only by client files) are counted in one diagnostic and not traced. Explanations say "document", not "row". See the [reader design](superpowers/specs/2026-12-03-firestore-reader-design.md).
+
+### MongoDB
+
+- Detect MongoDB from the `mongoose` or `mongodb` modules in use. Prisma on MongoDB stays a Prisma project.
+- Mongoose models exist only from a `model('Name', schema)` call on the `mongoose` import (or `models.Name || model(...)`). Fields come from the schema (types, arrays, nested objects and schemas, `required`, `default`, `timestamps`), with relations from `ref`. A `ref` to no model is a diagnostic.
+- Driver collections exist only from a static name passed to `collection()` on a traced handle: `MongoClient`, `client.db()`, `mongoose.connection`. The pre-pass follows constants, imports, `let`s and global properties whose every value is a handle, local helpers whose every return is one, and `{ client, db }` objects, at most 8 steps. A collection a Mongoose model also stores joins that model. Database names are not part of the name. Driver fields are the keys seen in code, without types, and get one "no schema" note.
+- A query or cursor adds a read only where it runs: `await`, `exec`, `then`, a returned query, `Promise.all`, `for await`, or a cursor consumer (`toArray`, `next`, `forEach`, …). Mongoose update and delete queries (on a model or a document) are lazy too and write where they run, with their middleware there. Driver writes, `create`, `insertMany`, `save` and `bulkWrite` write at the call. Writes are create, update, upsert (`upsert: true`, or `save()` on a document of unknown origin) and delete. `populate` and `$lookup` also read the referenced model; `bulkWrite` writes per literal operation key.
+- Transactions (`session.withTransaction`, `connection.transaction`) group their steps like Prisma's. Mongoose middleware hooks (`pre`/`post`) run around the operations Mongoose fires them for, from Mongoose's own list of query, document, model and aggregate middleware.
+- Change streams, GridFS, collection admin, `$out`/`$merge`, unknown methods, collections known only during the walk and unresolved handles report an unknown with a location. Explanations say "document", not "row". See the [reader design](superpowers/specs/2026-12-04-mongodb-reader-design.md) and the [validation results](mongodb-validation.md).
 
 ### External calls
 A package is **unknown unless known safe**. Using one that isn't on the data-free list in `src/engine/sweep/foreign.ts` is an unknown: it may be an ORM, an SDK or a workspace package that writes data. So are raw SQL, runtime loaders and values only the platform provides (declared globals, environment bindings).

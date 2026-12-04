@@ -26,8 +26,17 @@ export function sameValue(left: Value, right: Value): boolean {
       left.writes.size === right.writes.size && [...left.writes].every(write => right.writes.has(write)) &&
       sameValue(left.value, right.value)
     case 'method': return right.kind === left.kind && left.name === right.name && sameValue(left.receiver, right.receiver)
-    default: return false
+    default: return left.kind.startsWith('mongo-') && right.kind === left.kind && sameMongo(left, right)
   }
+}
+
+/** MongoDB values are plain records: equal when every field is. */
+function sameMongo(left: Value, right: Value): boolean {
+  const a = left as unknown as Record<string, unknown>, b = right as unknown as Record<string, unknown>
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)])
+  return [...keys].every(key => Array.isArray(a[key]) && Array.isArray(b[key])
+    ? (a[key] as unknown[]).join('|') === (b[key] as unknown[]).join('|')
+    : key === 'doc' && a[key] && b[key] ? sameValue(a[key] as Value, b[key] as Value) : a[key] === b[key])
 }
 
 function sameClosure(left: Map<import('ts-morph').Node, Value> | undefined, right: typeof left): boolean {
