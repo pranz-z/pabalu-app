@@ -13,6 +13,7 @@ import { postgresCall, observePostgres } from './postgres.js'
 import { factoryExport } from '../project/supabase.js'
 import { newClient, sendArguments, sendValue, supabaseCall, supabaseMember } from './supabase.js'
 import { firestoreFunction, firestoreMember, firestoreMethod, isStore } from '../firestore/calls.js'
+import { isMongo, modelValue, mongoFunction, mongoMember, mongoMethod, mongooseMember } from '../mongodb/calls.js'
 import { alternatives, capabilities, clone, data, dataOnly, empty, external, opaque, primitive, promise, properties, settle, shape, truth, unknown, type Frame, type Value } from './values.js'
 
 const terminators = new Set(['redirect','permanentRedirect','notFound','forbidden','unauthorized'])
@@ -22,6 +23,18 @@ const authKeys = new Set(['auth','signIn','signOut','handlers'])
 
 export function member(walk: Walker, receiver: Value, key: string | undefined, site: AstNode, frame: Frame, read = true): Frame[] {
   if (isStore(receiver)) return firestoreMember(walk, receiver, key, site, frame)
+  if (isMongo(receiver)) return mongoMember(walk, receiver, key, site, frame)
+  if (walk.context.mongodb && receiver.kind === 'external' && receiver.module === 'mongoose') {
+    if (receiver.name === 'default' || receiver.name === '*') {
+      const found = mongooseMember(walk, key, site, frame)
+      if (found) return found
+    }
+    if (receiver.name === 'models') {
+      walk.covered.add(site)
+      return [settle(frame, modelValue(walk, key, site))]
+    }
+    if (receiver.name === 'connection') return mongoMember(walk, { kind: 'mongo-db', connection: true }, key, site, frame)
+  }
   if (receiver.kind === 'drizzle-table') return [settle(frame,data)]
   if (receiver.kind === 'drizzle' && key === 'query') {
     walk.covered.add(site)
@@ -158,6 +171,10 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
     const options = args.find(value => shape(value,frame)?.has('schema'))
     return [settle(frame,{kind:'drizzle',sqlite:/\/(?:libsql(?:\/.*)?|d1|.*sqlite.*)$/.test(target.module!),schema:options && shape(options,frame)?.get('schema')})]
   }
+  if (walk.context.mongodb) {
+    const found = mongoFunction(walk, target, args, site, frame, construct)
+    if (found) return found
+  }
   if (walk.context.firestore) {
     const found = firestoreFunction(walk, target, args, site, frame, construct, observe)
     if (found) return found
@@ -193,6 +210,7 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
     const { receiver: base, name } = target
     if (base.kind === 'drizzle') return drizzleCall(walk,base,name,args,site,frame,observe)
     if (isStore(base)) return firestoreMethod(walk, base, name, args, site, frame, observe)
+    if (isMongo(base)) return mongoMethod(walk, base, name, args, site, frame)
     if (base.kind === 'drizzle-relational') return relationalQuery(walk,base,name,args,site,frame)
     if (base.kind === 'drizzle-cte-name' && name === 'as' && args[0]?.kind === 'drizzle-query' && args[0].op === 'select') {
       walk.covered.add(site)

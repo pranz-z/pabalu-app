@@ -1,6 +1,7 @@
 import { Node, SyntaxKind, type Expression, type Project } from 'ts-morph'
 import { definition, staticString, strip } from '../project/syntax.js'
-import { mongooseConnection, mongoSite } from './modules.js'
+import { mongooseConnection, mongooseName, mongooseRoot, mongoSite } from './modules.js'
+import { modelCall } from './schema.js'
 
 export type Handle = 'client' | 'db' | 'collection'
 
@@ -169,4 +170,46 @@ export function collectionOf(node: Node, depth = 0): string | undefined {
     ? [declaration.getInitializer()].filter((item): item is Expression => !!item) : assignments(declaration)
   const names = new Set(values.map(item => collectionOf(item, depth + 1)))
   return names.size === 1 ? [...names][0] : undefined
+}
+
+/** `mongoose.models` or the named `models` import. */
+export function modelsObject(node: Node): boolean {
+  const value = strip(node)
+  if (Node.isPropertyAccessExpression(value) && value.getName() === 'models') return mongooseRoot(value.getExpression())
+  const site = mongoSite(value)
+  return site?.module === 'mongoose' && site.name === 'models'
+}
+
+/**
+ * The Mongoose model name a node statically stands for: a defining `model('User', schema)` call, a lookup
+ * (`mongoose.model('User')`, `mongoose.models.User`, `connection.model('User')`), `models.User || model(...)`,
+ * or a constant, export or import of one.
+ */
+export function staticModel(node: Node, depth = 0): string | undefined {
+  if (depth > limit) return
+  const value = strip(node)
+  const defined = modelCall(value)
+  if (defined) return defined.name
+  if (Node.isCallExpression(value)) {
+    const callee = strip(value.getExpression())
+    const [first] = value.getArguments()
+    const isModel = mongooseName(callee, 'model') || (Node.isPropertyAccessExpression(callee) && callee.getName() === 'model' && mongooseConnection(callee.getExpression()))
+    return isModel && first && value.getArguments().length === 1 ? staticString(first) : undefined
+  }
+  if (Node.isPropertyAccessExpression(value) && modelsObject(value.getExpression())) return value.getName()
+  if (Node.isElementAccessExpression(value) && modelsObject(value.getExpression())) {
+    const key = value.getArgumentExpression()
+    return key && staticString(key)
+  }
+  if (Node.isBinaryExpression(value) && [SyntaxKind.BarBarToken, SyntaxKind.QuestionQuestionToken].includes(value.getOperatorToken().getKind())) {
+    const left = staticModel(value.getLeft(), depth + 1), right = staticModel(value.getRight(), depth + 1)
+    return left && left === right ? left : undefined
+  }
+  if (!Node.isIdentifier(value)) return
+  const declaration = definition(value)
+  if (declaration && Node.isExportAssignment(declaration)) return staticModel(declaration.getExpression(), depth + 1)
+  if (declaration && Node.isVariableDeclaration(declaration) && declaration.getFirstAncestorByKind(SyntaxKind.VariableDeclarationList)?.getDeclarationKind() === 'const') {
+    const init = declaration.getInitializer()
+    return init && staticModel(init, depth + 1)
+  }
 }

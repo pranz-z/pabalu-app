@@ -1,25 +1,7 @@
 import { expect, test } from 'vitest'
 import { scanProject } from '../src/engine/index.js'
 import { fixture } from './fixture.js'
-
-export const clientPromise = [
-  "import { MongoClient } from 'mongodb'",
-  'const uri = process.env.MONGODB_URI as string',
-  'let client: MongoClient',
-  'let clientPromise: Promise<MongoClient>',
-  "if (process.env.NODE_ENV === 'development') {",
-  '  const globalWithMongo = global as typeof globalThis & { _mongoClientPromise?: Promise<MongoClient> }',
-  '  if (!globalWithMongo._mongoClientPromise) {',
-  '    client = new MongoClient(uri)',
-  '    globalWithMongo._mongoClientPromise = client.connect()',
-  '  }',
-  '  clientPromise = globalWithMongo._mongoClientPromise',
-  '} else {',
-  '  client = new MongoClient(uri)',
-  '  clientPromise = client.connect()',
-  '}',
-  'export default clientPromise',
-].join('\n')
+import { clientPromise } from './mongodb-fixtures.js'
 
 async function scan(source: Record<string, string>) {
   const facts = await scanProject(fixture({ 'package.json': JSON.stringify({ dependencies: { next: '15', mongodb: '6', mongoose: '8' } }), ...source }), undefined, false, { workers: 1 })
