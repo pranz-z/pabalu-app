@@ -23,8 +23,14 @@ function isGlobal(node: Node, depth = 0): boolean {
 }
 
 /** Every value assigned to a global property, across the project. */
+const globals = new WeakMap<Project, Map<string, Expression[]>>()
 function globalAssignments(project: Project, name: string): Expression[] {
+  let known = globals.get(project)
+  if (!known) globals.set(project, known = new Map())
+  const cached = known.get(name)
+  if (cached) return cached
   const found: Expression[] = []
+  known.set(name, found)
   for (const source of project.getSourceFiles()) {
     if (source.isDeclarationFile() || !source.getFullText().includes(name)) continue
     for (const binary of source.getDescendantsOfKind(SyntaxKind.BinaryExpression)) {
@@ -36,9 +42,25 @@ function globalAssignments(project: Project, name: string): Expression[] {
   return found
 }
 
+/**
+ * The walk asks what every identifier it reads stands for, so each answer is kept: per node for the top-level questions,
+ * per declaration for the reference search. ts-morph keeps one wrapper per node while a project lives.
+ */
+const assigned = new WeakMap<Node, Expression[]>()
+function remembered<T>(cache: WeakMap<Node, { value: T }>, node: Node, find: () => T): T {
+  const hit = cache.get(node)
+  if (hit) return hit.value
+  const value = find()
+  cache.set(node, { value })
+  return value
+}
+
 /** Every value a `let` or `var` gets: its initializer and each `name = value` anywhere. */
 function assignments(declaration: import('ts-morph').VariableDeclaration): Expression[] {
+  const known = assigned.get(declaration)
+  if (known) return known
   const found: Expression[] = []
+  assigned.set(declaration, found)
   const init = declaration.getInitializer()
   if (init) found.push(init)
   const name = declaration.getNameNode()
@@ -108,7 +130,12 @@ function property(node: Node, key: string, depth: number): Node[] | undefined {
  * apps use (see the design): constants and imports, `let`s and global properties whose every assignment
  * is a handle, local helpers whose every return is one, and `{ client, db }` objects they return.
  */
+const handles = new WeakMap<Node, { value: Handle | undefined }>()
 export function staticHandle(node: Node, depth = 0): Handle | undefined {
+  return depth === 0 ? remembered(handles, node, () => findHandle(node, 0)) : findHandle(node, depth)
+}
+
+function findHandle(node: Node, depth: number): Handle | undefined {
   if (depth > limit) return
   const value = strip(node)
   const next = (item: Node) => staticHandle(item, depth + 1)
@@ -155,7 +182,12 @@ export function staticHandle(node: Node, depth = 0): Handle | undefined {
 }
 
 /** The collection name a node statically stands for: `db.collection('posts')`, or a variable holding one. */
+const names = new WeakMap<Node, { value: string | undefined }>()
 export function collectionOf(node: Node, depth = 0): string | undefined {
+  return depth === 0 ? remembered(names, node, () => findCollection(node, 0)) : findCollection(node, depth)
+}
+
+function findCollection(node: Node, depth: number): string | undefined {
   if (depth > limit) return
   const value = strip(node)
   if (Node.isCallExpression(value)) {
@@ -186,7 +218,12 @@ export function modelsObject(node: Node): boolean {
  * (`mongoose.model('User')`, `mongoose.models.User`, `connection.model('User')`), `models.User || model(...)`,
  * or a constant, export or import of one.
  */
+const models = new WeakMap<Node, { value: string | undefined }>()
 export function staticModel(node: Node, depth = 0): string | undefined {
+  return depth === 0 ? remembered(models, node, () => findModel(node, 0)) : findModel(node, depth)
+}
+
+function findModel(node: Node, depth: number): string | undefined {
   if (depth > limit) return
   const value = strip(node)
   const defined = modelCall(value)

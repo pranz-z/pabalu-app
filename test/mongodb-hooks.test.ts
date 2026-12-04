@@ -87,3 +87,11 @@ test('middleware Pabalu cannot read is an unknown on writes, not reads', async (
   expect(reasons('signup')).toContain('Mongoose middleware on User may run more effects')
   expect(reasons('list')).toEqual([])
 })
+
+test('query middleware on an update runs where the query runs', async () => {
+  const { writes } = await features("UserSchema.pre('findOneAndUpdate', async function () { await Log.create({ text: 'update' }) })",
+    "export async function later(id: string, x: boolean) { const q = User.findByIdAndUpdate(id, { email: 'b' }); if (x) return; await q }\n" +
+    "export async function never(id: string) { User.findByIdAndUpdate(id, { email: 'b' }) }")
+  expect(writes('later')).toEqual(['Log.create?', 'User.update?'])
+  expect(writes('never')).toEqual([])
+})
