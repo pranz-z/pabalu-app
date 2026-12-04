@@ -507,7 +507,7 @@ function externalStory(feature: Feature) {
 
 export const scanCoverage = 'Pabalu traces server actions, route handlers, and supported backend work in page renders, shared layouts, and dynamic metadata.'
 
-const stackNames = { nextjs: 'Next.js', prisma: 'Prisma', supabase: 'Supabase', pg: 'node-postgres', neon: 'Neon', drizzle: 'Drizzle', firestore: 'Firestore', laravel: 'Laravel' }
+const stackNames = { nextjs: 'Next.js', prisma: 'Prisma', supabase: 'Supabase', pg: 'node-postgres', neon: 'Neon', drizzle: 'Drizzle', firestore: 'Firestore', mongodb: 'MongoDB', laravel: 'Laravel' }
 
 export const firestoreNote = 'Firestore has no schema. Pabalu lists the fields it saw in your code and index file.'
 

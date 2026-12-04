@@ -593,7 +593,7 @@ export function pipelineGraph(pipeline: Pipeline, dense: boolean, changes: Chang
   return layout(cards, edges, dense, 'system', undefined, undefined, inRows(rows))
 }
 
-const stackLabels: Record<string, string> = { nextjs: 'Next.js', prisma: 'Prisma', supabase: 'Supabase', pg: 'PostgreSQL client', neon: 'Neon', drizzle: 'Drizzle', firestore: 'Firestore', laravel: 'Laravel' }
+const stackLabels: Record<string, string> = { nextjs: 'Next.js', prisma: 'Prisma', supabase: 'Supabase', pg: 'PostgreSQL client', neon: 'Neon', drizzle: 'Drizzle', firestore: 'Firestore', mongodb: 'MongoDB', laravel: 'Laravel' }
 const seenIn = (evidence: { file: string }[]) => 'seen in ' + [...new Set(evidence.map(item => item.file))].slice(0, 2).join(', ')
 
 /** Where the app is set up to run and what it connects to, as the config files and code say. It says nothing about what is deployed. */
