@@ -1,6 +1,6 @@
 # MongoDB reader (Mongoose and the `mongodb` driver): design
 
-Status: draft for the owner's approval (2026-12-04). Roadmap project 2 ("More data readers"), second reader, after Firestore (PR #7, merged as 869e63f).
+Status: approved by the owner (2026-12-04). Roadmap project 2 ("More data readers"), second reader, after Firestore (PR #7, merged as 869e63f).
 
 ## Intent
 
