@@ -16,9 +16,10 @@ function isGlobal(node: Node, depth = 0): boolean {
   // The real `global` is declared only in type libraries.
   if (!declaration || declaration.getSourceFile().isDeclarationFile()) return globalNames.has(value.getText())
   if (!Node.isVariableDeclaration(declaration)) return false
-  if (declaration.getFirstAncestorByKind(SyntaxKind.VariableDeclarationList)?.getDeclarationKind() !== 'const') return false
-  const init = declaration.getInitializer()
-  return !!init && isGlobal(init, depth + 1)
+  // A `let` counts when every value it gets is `global` (MongoDB's own Next.js example writes `let globalWithMongo = global as ...`).
+  const values = declaration.getFirstAncestorByKind(SyntaxKind.VariableDeclarationList)?.getDeclarationKind() === 'const'
+    ? [declaration.getInitializer()].filter((item): item is Expression => !!item) : assignments(declaration)
+  return values.length > 0 && values.every(item => isGlobal(item, depth + 1))
 }
 
 /** Every value assigned to a global property, across the project. */

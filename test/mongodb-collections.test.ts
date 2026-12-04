@@ -90,3 +90,24 @@ test('models come first in file order, then driver collections by first use', as
   })
   expect(names).toEqual(['Alpha', 'Beta', 'zeta', 'eta'])
 })
+
+test('the clientPromise file with a let alias of global, as MongoDB\'s Next.js example writes it, gives its collection', async () => {
+  const letAlias = clientPromise.replace('const globalWithMongo = global', 'let globalWithMongo = global').replace('let client: MongoClient', 'let client')
+  expect(letAlias).toContain('let globalWithMongo = global')
+  const { names } = await scan({
+    'lib/mongodb.ts': letAlias,
+    'lib/actions.ts': "'use server'\nimport clientPromise from './mongodb'\nexport async function list() { const client = await clientPromise; return client.db().collection('notes').find().toArray() }\n",
+  })
+  expect(names).toEqual(['notes'])
+})
+
+test('a let alias of global that is reassigned to something else is not trusted', async () => {
+  const changed = clientPromise.replace('const globalWithMongo = global', 'let globalWithMongo = global')
+    .replace('  if (!globalWithMongo._mongoClientPromise) {', '  if (process.env.SWAP) globalWithMongo = {} as any\n  if (!globalWithMongo._mongoClientPromise) {')
+  expect(changed).toContain('globalWithMongo = {} as any')
+  const { names } = await scan({
+    'lib/mongodb.ts': changed,
+    'lib/actions.ts': "'use server'\nimport clientPromise from './mongodb'\nexport async function list() { const client = await clientPromise; return client.db().collection('notes').find().toArray() }\n",
+  })
+  expect(names).toEqual([])
+})

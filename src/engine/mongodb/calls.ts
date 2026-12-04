@@ -152,7 +152,8 @@ function pipeline(walk: Walker, stages: Value | undefined, frame: Frame): { look
     if (found.model) lookups.push(found.model)
     else problems.push(found.problem!)
   }
-  const list = stages ? alternatives(stages).flatMap(item => item.kind === 'array' ? item.entries : []) : []
+  // Literal stages, and stages added later (`steps.push({ $lookup })`), which the walk keeps beside the array.
+  const list = stages ? alternatives(stages).flatMap(item => item.kind === 'array' ? [...item.entries, ...(frame.objects.get(item)?.values() ?? [])] : []) : []
   for (const stage of list.flatMap(alternatives)) {
     if (stage.kind !== 'object') continue
     for (const [key, value] of properties(stage, frame)) {
