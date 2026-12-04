@@ -76,3 +76,150 @@ test('the infrastructure view shows MongoDB for a MongoDB app and not for Prisma
   })
   expect(prisma.infrastructure?.database.map(item => item.id) ?? []).not.toContain('mongodb')
 })
+
+/**
+ * A small MongoDB app with its answer key, written from the spec before the scan was run.
+ * Four Mongoose models (one with a pre('save') hook, one with a ref, a nested object and a sub-schema list),
+ * the canonical clientPromise file, a driver-only collection (stats), and `users` used in both styles.
+ */
+const blog = {
+  'package.json': manifest,
+  'lib/mongodb.ts': clientPromise,
+  'lib/db.ts': "import mongoose from 'mongoose'\nexport async function dbConnect() { await mongoose.connect(process.env.MONGODB_URI!) }\n",
+  'models/AuditLog.ts': [
+    "import mongoose, { Schema } from 'mongoose'",
+    'const AuditLogSchema = new Schema({ action: { type: String, required: true } }, { timestamps: true })',
+    "export default mongoose.models.AuditLog || mongoose.model('AuditLog', AuditLogSchema)",
+  ].join('\n'),
+  'models/User.ts': [
+    "import mongoose, { Schema } from 'mongoose'",
+    "import AuditLog from './AuditLog'",
+    'const UserSchema = new Schema({ email: { type: String, required: true }, name: String })',
+    "UserSchema.pre('save', async function () {",
+    "  await AuditLog.create({ action: 'user saved' })",
+    '})',
+    "export default mongoose.models.User || mongoose.model('User', UserSchema)",
+  ].join('\n'),
+  'models/Post.ts': [
+    "import { Schema, model, models } from 'mongoose'",
+    'const commentSchema = new Schema({ body: String, at: Date })',
+    'const PostSchema = new Schema({',
+    '  title: { type: String, required: true },',
+    "  author: { type: Schema.Types.ObjectId, ref: 'User' },",
+    '  meta: { views: Number },',
+    '  comments: [commentSchema],',
+    '  published: { type: Boolean, default: false },',
+    '}, { timestamps: true })',
+    "export default models.Post || model('Post', PostSchema)",
+  ].join('\n'),
+  'models/Tag.ts': "import { Schema, model, models } from 'mongoose'\nexport default models.Tag || model('Tag', new Schema({ name: String }))\n",
+  'app/actions.ts': [
+    "'use server'",
+    "import mongoose from 'mongoose'",
+    "import { dbConnect } from '../lib/db'",
+    "import clientPromise from '../lib/mongodb'",
+    "import User from '../models/User'",
+    "import Post from '../models/Post'",
+    "import Tag from '../models/Tag'",
+    'export async function createPost(title: string, authorId: string) {',
+    '  await dbConnect()',
+    '  const author = await User.findById(authorId)',
+    "  if (!author) throw new Error('No author')",
+    '  await Post.create({ title, author: author._id })',
+    '}',
+    'export async function listPosts() {',
+    '  await dbConnect()',
+    "  return Post.find({ published: true }).populate('author').lean()",
+    '}',
+    'export async function publish(id: string) {',
+    '  await dbConnect()',
+    '  await Post.findByIdAndUpdate(id, { published: true })',
+    '}',
+    'export async function removeUser(id: string) {',
+    '  await dbConnect()',
+    '  const session = await mongoose.startSession()',
+    '  await session.withTransaction(async () => {',
+    '    await Post.deleteMany({ author: id }).session(session)',
+    '    await User.findByIdAndDelete(id).session(session)',
+    '  })',
+    '  await session.endSession()',
+    '}',
+    'export async function renameUser(id: string, name: string) {',
+    '  await dbConnect()',
+    '  const user = await User.findById(id)',
+    '  if (!user) return',
+    '  user.name = name',
+    '  await user.save()',
+    '}',
+    'export async function addTag(name: string) {',
+    '  await Tag.updateOne({ name }, { name }, { upsert: true })',
+    '}',
+    'export async function byName(name: string) {',
+    '  const client = await clientPromise',
+    '  return client.db().collection(name).find().toArray()',
+    '}',
+  ].join('\n'),
+  'app/api/stats/route.ts': [
+    "import clientPromise from '../../../lib/mongodb'",
+    'export async function GET() {',
+    '  const client = await clientPromise',
+    '  const db = client.db()',
+    "  const stats = await db.collection('stats').find({ day: { $gte: 1 } }).sort({ day: -1 }).toArray()",
+    "  const users = await db.collection('users').countDocuments()",
+    '  return Response.json({ stats, users })',
+    '}',
+    'export async function POST(request: Request) {',
+    '  const body = await request.json()',
+    '  const client = await clientPromise',
+    "  await client.db().collection('stats').insertOne({ day: body.day, visits: 1 })",
+    '  return Response.json({ ok: true })',
+    '}',
+  ].join('\n'),
+}
+
+type Row = [name: string, type: string, list: boolean, optional: boolean]
+const id: Row = ['_id', 'ObjectId', false, false]
+const stamps: Row[] = [['createdAt', 'Date', false, true], ['updatedAt', 'Date', false, true]]
+const key = {
+  models: [
+    { name: 'AuditLog', noSchema: undefined, fields: [id, ['action', 'String', false, false], ...stamps] },
+    { name: 'Post', noSchema: undefined, fields: [id, ['title', 'String', false, false], ['author', 'ObjectId', false, true], ['meta.views', 'Number', false, true],
+      ['comments.body', 'String', true, true], ['comments.at', 'Date', true, true], ['published', 'Boolean', false, true], ...stamps] },
+    { name: 'Tag', noSchema: undefined, fields: [id, ['name', 'String', false, true]] },
+    { name: 'User', noSchema: undefined, fields: [id, ['email', 'String', false, false], ['name', 'String', false, true]] },
+    { name: 'stats', noSchema: true, fields: [id, ['day', 'unknown', false, true], ['visits', 'unknown', false, true]] },
+  ],
+  relations: [['Post', 'author', 'User']],
+  features: {
+    createPost: { reads: ['User'], writes: ['Post.create'], unknowns: [] },
+    listPosts: { reads: ['Post', 'User'], writes: [], unknowns: [] },
+    publish: { reads: [], writes: ['Post.update'], unknowns: [] },
+    removeUser: { reads: [], writes: ['Post.delete', 'User.delete'], unknowns: [] },
+    renameUser: { reads: ['User'], writes: ['AuditLog.create?', 'User.update?'], unknowns: [] },
+    addTag: { reads: [], writes: ['Tag.upsert'], unknowns: [] },
+    byName: { reads: [], writes: [], unknowns: ['Cannot resolve the MongoDB collection'] },
+    GET: { reads: ['User', 'stats'], writes: [], unknowns: [] },
+    POST: { reads: [], writes: ['stats.create'], unknowns: [] },
+  } as Record<string, { reads: string[]; writes: string[]; unknowns: string[] }>,
+}
+
+test('the fixture app matches its answer key', async () => {
+  const facts = await scan(blog)
+  expect(facts.models.map(model => ({ name: model.name, noSchema: model.noSchema, fields: model.fields.map(field => [field.name, field.type, field.list, field.optional]) }))).toEqual(key.models)
+  expect(facts.models.every(model => model.store === 'mongodb')).toBe(true)
+  expect(facts.declaredRelations.map(item => [item.from, item.field, item.to])).toEqual(key.relations)
+  const found = Object.fromEntries(facts.features.map(feature => [feature.name, {
+    reads: [...feature.reads].sort(),
+    writes: feature.writes.map(item => item.model + '.' + item.op + (item.conditional ? '?' : '')),
+    unknowns: feature.unknowns.map(item => item.reason),
+  }]))
+  expect(found).toEqual(key.features)
+  expect(facts.features.find(item => item.name === 'removeUser')!.nodes.filter(node => node.kind === 'transaction')).toHaveLength(1)
+})
+
+test('the fixture app scans the same on one worker and on three', async () => {
+  const root = fixture(blog)
+  const one = await scanProject(root, undefined, false, { workers: 1 })
+  const three = await scanProject(root, undefined, false, { workers: 3 })
+  expect(JSON.stringify(three)).toBe(JSON.stringify(one))
+})
