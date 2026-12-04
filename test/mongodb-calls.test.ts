@@ -171,3 +171,38 @@ test('an aggregation pipeline built with push still gives its lookups and $out',
   expect(reasons('pushed')).toEqual([])
   expect(reasons('copied')).toContain("Pabalu doesn't follow MongoDB $out and $merge")
 })
+
+test('a Mongoose update or delete runs where it is awaited or exec-ed, not where it is built', async () => {
+  const { get, writes, reasons } = await features([
+    "export async function later(x: boolean) { const q = User.updateMany({}, { email: 'a' }); if (x) return; await q.exec() }",
+    "export async function never() { User.deleteMany({}) }",
+    "export async function awaitedLater(x: boolean) { const q = User.deleteMany({}); if (x) await q }",
+    "export async function returnedWrite(id: string) { return User.findByIdAndUpdate(id, { email: 'a' }) }",
+    "export async function together() { await Promise.all([User.deleteOne({}), Post.updateOne({}, {}, { upsert: true })]) }",
+  ].join('\n'))
+  expect(get('later').writes).toEqual([{ model: 'User', op: 'update', conditional: true }])
+  expect(writes('never')).toEqual([])
+  expect(get('awaitedLater').writes).toEqual([{ model: 'User', op: 'delete', conditional: true }])
+  expect(writes('returnedWrite')).toEqual(['User.update'])
+  expect(writes('together')).toEqual(['User.delete', 'Post.upsert'])
+  for (const name of ['later', 'never', 'awaitedLater', 'returnedWrite', 'together']) expect(reasons(name)).toEqual([])
+})
+
+test('a document updateOne or deleteOne runs where it is awaited, not where it is built', async () => {
+  const { get, writes } = await features([
+    "export async function docLater(id: string, x: boolean) { const u = await User.findById(id); if (!u) return; const q = u.deleteOne(); if (x) await q }",
+    "export async function docNever(id: string) { const u = await User.findById(id); if (u) u.updateOne({ email: 'a' }) }",
+  ].join('\n'))
+  expect(get('docLater').writes).toEqual([{ model: 'User', op: 'delete', conditional: true }])
+  expect(writes('docNever')).toEqual([])
+})
+
+test('a model looked up by a runtime name in a callback the walk does not follow is still flagged', async () => {
+  const { reasons } = await features([
+    "import mongoose from 'mongoose'",
+    "export async function dyn(name: string) { setTimeout(() => { mongoose.model(name).deleteMany({}) }, 1) }",
+    "export async function dynModels(name: string) { setTimeout(() => { mongoose.models[name].deleteMany({}) }, 1) }",
+  ].join('\n'))
+  expect(reasons('dyn').length).toBeGreaterThan(0)
+  expect(reasons('dynModels').length).toBeGreaterThan(0)
+})

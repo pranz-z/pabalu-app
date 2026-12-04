@@ -4,8 +4,8 @@ import { annotatedClient, factoryReference, usesSupabase } from '../project/supa
 import { importedFactory } from '../project/supabase.js'
 import { drizzleFactory } from '../drizzle/client.js'
 import { firestoreFactoryCall } from '../firestore/client.js'
-import { staticHandle, staticModel } from '../mongodb/handles.js'
-import { mongooseConnection } from '../mongodb/modules.js'
+import { modelsObject, staticHandle, staticModel } from '../mongodb/handles.js'
+import { mongooseConnection, mongooseName } from '../mongodb/modules.js'
 import { chainMethods } from '../analysis/supabase-methods.js'
 import { accessedKey, bindingSource, functionNode, importSite, isWriteOperator, references, staticKey, unwrap } from '../project/syntax.js'
 
@@ -157,7 +157,7 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>, {
         if (Node.isCallExpression(node) && importedFactory(node.getExpression(),drizzleFactory)) return { found: true, seen }
         if (firestoreFactoryCall(node)) return { found: true, seen }
         if (mongodb && (Node.isCallExpression(node) || Node.isNewExpression(node) || Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node)) &&
-          (staticModel(node) !== undefined || staticHandle(node) !== undefined || mongooseConnection(node))) return { found: true, seen }
+          (staticModel(node) !== undefined || staticHandle(node) !== undefined || mongooseConnection(node) || mongooseLookup(node))) return { found: true, seen }
         if (supabase && (Node.isCallExpression(node) || Node.isNewExpression(node)) && factoryReference(node.getExpression())) return { found: true, seen }
         if (Node.isParameterDeclaration(node) &&
             (transactionParameters.has(node) || annotatedTransaction(node,generated))) return { found: true, seen }
@@ -379,4 +379,13 @@ export function authSections(config: Node, sections: Set<string>) {
     }
   }
   return selected
+}
+
+/** A Mongoose model looked up by any name, known or not: `mongoose.model(name)`, `connection.model(name)`, `mongoose.models[name]`. */
+function mongooseLookup(node: Node): boolean {
+  if (Node.isCallExpression(node)) {
+    const callee = unwrap(node.getExpression())
+    return mongooseName(callee, 'model') || (Node.isPropertyAccessExpression(callee) && callee.getName() === 'model' && mongooseConnection(callee.getExpression()))
+  }
+  return (Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node)) && modelsObject(node.getExpression())
 }

@@ -214,8 +214,9 @@ function guarded(walk: Walker, shown: string, call: string, receiver: 'model' | 
 
 /** Runs a query: records its reads and problems, and gives what it resolves to, with a failed path where failures are caught. */
 export function executeMongo(walk: Walker, query: Query | Cursor, frame: Frame, site: Node = query.site): Frame[] {
-  if (query.kind === 'mongo-query' && query.mongoose && query.read && query.op && query.model) {
-    return guarded(walk, query.model, query.op, 'query', query, site, frame, path => runQuery(walk, query, path, site), false)
+  if (query.kind === 'mongo-query' && query.mongoose && (query.read || query.write) && query.op && query.model) {
+    const [receiver, self] = query.doc ? ['doc', query.doc] as const : ['query', query] as const
+    return guarded(walk, query.model, query.op, receiver, self, site, frame, path => runQuery(walk, query, path, site), !!query.write)
   }
   return runQuery(walk, query, frame, site)
 }
@@ -225,6 +226,7 @@ function runQuery(walk: Walker, query: Query | Cursor, frame: Frame, site: Node)
   walk.covered.add(site)
   const read = query.kind === 'mongo-cursor' || query.read
   if (read && query.model) effect(walk, site, query.model, query.one ? 'findUnique' : 'findMany', frame)
+  if (query.kind === 'mongo-query' && query.write && query.model) effect(walk, site, query.model, query.write, frame)
   const extra = query.kind === 'mongo-query' ? [...query.populate, ...query.lookups] : query.lookups
   for (const model of new Set(extra)) effect(walk, site, model, 'findMany', frame)
   for (const reason of new Set(query.problems)) walk.reportData(site, reason, frame)
@@ -241,12 +243,6 @@ function write(walk: Walker, effects: [model: string, op: string][], site: Node,
   const paths: Frame[] = [settle(frame, promise(frame, result))]
   if (failure) paths.push({ ...failure, predecessors: frame.predecessors, value: promise(failure, external, true) })
   return paths
-}
-
-/** A write recorded at the call that returns a Mongoose query (`exec`, `session`, `lean` still work on it). */
-function writeQuery(walk: Walker, model: string, op: string, site: Node, frame: Frame): Frame[] {
-  effect(walk, site, model, op, frame)
-  return [settle(frame, { kind: 'mongo-query', model, mongoose: true, one: false, read: false, populate: [], lookups: [], problems: [], site })]
 }
 
 /** The writes a `bulkWrite([...])` makes, one per operation key. */
@@ -279,12 +275,12 @@ function modelMethod(walk: Walker, model: string, name: string, args: Value[], s
     return [settle(frame, { kind: 'mongo-query', model, op: name, mongoose: true, read: true, ...reading, populate: [], ...joined, site })]
   }
   const self: Value = { kind: 'mongo-model', model, site }
-  const query: Value = { kind: 'mongo-query', model, op: name, mongoose: true, one: false, read: false, populate: [], lookups: [], problems: [], site }
   const guard = (receiver: Value, run: (path: Frame) => Frame[]) => guarded(walk, model, name, 'model', receiver, site, frame, run, true)
   if (name === 'create') return guard({ kind: 'mongo-doc', model, origin: 'new' }, path => write(walk, [[model, 'create']], site, path, { kind: 'mongo-doc', model, origin: 'read' }))
   if (name === 'insertMany') return guard(self, path => write(walk, [[model, 'create']], site, path))
-  if (updates.has(name)) return guard(query, path => writeQuery(walk, model, upserts(args[2], frame) ? 'upsert' : 'update', site, path))
-  if (deletes.has(name)) return guard(query, path => writeQuery(walk, model, 'delete', site, path))
+  // Like reads, Mongoose update and delete queries run only where they are awaited, exec-ed or returned; their middleware runs there too.
+  const pending = updates.has(name) ? (upserts(args[2], frame) ? 'upsert' : 'update') : deletes.has(name) ? 'delete' : undefined
+  if (pending) return [settle(frame, { kind: 'mongo-query', model, op: name, mongoose: true, one: false, read: false, write: pending, populate: [], lookups: [], problems: [], site })]
   if (name === 'bulkWrite') return guard(self, path => write(walk, bulk(walk, model, args[0], site, path), site, path))
   if (name === 'hydrate') return [settle(frame, { kind: 'mongo-doc', model, origin: 'unknown' })]
   if (name === 'populate') {
@@ -383,8 +379,9 @@ function cursorMethod(walk: Walker, cursor: Cursor, name: string, args: Value[],
 function documentMethod(walk: Walker, doc: Extract<Value, { kind: 'mongo-doc' }>, name: string, args: Value[], site: Node, frame: Frame): Frame[] {
   const guard = (run: (path: Frame) => Frame[]) => guarded(walk, doc.model, name, 'doc', doc, site, frame, run, true)
   if (name === 'save') return guard(path => write(walk, [[doc.model, doc.origin === 'new' ? 'create' : doc.origin === 'read' ? 'update' : 'upsert']], site, path, { ...doc, origin: 'read' }))
-  if (name === 'deleteOne') return guard(path => write(walk, [[doc.model, 'delete']], site, path))
-  if (name === 'updateOne') return guard(path => write(walk, [[doc.model, upserts(args[1], frame) ? 'upsert' : 'update']], site, path))
+  // A document's deleteOne and updateOne return a query: they run, with the document's middleware, where it runs.
+  const pending = name === 'deleteOne' ? 'delete' : name === 'updateOne' ? (upserts(args[1], frame) ? 'upsert' : 'update') : undefined
+  if (pending) return [settle(frame, { kind: 'mongo-query', model: doc.model, op: name, mongoose: true, one: false, read: false, write: pending, doc, populate: [], lookups: [], problems: [], site })]
   if (name === 'model') return [settle(frame, modelValue(walk, text(args[0]), site))]
   walk.covered.add(site)
   // Other document methods (`isModified`, `toObject`, `get`, ...) only read the document.

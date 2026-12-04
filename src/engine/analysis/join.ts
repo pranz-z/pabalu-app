@@ -35,7 +35,8 @@ function sameMongo(left: Value, right: Value): boolean {
   const a = left as unknown as Record<string, unknown>, b = right as unknown as Record<string, unknown>
   const keys = new Set([...Object.keys(a), ...Object.keys(b)])
   return [...keys].every(key => Array.isArray(a[key]) && Array.isArray(b[key])
-    ? (a[key] as unknown[]).join('|') === (b[key] as unknown[]).join('|') : a[key] === b[key])
+    ? (a[key] as unknown[]).join('|') === (b[key] as unknown[]).join('|')
+    : key === 'doc' && a[key] && b[key] ? sameValue(a[key] as Value, b[key] as Value) : a[key] === b[key])
 }
 
 function sameClosure(left: Map<import('ts-morph').Node, Value> | undefined, right: typeof left): boolean {
