@@ -1,6 +1,7 @@
 import type { Node } from 'ts-morph'
 import type { Walker } from '../analysis/walker.js'
-import { data, promise, settle, unknown, type Frame, type Value } from '../analysis/values.js'
+import { joinValues } from '../analysis/join.js'
+import { alternatives, clone, data, external, primitive, promise, properties, settle, unknown, type Frame, type Value } from '../analysis/values.js'
 import { collectionOf, staticHandle, staticModel } from './handles.js'
 
 type Mongo = Extract<Value, { kind: `mongo-${string}` }>
@@ -28,7 +29,9 @@ export function staticMongo(walk: Walker, site: Node): Value | undefined {
   const handle = staticHandle(site)
   if (handle === 'client') return { kind: 'mongo-client' }
   if (handle === 'db') return { kind: 'mongo-db' }
-  if (handle === 'collection') return collectionValue(walk, collectionOf(site), site)
+  // A collection whose name the pre-pass can't fix (a helper's parameter) is left to the trace, which may know it.
+  const name = handle === 'collection' ? collectionOf(site) : undefined
+  if (name !== undefined) return collectionValue(walk, name, site)
 }
 
 /** A call to a function or constructor from `mongoose` or `mongodb`. */
@@ -53,11 +56,14 @@ export function mongoFunction(walk: Walker, target: Value, args: Value[], site: 
   }
 }
 
-/** A property read on a MongoDB value. Methods are judged when they are called. */
+const docMethods = new Set(['save', 'deleteOne', 'updateOne', 'populate'])
+
+/** A property read on a MongoDB value. Methods are judged when they are called; a document's other properties are its data. */
 export function mongoMember(walk: Walker, receiver: Mongo, key: string | undefined, site: Node, frame: Frame): Frame[] {
   walk.covered.add(site)
   if (receiver.kind === 'mongo-models') return [settle(frame, modelValue(walk, key, site))]
   if (receiver.kind === 'mongo-db' && receiver.connection && key === 'db') return [settle(frame, { kind: 'mongo-db' })]
+  if (receiver.kind === 'mongo-doc' && !(key && docMethods.has(key))) return [settle(frame, data)]
   return [settle(frame, { kind: 'method', receiver, name: key ?? '[dynamic]' })]
 }
 
@@ -73,8 +79,275 @@ export function mongooseMember(walk: Walker, key: string | undefined, site: Node
   }
 }
 
+type Query = Extract<Value, { kind: 'mongo-query' }>
+type Cursor = Extract<Value, { kind: 'mongo-cursor' }>
+
+/** Mongoose model reads: whether they read one document, and what they resolve to without `lean()`. */
+const modelReads = new Map<string, { one: boolean; docs?: 'one' | 'many' }>([
+  ['find', { one: false, docs: 'many' }], ['where', { one: false, docs: 'many' }], ['findOne', { one: true, docs: 'one' }], ['findById', { one: true, docs: 'one' }],
+  ['countDocuments', { one: false }], ['estimatedDocumentCount', { one: false }], ['exists', { one: true }], ['distinct', { one: false }], ['aggregate', { one: false }],
+])
+const updates = new Set(['updateOne', 'updateMany', 'findOneAndUpdate', 'findByIdAndUpdate', 'replaceOne', 'findOneAndReplace'])
+const deletes = new Set(['deleteOne', 'deleteMany', 'findOneAndDelete', 'findByIdAndDelete', 'findOneAndRemove', 'findByIdAndRemove'])
+const driverReads = new Map([['findOne', true], ['countDocuments', false], ['estimatedDocumentCount', false], ['distinct', false]])
+const bulkOps = new Map([['insertOne', 'create'], ['updateOne', 'update'], ['updateMany', 'update'], ['replaceOne', 'update'], ['deleteOne', 'delete'], ['deleteMany', 'delete']])
+/** Query and aggregate builder methods that keep the query and add no effect. */
+const queryChain = new Set(['select', 'sort', 'limit', 'skip', 'where', 'equals', 'session', 'gt', 'gte', 'lt', 'lte', 'in', 'nin', 'ne', 'or', 'nor', 'and',
+  'exists', 'regex', 'slice', 'elemMatch', 'size', 'all', 'mod', 'near', 'maxTimeMS', 'hint', 'collation', 'comment', 'read', 'setOptions', 'projection',
+  'batchSize', 'allowDiskUse', 'orFail', 'transform', 'populate', 'lean', 'match', 'group', 'project', 'unwind', 'addFields', 'facet', 'count', 'sample',
+  'option', 'append', 'lookup', 'sortByCount', 'replaceRoot', 'search', 'set', 'select'])
+const cursorChain = new Set(['sort', 'limit', 'skip', 'project', 'filter', 'batchSize', 'hint', 'collation', 'comment', 'maxTimeMS', 'min', 'max',
+  'allowDiskUse', 'addCursorFlag', 'map', 'match', 'group', 'unwind', 'addFields', 'lookup', 'withReadPreference', 'rewind', 'clone'])
+const consumers = new Set(['toArray', 'next', 'tryNext', 'hasNext', 'forEach'])
+const admin = new Set(['createIndex', 'createIndexes', 'dropIndex', 'dropIndexes', 'drop', 'rename', 'listIndexes', 'indexes', 'indexExists', 'indexInformation',
+  'syncIndexes', 'ensureIndexes', 'diffIndexes', 'cleanIndexes', 'init', 'createCollection', 'createSearchIndex', 'createSearchIndexes', 'dropSearchIndex',
+  'updateSearchIndex', 'listSearchIndexes', 'options', 'isCapped'])
+const changeStreams = "Pabalu doesn't follow MongoDB change streams"
+const adminCalls = "Pabalu doesn't follow MongoDB collection admin calls"
+const outputs = "Pabalu doesn't follow MongoDB $out and $merge"
+
+const isTrue = (value: Value | undefined) => !!value && alternatives(value).some(item => item.kind === 'primitive' && item.value === true)
+const field = (value: Value | undefined, key: string, frame: Frame) =>
+  value?.kind === 'object' ? properties(value, frame).get(key) : undefined
+
+/** `{ upsert: true }` in a write's options. */
+const upserts = (options: Value | undefined, frame: Frame) => !!options && alternatives(options).some(item => isTrue(field(item, 'upsert', frame)))
+
+/** A read or write node, marked as a MongoDB one. */
+function effect(walk: Walker, site: Node, model: string, op: string, frame: Frame) {
+  walk.covered.add(site)
+  walk.queryCalls.add(site)
+  const id = ['findUnique', 'findMany'].includes(op) ? walk.flow.read(site, model, op, frame) : walk.flow.write(site, model, op, frame)
+  walk.flow.nodes[Number(id)].store = 'mongodb'
+}
+
+/** The model a collection name is stored as, or the reason it has none. */
+function stored(walk: Walker, name: string | undefined): { model?: string; problem?: string } {
+  if (name === undefined) return { problem: 'Cannot resolve the MongoDB collection' }
+  const model = walk.context.mongodb?.collections.get(name)
+  return model ? { model } : { problem: `Pabalu found the collection ${name} only while tracing` }
+}
+
+/** The models an aggregation pipeline joins, and the stages Pabalu doesn't follow. */
+function pipeline(walk: Walker, stages: Value | undefined, frame: Frame): { lookups: string[]; problems: string[] } {
+  const lookups: string[] = [], problems: string[] = []
+  const join = (name: string | undefined) => {
+    const found = stored(walk, name)
+    if (found.model) lookups.push(found.model)
+    else problems.push(found.problem!)
+  }
+  const list = stages ? alternatives(stages).flatMap(item => item.kind === 'array' ? item.entries : []) : []
+  for (const stage of list.flatMap(alternatives)) {
+    if (stage.kind !== 'object') continue
+    for (const [key, value] of properties(stage, frame)) {
+      if (key === '$lookup' || key === '$graphLookup') join(text(field(value, 'from', frame)))
+      else if (key === '$unionWith') join(text(value) ?? text(field(value, 'coll', frame)))
+      else if (key === '$out' || key === '$merge') problems.push(outputs)
+    }
+  }
+  return { lookups, problems }
+}
+
+/** The Mongoose model behind a model name shown. */
+function mongooseModel(walk: Walker, shown: string | undefined) {
+  const context = walk.context.mongodb
+  if (!context || shown === undefined) return
+  for (const [name, value] of context.names) if (value === shown) return context.mongoose.get(name)
+}
+
+/** The models `populate(...)` reads: each path's `ref`. A path with no ref Pabalu can follow is a problem. */
+function populated(walk: Walker, shown: string | undefined, spec: Value | undefined, frame: Frame): { models: string[]; problems: string[] } {
+  const models: string[] = [], problems: string[] = []
+  const model = mongooseModel(walk, shown)
+  const paths = (value: Value | undefined): (string | undefined)[] => !value ? [undefined] : alternatives(value).flatMap(item => {
+    if (item.kind === 'array' && !item.open) return item.entries.flatMap(paths)
+    if (item.kind === 'object') return paths(field(item, 'path', frame))
+    const found = text(item)
+    return found === undefined ? [undefined] : found.split(/\s+/).filter(Boolean)
+  })
+  for (const path of paths(spec)) {
+    const ref = path === undefined ? undefined : model?.refs.find(([name]) => name === path)?.[1]
+    const target = ref === undefined ? undefined : walk.context.mongodb?.names.get(ref)
+    if (target) models.push(target)
+    else problems.push('Cannot resolve the populated model')
+  }
+  return { models, problems }
+}
+
+/** A Mongoose document, or null when a single-document query finds none. */
+const maybeDoc = (model: string, frame: Frame): Value => joinValues([{ kind: 'mongo-doc', model, origin: 'read' }, primitive(null)], undefined, frame)
+
+/** Runs a query: records its reads and problems, and gives what it resolves to, with a failed path where failures are caught. */
+export function executeMongo(walk: Walker, query: Query | Cursor, frame: Frame, site: Node = query.site): Frame[] {
+  const failure = frame.capture && clone(frame, { kind: 'throw', value: external, edge: 'query failed' })
+  walk.covered.add(site)
+  const read = query.kind === 'mongo-cursor' || query.read
+  if (read && query.model) effect(walk, site, query.model, query.one ? 'findUnique' : 'findMany', frame)
+  const extra = query.kind === 'mongo-query' ? [...query.populate, ...query.lookups] : query.lookups
+  for (const model of new Set(extra)) effect(walk, site, model, 'findMany', frame)
+  for (const reason of new Set(query.problems)) walk.reportData(site, reason, frame)
+  const docs = query.kind === 'mongo-query' && query.model ? query.docs : undefined
+  const result = docs === 'one' ? maybeDoc(query.model!, frame) : docs === 'many' ? { kind: 'array', entries: [{ kind: 'mongo-doc', model: query.model!, origin: 'read' }], open: true } as Value : data
+  return failure ? [settle(frame, result), failure] : [settle(frame, result)]
+}
+
+/** A write that runs at the call: a promise of `result` and, where failures are caught, a rejected one. */
+function write(walk: Walker, effects: [model: string, op: string][], site: Node, frame: Frame, result: Value = data): Frame[] {
+  const failure = frame.capture ? clone(frame) : undefined
+  walk.covered.add(site)
+  for (const [model, op] of effects) effect(walk, site, model, op, frame)
+  const paths: Frame[] = [settle(frame, promise(frame, result))]
+  if (failure) paths.push({ ...failure, predecessors: frame.predecessors, value: promise(failure, external, true) })
+  return paths
+}
+
+/** A write recorded at the call that returns a Mongoose query (`exec`, `session`, `lean` still work on it). */
+function writeQuery(walk: Walker, model: string, op: string, site: Node, frame: Frame): Frame[] {
+  effect(walk, site, model, op, frame)
+  return [settle(frame, { kind: 'mongo-query', model, mongoose: true, one: false, read: false, populate: [], lookups: [], problems: [], site })]
+}
+
+/** The writes a `bulkWrite([...])` makes, one per operation key. */
+function bulk(walk: Walker, model: string, operations: Value | undefined, site: Node, frame: Frame): [string, string][] {
+  const list = operations && alternatives(operations).length === 1 && operations.kind === 'array' && !operations.open ? operations.entries : undefined
+  if (!list) {
+    walk.reportData(site, 'Cannot resolve the MongoDB bulk operations', frame)
+    return []
+  }
+  const effects: [string, string][] = []
+  for (const entry of list.flatMap(alternatives)) {
+    if (entry.kind !== 'object') {
+      walk.reportData(site, 'Cannot resolve the MongoDB bulk operations', frame)
+      continue
+    }
+    for (const [key, value] of properties(entry, frame)) {
+      const op = bulkOps.get(key)
+      if (!op) walk.reportData(site, 'Unknown MongoDB bulk operation ' + key, frame)
+      else effects.push([model, op === 'update' && isTrue(field(value, 'upsert', frame)) ? 'upsert' : op])
+    }
+  }
+  return effects
+}
+
+/** A method on a resolved Mongoose model. */
+function modelMethod(walk: Walker, model: string, name: string, args: Value[], site: Node, frame: Frame): Frame[] {
+  const reading = modelReads.get(name)
+  if (reading) {
+    const joined = name === 'aggregate' ? pipeline(walk, args[0], frame) : { lookups: [], problems: [] }
+    return [settle(frame, { kind: 'mongo-query', model, mongoose: true, read: true, ...reading, populate: [], ...joined, site })]
+  }
+  if (name === 'create') return write(walk, [[model, 'create']], site, frame, { kind: 'mongo-doc', model, origin: 'read' })
+  if (name === 'insertMany') return write(walk, [[model, 'create']], site, frame)
+  if (updates.has(name)) return writeQuery(walk, model, upserts(args[2], frame) ? 'upsert' : 'update', site, frame)
+  if (deletes.has(name)) return writeQuery(walk, model, 'delete', site, frame)
+  if (name === 'bulkWrite') return write(walk, bulk(walk, model, args[0], site, frame), site, frame)
+  if (name === 'hydrate') return [settle(frame, { kind: 'mongo-doc', model, origin: 'unknown' })]
+  if (name === 'populate') {
+    const found = populated(walk, model, args[1], frame)
+    for (const target of new Set(found.models)) effect(walk, site, target, 'findMany', frame)
+    for (const reason of new Set(found.problems)) walk.reportData(site, reason, frame)
+    return [settle(frame, promise(frame, args[0] ?? data))]
+  }
+  if (name === 'watch') walk.reportData(site, changeStreams, frame)
+  else if (admin.has(name)) walk.reportData(site, adminCalls, frame)
+  else walk.reportData(site, 'Unknown MongoDB method ' + name, frame)
+  return [settle(frame, unknown)]
+}
+
+/** A method on a driver collection. */
+function collectionMethod(walk: Walker, collection: Extract<Value, { kind: 'mongo-collection' }>, name: string, args: Value[], site: Node, frame: Frame): Frame[] {
+  const target = collection.model ? { model: collection.model } : stored(walk, collection.name)
+  if (name === 'find' || name === 'aggregate') {
+    const joined = name === 'aggregate' ? pipeline(walk, args[0], frame) : { lookups: [], problems: [] }
+    return [settle(frame, { kind: 'mongo-cursor', model: target.model, one: false, lookups: joined.lookups,
+      problems: [...(target.problem ? [target.problem] : []), ...joined.problems], site })]
+  }
+  if (name === 'watch') {
+    walk.reportData(site, changeStreams, frame)
+    return [settle(frame, unknown)]
+  }
+  if (admin.has(name)) {
+    walk.reportData(site, adminCalls, frame)
+    return [settle(frame, promise(frame, data))]
+  }
+  const one = driverReads.get(name)
+  const op = one !== undefined ? undefined : name === 'insertOne' || name === 'insertMany' ? 'create'
+    : updates.has(name) ? (upserts(args[2], frame) ? 'upsert' : 'update') : deletes.has(name) ? 'delete' : undefined
+  if (one === undefined && !op && name !== 'bulkWrite') {
+    walk.reportData(site, 'Unknown MongoDB method ' + name, frame)
+    return [settle(frame, unknown)]
+  }
+  if (!target.model) {
+    walk.reportData(site, target.problem!, frame)
+    return [settle(frame, promise(frame, data))]
+  }
+  if (one !== undefined) {
+    const failure = frame.capture && clone(frame, { kind: 'throw', value: external, edge: 'query failed' })
+    effect(walk, site, target.model, one ? 'findUnique' : 'findMany', frame)
+    return failure ? [settle(frame, promise(frame, data)), failure] : [settle(frame, promise(frame, data))]
+  }
+  return write(walk, name === 'bulkWrite' ? bulk(walk, target.model, args[0], site, frame) : [[target.model, op!]], site, frame)
+}
+
+/** A method on a Mongoose query: a builder keeps it; `exec`, `then`, `catch` and `finally` run it. */
+function queryMethod(walk: Walker, query: Query, name: string, args: Value[], site: Node, frame: Frame, observe: boolean): Frame[] {
+  if (['exec', 'then', 'catch', 'finally'].includes(name)) {
+    return executeMongo(walk, query, frame, site).flatMap(path => {
+      const result = promise(path, path.value, path.kind === 'throw'), next = settle({ ...path, kind: 'next' }, result)
+      return name === 'exec' ? [next] : walk.invoke({ kind: 'method', receiver: result, name }, args, site, next, observe)
+    })
+  }
+  if (name === 'cursor') return [settle(frame, { kind: 'mongo-cursor', model: query.read ? query.model : undefined, one: false,
+    lookups: [...query.populate, ...query.lookups], problems: query.problems, site })]
+  if (!queryChain.has(name)) {
+    walk.reportData(site, 'Unknown MongoDB method ' + name, frame)
+    return [settle(frame, unknown)]
+  }
+  let next: Query = { ...query, site }
+  if (name === 'lean') next = { ...next, docs: undefined }
+  if (name === 'populate') {
+    const found = populated(walk, query.model, args[0], frame)
+    next = { ...next, populate: [...next.populate, ...found.models], problems: [...next.problems, ...found.problems] }
+  }
+  if (name === 'lookup' || name === 'append') {
+    const stages: Value = name === 'lookup' ? { kind: 'array', entries: [{ kind: 'object', props: new Map([['$lookup', args[0] ?? unknown]]) }] } : { kind: 'array', entries: args }
+    const joined = pipeline(walk, stages, frame)
+    next = { ...next, lookups: [...next.lookups, ...joined.lookups], problems: [...next.problems, ...joined.problems] }
+  }
+  return [settle(frame, next)]
+}
+
+/** A method on a driver cursor: a builder keeps it; `toArray`, `next`, `forEach` and the like read. */
+function cursorMethod(walk: Walker, cursor: Cursor, name: string, args: Value[], site: Node, frame: Frame, observe: boolean): Frame[] {
+  if (consumers.has(name)) {
+    return executeMongo(walk, cursor, frame, site).flatMap(path => {
+      if (path.kind !== 'next') return [path]
+      if (name === 'forEach' && args[0]) return walk.invoke(args[0], [data], site, path, observe).map(done => done.kind === 'next' ? settle(done, promise(done, data)) : done)
+      return [settle(path, promise(path, data))]
+    })
+  }
+  if (name === 'close') return [settle(frame, promise(frame, data))]
+  if (!cursorChain.has(name)) {
+    walk.reportData(site, 'Unknown MongoDB method ' + name, frame)
+    return [settle(frame, unknown)]
+  }
+  return [settle(frame, { ...cursor, site })]
+}
+
+/** A method on a Mongoose document: `save` creates, updates or upserts by where the document came from. */
+function documentMethod(walk: Walker, doc: Extract<Value, { kind: 'mongo-doc' }>, name: string, args: Value[], site: Node, frame: Frame): Frame[] {
+  if (name === 'save') return write(walk, [[doc.model, doc.origin === 'new' ? 'create' : doc.origin === 'read' ? 'update' : 'upsert']], site, frame, { ...doc, origin: 'read' })
+  if (name === 'deleteOne') return write(walk, [[doc.model, 'delete']], site, frame)
+  if (name === 'updateOne') return write(walk, [[doc.model, upserts(args[1], frame) ? 'upsert' : 'update']], site, frame)
+  const found = populated(walk, doc.model, args[0], frame)
+  for (const target of new Set(found.models)) effect(walk, site, target, 'findMany', frame)
+  for (const reason of new Set(found.problems)) walk.reportData(site, reason, frame)
+  walk.covered.add(site)
+  return [settle(frame, promise(frame, doc))]
+}
+
 /** A method called on a MongoDB value. */
-export function mongoMethod(walk: Walker, receiver: Mongo, name: string, args: Value[], site: Node, frame: Frame): Frame[] {
+export function mongoMethod(walk: Walker, receiver: Mongo, name: string, args: Value[], site: Node, frame: Frame, observe = false): Frame[] {
   walk.covered.add(site)
   if (receiver.kind === 'mongo-client') {
     if (name === 'db') return [settle(frame, { kind: 'mongo-db' })]
@@ -90,6 +363,22 @@ export function mongoMethod(walk: Walker, receiver: Mongo, name: string, args: V
     walk.reportData(site, 'Cannot resolve the Mongoose model' + (receiver.lookup ? ' ' + receiver.lookup : ''), frame)
     return [settle(frame, unknown)]
   }
+  if (receiver.kind === 'mongo-model') return modelMethod(walk, receiver.model!, name, args, site, frame)
+  if (receiver.kind === 'mongo-collection') return collectionMethod(walk, receiver, name, args, site, frame)
+  if (receiver.kind === 'mongo-query') return queryMethod(walk, receiver, name, args, site, frame, observe)
+  if (receiver.kind === 'mongo-cursor') return cursorMethod(walk, receiver, name, args, site, frame, observe)
+  if (receiver.kind === 'mongo-doc') return documentMethod(walk, receiver, name, args, site, frame)
   walk.reportData(site, 'Unknown MongoDB method ' + name, frame)
   return [settle(frame, unknown)]
+}
+
+/** `new Model(data)` makes a document not yet saved. */
+export function mongoConstruct(walk: Walker, target: Value, site: Node, frame: Frame): Frame[] | undefined {
+  if (target.kind !== 'mongo-model') return
+  walk.covered.add(site)
+  if (target.model === undefined) {
+    walk.reportData(site, 'Cannot resolve the Mongoose model' + (target.lookup ? ' ' + target.lookup : ''), frame)
+    return [settle(frame, unknown)]
+  }
+  return [settle(frame, { kind: 'mongo-doc', model: target.model, origin: 'new' })]
 }
