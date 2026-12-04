@@ -4,6 +4,8 @@ import { annotatedClient, factoryReference, usesSupabase } from '../project/supa
 import { importedFactory } from '../project/supabase.js'
 import { drizzleFactory } from '../drizzle/client.js'
 import { firestoreFactoryCall } from '../firestore/client.js'
+import { staticHandle, staticModel } from '../mongodb/handles.js'
+import { mongooseConnection } from '../mongodb/modules.js'
 import { chainMethods } from '../analysis/supabase-methods.js'
 import { accessedKey, bindingSource, functionNode, importSite, isWriteOperator, references, staticKey, unwrap } from '../project/syntax.js'
 
@@ -12,9 +14,11 @@ export interface OriginOptions {
   searchLimit?: number
   /** Skip nodes an earlier search of the same feature proved can't reach a capability. */
   reuse?: boolean
+  /** MongoDB was detected: Mongoose models and driver handles are capabilities. */
+  mongodb?: boolean
 }
 
-export function buildOrigins(project: Project, generated: ReadonlySet<string>, { searchLimit = 30_000, reuse = true }: OriginOptions = {}) {
+export function buildOrigins(project: Project, generated: ReadonlySet<string>, { searchLimit = 30_000, reuse = true, mongodb = false }: OriginOptions = {}) {
   const assignments = new Map<Node, Node[]>()
   const argumentsByParameter = new Map<Node, {call:Node; argument:Node}[]>()
   const members = new Map<string, Node[]>()
@@ -152,6 +156,8 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>, {
         if (supabase && Node.isParameterDeclaration(node) && annotatedClient(node)) return { found: true, seen }
         if (Node.isCallExpression(node) && importedFactory(node.getExpression(),drizzleFactory)) return { found: true, seen }
         if (firestoreFactoryCall(node)) return { found: true, seen }
+        if (mongodb && (Node.isCallExpression(node) || Node.isNewExpression(node) || Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node)) &&
+          (staticModel(node) !== undefined || staticHandle(node) !== undefined || mongooseConnection(node))) return { found: true, seen }
         if (supabase && (Node.isCallExpression(node) || Node.isNewExpression(node)) && factoryReference(node.getExpression())) return { found: true, seen }
         if (Node.isParameterDeclaration(node) &&
             (transactionParameters.has(node) || annotatedTransaction(node,generated))) return { found: true, seen }

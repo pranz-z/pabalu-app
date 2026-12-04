@@ -144,6 +144,8 @@ export interface Model extends Location {
   ai?: AiMark
   /** A document store's collection. Firestore: no schema, fields are only those seen. MongoDB: a Mongoose schema, or fields seen. */
   store?: 'firestore' | 'mongodb'
+  /** A MongoDB collection only the driver uses: no schema in the code, so its fields are the ones seen. */
+  noSchema?: true
 }
 
 export interface Relation extends Location {

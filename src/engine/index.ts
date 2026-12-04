@@ -196,15 +196,15 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   analysis.drizzle = drizzle
   if (firestore) analysis.firestore = { paths: firestore.paths }
   if (mongo) analysis.mongodb = mongo.context
-  const sweep = createSweep(project, generated)
+  const sweep = createSweep(project, generated, !!mongo)
   const sourceHashes = new Map<string, string>()
   const fingerprint = (file: string) => {
     if (!sourceHashes.has(file)) sourceHashes.set(file, createHash('sha256').update(files.get(file) ?? '').digest('hex'))
     return sourceHashes.get(file)
   }
-  const foreignUse = foreignData(generated, enabled.has('firestore'))
+  const foreignUse = foreignData(generated, enabled.has('firestore'), !!mongo)
   // Nothing below depends on the features, so it runs before them and the skeleton is complete.
-  detectUnsupported(project.getSourceFiles(), diagnostics)
+  detectUnsupported(project.getSourceFiles(), diagnostics, !!mongo)
   const drizzleDatabase: InfraItem | undefined = drizzle?.dialect && drizzle.dialectEvidence ? {
     id:'drizzle:' + drizzle.dialect, label:({postgresql:'PostgreSQL',sqlite:'SQLite',mysql:'MySQL',turso:'Turso'})[drizzle.dialect] + ' via Drizzle',
     evidence:[drizzle.dialectEvidence],
@@ -282,7 +282,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   }
 }
 
-function detectUnsupported(sources: import('ts-morph').SourceFile[], diagnostics: ProjectFacts['diagnostics']) {
+function detectUnsupported(sources: import('ts-morph').SourceFile[], diagnostics: ProjectFacts['diagnostics'], mongodb = false) {
   const reported = new Set<string>()
   for (const source of sources) {
     source.forEachDescendant(node => {
@@ -293,7 +293,8 @@ function detectUnsupported(sources: import('ts-morph').SourceFile[], diagnostics
       if (!imported) return
       const module = imported.module
       const name = root ? accessedKey(target) ?? imported.name : imported.name
-      const unknownOrm = /^(?:typeorm$|sequelize$|@mikro-orm\/|mongoose$|knex$)/.test(module) &&
+      // Mongoose is read when MongoDB is detected.
+      const unknownOrm = /^(?:typeorm$|sequelize$|@mikro-orm\/|mongoose$|knex$)/.test(module) && !(mongodb && module === 'mongoose') &&
         /^(?:drizzle|DataSource|Sequelize|MikroORM|connect|createConnection|createPool|default|knex)$/.test(name)
       const framework = /^(?:express|fastify|koa|@nestjs\/core|@sveltejs\/kit|nuxt|hono)$/.test(module) &&
         /^(?:default|fastify|Hono|NestFactory|create|defineNuxtConfig)$/.test(name)

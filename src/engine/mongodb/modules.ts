@@ -31,3 +31,18 @@ export function mongooseName(node: Node, name: string): boolean {
   const site = mongoSite(value)
   return site?.module === 'mongoose' && site.name === name
 }
+
+const mongooseSetup = /^(?:Schema|SchemaTypes|Types|model|models|connect|connection|set|disconnect|isValidObjectId|isObjectIdOrHexString|startSession|Error)$/
+const driverSetup = /^(?:MongoClient|ObjectId|Decimal128|Long|Binary|UUID|Timestamp|Int32|Double|ServerApiVersion)$/
+
+/**
+ * Names from `mongoose` and `mongodb` that only build values or set up the connection, or that the MongoDB reader follows
+ * (models, connections, clients). Through the package (`mongoose.connect`), judged by the member read.
+ */
+export function mongoDataFree(module: string, name?: string, site?: Node): boolean {
+  const known = module === 'mongoose' ? mongooseSetup : module === 'mongodb' ? driverSetup : undefined
+  if (!known) return false
+  if (name && name !== 'default' && name !== '*') return known.test(name)
+  const parent = site?.getParent()
+  return !!parent && Node.isPropertyAccessExpression(parent) && parent.getExpression() === site && known.test(parent.getName())
+}
