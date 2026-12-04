@@ -161,3 +161,13 @@ test('change streams, admin calls and collections found only while tracing are u
   expect(reasons('traced')).toContain('Pabalu found the collection events only while tracing')
   expect(writes('traced')).toEqual([])
 })
+
+test('an aggregation pipeline built with push still gives its lookups and $out', async () => {
+  const { reads, reasons } = await features([
+    "export async function pushed(near: boolean) { const steps: any[] = []; if (near) steps.push({ $lookup: { from: 'users', localField: 'owner', foreignField: '_id', as: 'o' } }); steps.push({ $sort: { at: -1 } }); return Post.aggregate(steps) }",
+    "export async function copied() { const steps: any[] = [{ $match: {} }]; steps.push({ $out: 'copy' }); return Post.aggregate(steps) }",
+  ].join('\n'))
+  expect(reads('pushed')).toEqual(['Post.findMany', 'User.findMany'])
+  expect(reasons('pushed')).toEqual([])
+  expect(reasons('copied')).toContain("Pabalu doesn't follow MongoDB $out and $merge")
+})
