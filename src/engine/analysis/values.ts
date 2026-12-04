@@ -40,6 +40,18 @@ export type Value =
   | { kind: 'firestore-ref'; path?: string[]; doc: boolean; group?: string; site: Node }
   // Its queued writes live in `frame.objects`, so each path keeps its own queue.
   | { kind: 'firestore-batch'; site: Node }
+  // MongoDB: a client, a database (or a Mongoose connection), `mongoose.models`, a Mongoose model
+  // (`model` is the name shown; `lookup` the name asked for when it can't be resolved), a driver collection
+  // (`model` is the name shown, when known), a query or cursor that reads when it runs, a document, a session.
+  | { kind: 'mongo-client' }
+  | { kind: 'mongo-db'; connection?: boolean }
+  | { kind: 'mongo-models' }
+  | { kind: 'mongo-model'; model?: string; lookup?: string; site: Node }
+  | { kind: 'mongo-collection'; model?: string; name?: string; site: Node }
+  | { kind: 'mongo-query'; model: string; mongoose: boolean; one: boolean; populate: string[]; lookups: string[]; site: Node }
+  | { kind: 'mongo-cursor'; model: string; one: boolean; lookups: string[]; site: Node }
+  | { kind: 'mongo-doc'; model: string; origin: 'new' | 'read' | 'unknown' }
+  | { kind: 'mongo-session' }
   | { kind: 'method'; receiver: Value; name: string }
   | { kind: 'promise'; value: Value; rejected?: boolean; terminator?: string; writes: ReadonlySet<string> }
 
@@ -113,7 +125,7 @@ export function capabilities(value: Value, frame: Frame, seen = new Set<Value>()
   if (value.kind === 'alternatives') return value.items.some(item => capabilities(item,frame,seen))
   if (value.kind === 'promise') return capabilities(value.value,frame,seen)
   if (value.kind === 'drizzle' || value.kind === 'client' || value.kind === 'delegate' || value.kind === 'operation' || value.kind === 'supabase' || value.kind === 'postgres' || value.kind === 'postgres-query' ||
-    value.kind === 'firestore' || value.kind === 'firestore-ref' || value.kind === 'firestore-batch') return true
+    value.kind === 'firestore' || value.kind === 'firestore-ref' || value.kind === 'firestore-batch' || (value.kind.startsWith('mongo-') && value.kind !== 'mongo-doc')) return true
   if (value.kind === 'external') return !!value.risk || factoryExport(value.module, value.name) || !!postgresFactory(value.module, value.name)
   if (value.kind === 'method') return capabilities(value.receiver, frame, seen)
   if (value.kind === 'fn' && (value.closure?.size || value.receiver || value.bound?.length)) {
