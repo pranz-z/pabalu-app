@@ -50,10 +50,12 @@ export type Value =
   | { kind: 'mongo-collection'; model?: string; name?: string; site: Node }
   // A query or cursor reads `model` (unless `read` is false: a Mongoose write query) and the models in `populate` and
   // `lookups` when it runs, and reports `problems` there. `docs` says what a Mongoose query resolves to without `lean()`.
-  | { kind: 'mongo-query'; model?: string; mongoose: boolean; one: boolean; read: boolean; docs?: 'one' | 'many'; populate: string[]; lookups: string[]; problems: string[]; site: Node }
+  | { kind: 'mongo-query'; model?: string; op?: string; mongoose: boolean; one: boolean; read: boolean; docs?: 'one' | 'many'; populate: string[]; lookups: string[]; problems: string[]; site: Node }
   | { kind: 'mongo-cursor'; model?: string; one: boolean; lookups: string[]; problems: string[]; site: Node }
   | { kind: 'mongo-doc'; model: string; origin: 'new' | 'read' | 'unknown' }
   | { kind: 'mongo-session' }
+  // The `next` a Mongoose middleware function is given.
+  | { kind: 'mongo-next' }
   | { kind: 'method'; receiver: Value; name: string }
   | { kind: 'promise'; value: Value; rejected?: boolean; terminator?: string; writes: ReadonlySet<string> }
 
