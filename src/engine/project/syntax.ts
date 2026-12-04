@@ -81,3 +81,46 @@ export function bindingSource(node: Node) {
 export function isWriteOperator(kind: SyntaxKind) {
   return kind >= SyntaxKind.FirstAssignment && kind <= SyntaxKind.LastAssignment
 }
+
+/** The declaration a name stands for, through imports. */
+export function definition(node: Node): Node | undefined {
+  let symbol = node.getSymbol()
+  if (symbol?.isAlias()) symbol = symbol.getAliasedSymbol()
+  return symbol?.getDeclarations()[0]
+}
+
+export function constInitializer(node: Node): Node | undefined {
+  const declaration = definition(node)
+  if (!declaration || !Node.isVariableDeclaration(declaration)) return
+  if (declaration.getFirstAncestorByKind(SyntaxKind.VariableDeclarationList)?.getDeclarationKind() !== 'const') return
+  const init = declaration.getInitializer()
+  return init && unwrap(init)
+}
+
+/** An expression without casts, parentheses and `await`. */
+export function strip(node: Node): Node {
+  let current = unwrap(node)
+  // Awaiting a reference gives the same reference.
+  while (Node.isAsExpression(current) || Node.isSatisfiesExpression(current) || Node.isParenthesizedExpression(current) || Node.isNonNullExpression(current) || Node.isAwaitExpression(current)) current = unwrap(current.getExpression())
+  return current
+}
+
+/** A string the code fixes statically: a literal, a `const` holding one, or a property of a `const` object of them. */
+export function staticString(node: Node, depth = 0): string | undefined {
+  if (depth > 8) return
+  const value = strip(node)
+  if (Node.isStringLiteral(value) || Node.isNoSubstitutionTemplateLiteral(value)) return value.getLiteralText()
+  if (Node.isIdentifier(value)) {
+    const init = constInitializer(value)
+    return init && staticString(init, depth + 1)
+  }
+  if (Node.isPropertyAccessExpression(value) || Node.isElementAccessExpression(value)) {
+    const key = Node.isPropertyAccessExpression(value) ? value.getName() : (() => { const arg = value.getArgumentExpression(); return arg && staticString(arg, depth + 1) })()
+    const base = strip(value.getExpression())
+    const object = Node.isIdentifier(base) ? constInitializer(base) : undefined
+    const target = object && strip(object)
+    if (!key || !target || !Node.isObjectLiteralExpression(target)) return
+    const property = target.getProperty(key)
+    if (property && Node.isPropertyAssignment(property)) return staticString(property.getInitializerOrThrow(), depth + 1)
+  }
+}

@@ -1,7 +1,7 @@
 import { Node, SyntaxKind, type CallExpression, type Project, type SourceFile } from 'ts-morph'
 import type { Field, Model, ProjectFacts, Relation } from '../../shared/index.js'
 import { location } from '../project/compiler.js'
-import { directive, staticKey, unwrap } from '../project/syntax.js'
+import { constInitializer, definition, directive, staticKey, staticString, strip, unwrap } from '../project/syntax.js'
 import { firebasePaths, readIndexes, readRules } from './rules.js'
 import { moduleSite } from './modules.js'
 
@@ -19,48 +19,6 @@ export interface StaticRef { segments: string[]; doc: boolean; group?: string }
 function webFunction(node: Node, names?: Set<string>): string | undefined {
   const site = moduleSite(unwrap(node))
   return site && webModules.has(site.module) && (!names || names.has(site.name)) ? site.name : undefined
-}
-
-/** The declaration a name stands for, through imports. */
-function definition(node: Node): Node | undefined {
-  let symbol = node.getSymbol()
-  if (symbol?.isAlias()) symbol = symbol.getAliasedSymbol()
-  return symbol?.getDeclarations()[0]
-}
-
-function constInitializer(node: Node): Node | undefined {
-  const declaration = definition(node)
-  if (!declaration || !Node.isVariableDeclaration(declaration)) return
-  if (declaration.getFirstAncestorByKind(SyntaxKind.VariableDeclarationList)?.getDeclarationKind() !== 'const') return
-  const init = declaration.getInitializer()
-  return init && unwrap(init)
-}
-
-function strip(node: Node): Node {
-  let current = unwrap(node)
-  // Awaiting a reference gives the same reference.
-  while (Node.isAsExpression(current) || Node.isSatisfiesExpression(current) || Node.isParenthesizedExpression(current) || Node.isNonNullExpression(current) || Node.isAwaitExpression(current)) current = unwrap(current.getExpression())
-  return current
-}
-
-/** A string the code fixes statically: a literal, a `const` holding one, or a property of a `const` object of them. */
-export function staticString(node: Node, depth = 0): string | undefined {
-  if (depth > 8) return
-  const value = strip(node)
-  if (Node.isStringLiteral(value) || Node.isNoSubstitutionTemplateLiteral(value)) return value.getLiteralText()
-  if (Node.isIdentifier(value)) {
-    const init = constInitializer(value)
-    return init && staticString(init, depth + 1)
-  }
-  if (Node.isPropertyAccessExpression(value) || Node.isElementAccessExpression(value)) {
-    const key = Node.isPropertyAccessExpression(value) ? value.getName() : (() => { const arg = value.getArgumentExpression(); return arg && staticString(arg, depth + 1) })()
-    const base = strip(value.getExpression())
-    const object = Node.isIdentifier(base) ? constInitializer(base) : undefined
-    const target = object && strip(object)
-    if (!key || !target || !Node.isObjectLiteralExpression(target)) return
-    const property = target.getProperty(key)
-    if (property && Node.isPropertyAssignment(property)) return staticString(property.getInitializerOrThrow(), depth + 1)
-  }
 }
 
 /** True for a Firestore database handle the code makes statically visible. */
