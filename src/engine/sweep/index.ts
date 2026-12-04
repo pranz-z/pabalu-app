@@ -25,8 +25,8 @@ function deferredRenderReference(node: Node) {
     accessedKey(node.getExpression()) === 'bind' && node.getArguments().every(arg => Node.isLiteralExpression(arg) || Node.isNullLiteral(arg))
 }
 
-export function createSweep(project: Project, generated: ReadonlySet<string>) {
-  const origins = buildOrigins(project, generated)
+export function createSweep(project: Project, generated: ReadonlySet<string>, mongodb = false) {
+  const origins = buildOrigins(project, generated, { mongodb })
   function scan(entry: Entry, coverage: Coverage, report: (node: Node, reason: string, dataReach?: true) => void, inspect?: (node: Node) => void) {
     const calls: { node:Node; target:Node; args:Node[]; eager:boolean }[] = []
     const inspected: Node[] = []

@@ -40,6 +40,22 @@ export type Value =
   | { kind: 'firestore-ref'; path?: string[]; doc: boolean; group?: string; site: Node }
   // Its queued writes live in `frame.objects`, so each path keeps its own queue.
   | { kind: 'firestore-batch'; site: Node }
+  // MongoDB: a client, a database (or a Mongoose connection), `mongoose.models`, a Mongoose model
+  // (`model` is the name shown; `lookup` the name asked for when it can't be resolved), a driver collection
+  // (`model` is the name shown, when known), a query or cursor that reads when it runs, a document, a session.
+  | { kind: 'mongo-client' }
+  | { kind: 'mongo-db'; connection?: boolean }
+  | { kind: 'mongo-models' }
+  | { kind: 'mongo-model'; model?: string; lookup?: string; site: Node }
+  | { kind: 'mongo-collection'; model?: string; name?: string; site: Node }
+  // A query or cursor reads `model` (unless `read` is false: a Mongoose write query) and the models in `populate` and
+  // `lookups` when it runs, and reports `problems` there. `docs` says what a Mongoose query resolves to without `lean()`.
+  | { kind: 'mongo-query'; model?: string; op?: string; mongoose: boolean; one: boolean; read: boolean; write?: 'update' | 'upsert' | 'delete'; doc?: Value; docs?: 'one' | 'many'; populate: string[]; lookups: string[]; problems: string[]; site: Node }
+  | { kind: 'mongo-cursor'; model?: string; one: boolean; lookups: string[]; problems: string[]; site: Node }
+  | { kind: 'mongo-doc'; model: string; origin: 'new' | 'read' | 'unknown' }
+  | { kind: 'mongo-session' }
+  // The `next` a Mongoose middleware function is given.
+  | { kind: 'mongo-next' }
   | { kind: 'method'; receiver: Value; name: string }
   | { kind: 'promise'; value: Value; rejected?: boolean; terminator?: string; writes: ReadonlySet<string> }
 
@@ -79,7 +95,7 @@ export function settle(frame: Frame, value: Value = empty): Frame {
 export function truth(value: Value): boolean | undefined {
   if (value.kind === 'alternatives') return common(value.items.map(truth))
   if (value.kind === 'primitive') return Boolean(value.value)
-  if (value.kind === 'object' || value.kind === 'array' || value.kind === 'jsx' || value.kind === 'map' || value.kind === 'client' || value.kind === 'supabase' || value.kind === 'postgres' || value.kind === 'postgres-query' || value.kind === 'fn' || value.kind === 'class') return true
+  if (value.kind === 'object' || value.kind === 'array' || value.kind === 'jsx' || value.kind === 'map' || value.kind === 'client' || value.kind === 'supabase' || value.kind === 'postgres' || value.kind === 'postgres-query' || value.kind === 'fn' || value.kind === 'class' || value.kind.startsWith('mongo-')) return true
 }
 
 export function promise(frame: Frame, value: Value, rejected = false, terminator?: string): Value {
@@ -113,7 +129,7 @@ export function capabilities(value: Value, frame: Frame, seen = new Set<Value>()
   if (value.kind === 'alternatives') return value.items.some(item => capabilities(item,frame,seen))
   if (value.kind === 'promise') return capabilities(value.value,frame,seen)
   if (value.kind === 'drizzle' || value.kind === 'client' || value.kind === 'delegate' || value.kind === 'operation' || value.kind === 'supabase' || value.kind === 'postgres' || value.kind === 'postgres-query' ||
-    value.kind === 'firestore' || value.kind === 'firestore-ref' || value.kind === 'firestore-batch') return true
+    value.kind === 'firestore' || value.kind === 'firestore-ref' || value.kind === 'firestore-batch' || (value.kind.startsWith('mongo-') && value.kind !== 'mongo-doc')) return true
   if (value.kind === 'external') return !!value.risk || factoryExport(value.module, value.name) || !!postgresFactory(value.module, value.name)
   if (value.kind === 'method') return capabilities(value.receiver, frame, seen)
   if (value.kind === 'fn' && (value.closure?.size || value.receiver || value.bound?.length)) {

@@ -18,6 +18,11 @@ export function firestoreModule(name: string) {
   return name === 'firebase/firestore' || name === 'firebase/firestore/lite' || name === 'firebase-admin/firestore' || name === '@google-cloud/firestore'
 }
 
+/** The two packages that exist only to talk to MongoDB. */
+export function mongoModule(name: string): 'mongoose' | 'mongodb' | undefined {
+  return name === 'mongoose' || name === 'mongodb' ? name : undefined
+}
+
 export function drizzleModule(name: string) {
   return name === 'drizzle-orm' || name.startsWith('drizzle-orm/')
 }
@@ -25,6 +30,7 @@ export function drizzleModule(name: string) {
 function packageStack(name: string): Id | undefined {
   if (drizzleModule(name)) return 'drizzle'
   if (firestoreModule(name)) return 'firestore'
+  if (mongoModule(name)) return 'mongodb'
   if (name === 'next' || name.startsWith('next/')) return 'nextjs'
   if (name === 'prisma' || name === '@prisma/client' || name.startsWith('@prisma/client/')) return 'prisma'
   if (supabaseModule(name)) return 'supabase'
@@ -90,7 +96,7 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
       for (const id of ['pg', 'neon'] as const) if (found.has(id)) add(id, { ...at, kind: 'schema' })
     }
   }
-  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'laravel'] as const).flatMap(id => {
+  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'laravel'] as const).flatMap(id => {
     const evidence = found.get(id)
     return evidence ? [{ id, evidence }] : []
   })

@@ -6,6 +6,8 @@ import { annotatedTransaction, prismaModule } from '../project/prisma.js'
 import { accessedKey, bindingSource, functionNode, importSite, references, staticKey, type FunctionNode } from '../project/syntax.js'
 import { postgresFactory } from '../project/stack.js'
 import { firebasePackage, requireSite } from '../firestore/modules.js'
+import { staticMongo } from '../mongodb/calls.js'
+import { mongoModule } from '../project/stack.js'
 import { annotatedClient, exportedFactory, importedFactory } from '../project/supabase.js'
 import type { Walker } from './walker.js'
 import { joinValues } from './join.js'
@@ -25,6 +27,14 @@ export function identifier(walk: Walker, site: Node, frame: Frame): Frame[] {
   const specifier = importSite(site)
   if (specifier && prismaModule(site, specifier.module, walk.context.generated)) {
     return [settle(frame, { kind: 'external', module: '@prisma/client', name: specifier.name })]
+  }
+  if (walk.context.mongodb) {
+    // Models and handles are fixed by the pre-pass, so the trace uses the same answer.
+    const found = staticMongo(walk, site)
+    if (found) return [settle(frame, found)]
+    // `const mongoose = require('mongoose')` reads like an import.
+    const required = specifier ? undefined : requireSite(site)
+    if (required && mongoModule(required.module)) return [settle(frame, { kind: 'external', ...required })]
   }
   if (walk.context.firestore && !specifier) {
     // `const { getFirestore } = require('firebase-admin/firestore')` reads like an import.

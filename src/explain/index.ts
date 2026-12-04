@@ -135,9 +135,9 @@ function hedged(write: { op?: string; attempt?: boolean; postgres?: true; via?: 
   return write.attempt || write.postgres ? 'tries to ' + verb : undefined
 }
 
-/** Firestore stores documents, not rows. */
-const rows = (node: FlowNode) => node.store === 'firestore' ? ' documents' : ' rows'
-const row = (node: FlowNode) => node.store === 'firestore' ? ' document' : ' row'
+/** Firestore and MongoDB store documents, not rows. */
+const rows = (node: FlowNode) => node.store ? ' documents' : ' rows'
+const row = (node: FlowNode) => node.store ? ' document' : ' row'
 
 function hedgedObject(node: FlowNode) {
   return node.op === 'auth' ? node.model! : (node.model ?? 'database') + rows(node)
@@ -507,9 +507,10 @@ function externalStory(feature: Feature) {
 
 export const scanCoverage = 'Pabalu traces server actions, route handlers, and supported backend work in page renders, shared layouts, and dynamic metadata.'
 
-const stackNames = { nextjs: 'Next.js', prisma: 'Prisma', supabase: 'Supabase', pg: 'node-postgres', neon: 'Neon', drizzle: 'Drizzle', firestore: 'Firestore', laravel: 'Laravel' }
+const stackNames = { nextjs: 'Next.js', prisma: 'Prisma', supabase: 'Supabase', pg: 'node-postgres', neon: 'Neon', drizzle: 'Drizzle', firestore: 'Firestore', mongodb: 'MongoDB', laravel: 'Laravel' }
 
 export const firestoreNote = 'Firestore has no schema. Pabalu lists the fields it saw in your code and index file.'
+export const mongoNote = 'These MongoDB collections have no schema in your code. Pabalu lists the fields it saw.'
 
 export function diagramSummary(facts: ProjectFacts, diagram: 'map' | 'database') {
   const reads = new Set(facts.features.flatMap(feature => feature.reads)).size
@@ -523,6 +524,7 @@ export function diagramSummary(facts: ProjectFacts, diagram: 'map' | 'database')
     facts.models.length ? 'The features read from ' + countOf(reads, 'table') + ' and write to ' + countOf(writes, 'table') + '.'
       : "No database schema was found, so Pabalu can't tell which tables the features use.",
     ...(diagram === 'database' && facts.models.some(model => model.store === 'firestore') ? [firestoreNote] : []),
+    ...(diagram === 'database' && facts.models.some(model => model.noSchema) ? [mongoNote] : []),
     ...(facts.schemaFiles?.some(file => /^supabase\//i.test(file))
       ? ['Supabase tables follow your SQL files. Changes made only in the Supabase dashboard are not visible.'] : []),
     ...(facts.schemaFiles?.some(file => /^db\//i.test(file))
