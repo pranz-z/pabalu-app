@@ -1,10 +1,92 @@
-# Pabalu
+<p align="center">
+  <img src="desktop/icon.png" width="96" height="96" alt="Pabalu icon" />
+</p>
 
-*Kapampangan for "let them know".*
+<h1 align="center">Pabalu</h1>
 
-**Know what your AI built. Let it know what to change.**
+<p align="center">
+  <em>Kapampangan for "let them know".</em><br/>
+  <strong>Know what your AI built. Let it know what to change.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/pranz-z/pabalu/actions/workflows/ci.yml"><img src="https://github.com/pranz-z/pabalu/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+  <img src="https://img.shields.io/badge/version-0.22.0-2563EB?style=flat-square" alt="Version 0.22.0" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0F172A?style=flat-square&logo=apache&logoColor=white" alt="Apache-2.0" /></a>
+  <img src="https://img.shields.io/badge/node-%E2%89%A522.12-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node 22.12 or newer" />
+  <img src="https://img.shields.io/badge/desktop-Windows%20(unsigned)-0F172A?style=flat-square" alt="Windows desktop app, unsigned" />
+  <img src="https://img.shields.io/badge/MCP-server-0F172A?style=flat-square&logo=modelcontextprotocol&logoColor=white" alt="MCP server" />
+  <img src="https://img.shields.io/badge/status-early%20release-B45309?style=flat-square" alt="Early release" />
+</p>
+
+<p align="center">
+  <a href="https://pabalu.vercel.app"><strong>Website</strong></a> ·
+  <a href="#run-from-source">Run from source</a> ·
+  <a href="#connect-your-agent">Connect your agent</a> ·
+  <a href="#supported-projects-and-limits">Supported projects</a> ·
+  <a href="SECURITY.md">Security</a>
+</p>
+
+<p align="center">
+  <img src="https://pabalu.vercel.app/shots/system.png" alt="Pabalu's System view of the bundled Workshop sample: areas of the app, the tables they show or save, and a summary in the inspector" width="100%" />
+</p>
 
 Pabalu scans backend code in Next.js App Router and supported Laravel projects. It draws a system flowchart of the whole app, a structure view of the shared code, an infrastructure view of the config the app is set up with, a pipeline view of its CI and scripts, a data flow for each page, a database diagram, and a flowchart for each feature that you can also read as a sequence. Use Learn to follow what the code does, or use Design to sketch changes that you or your agent can implement. Explanations come from static analysis and templates. Pabalu never calls an AI model itself. If you connect your own agent, it can add AI-read parts for code Pabalu can't parse; those are always labelled, and Pabalu checks only that the code they cite exists.
+
+**Reads:** <img src="https://img.shields.io/badge/Next.js-000000?style=flat-square&logo=nextdotjs&logoColor=white" alt="Next.js App Router" /> <img src="https://img.shields.io/badge/Prisma-2D3748?style=flat-square&logo=prisma&logoColor=white" alt="Prisma" /> <img src="https://img.shields.io/badge/Drizzle-C5F74F?style=flat-square&logo=drizzle&logoColor=black" alt="Drizzle" /> <img src="https://img.shields.io/badge/Supabase-3FCF8E?style=flat-square&logo=supabase&logoColor=white" alt="Supabase" /> <img src="https://img.shields.io/badge/Firestore-DD2C00?style=flat-square&logo=firebase&logoColor=white" alt="Firestore" /> <img src="https://img.shields.io/badge/MongoDB-47A248?style=flat-square&logo=mongodb&logoColor=white" alt="MongoDB" /> <img src="https://img.shields.io/badge/PostgreSQL%20(pg%2C%20Neon)-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="node-postgres and Neon" /> <img src="https://img.shields.io/badge/Laravel%20(initial)-FF2D20?style=flat-square&logo=laravel&logoColor=white" alt="Laravel, initial support" />\
+See [Supported projects and limits](#supported-projects-and-limits) for exactly what each reader follows.
+
+## How it works
+
+```mermaid
+flowchart LR
+  A["Your project<br/>(local folder or GitHub repo)"] -->|"read as data, never run"| B["Pabalu scanner<br/>static analysis, no AI"]
+  B --> C["Learn<br/>System · Structure · Database<br/>Infrastructure · Pipeline · Page flow"]
+  B --> D["Review<br/>ranked structure findings"]
+  C --> E["Design<br/>draft changes in the diagram editor"]
+  E -->|"MCP: list_changes"| F["Your coding agent"]
+  F -->|"edits source"| A
+  F -.->|"add_ai_facts (labelled AI-read)"| B
+  A -->|"Rescan + check_changes"| B
+```
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="https://pabalu.vercel.app/shots/learn.png" alt="Learn view of a feature: ordered steps with source locations" /><br/><sub><b>Learn</b>: a feature's steps, with file and line for each.</sub></td>
+    <td width="50%"><img src="https://pabalu.vercel.app/shots/pageFlow.png" alt="Page data flow diagram" /><br/><sub><b>Page data flow</b>: what one page reads and writes.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="https://pabalu.vercel.app/shots/database.png" alt="Database diagram" /><br/><sub><b>Database</b>: tables and relations from the schema.</sub></td>
+    <td width="50%"><img src="https://pabalu.vercel.app/shots/editor.png" alt="Design editor" /><br/><sub><b>Design</b>: sketch changes your agent can build.</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary>More views: sequence, structure, infrastructure, pipeline, unknowns</summary>
+<br/>
+<table>
+  <tr>
+    <td width="50%"><img src="https://pabalu.vercel.app/shots/sequence.png" alt="Sequence view" /><br/><sub><b>Sequence</b></sub></td>
+    <td width="50%"><img src="https://pabalu.vercel.app/shots/structure.png" alt="Structure view" /><br/><sub><b>Structure</b></sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="https://pabalu.vercel.app/shots/infrastructure.png" alt="Infrastructure view" /><br/><sub><b>Infrastructure</b></sub></td>
+    <td width="50%"><img src="https://pabalu.vercel.app/shots/pipeline.png" alt="Pipeline view" /><br/><sub><b>Pipeline</b></sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="https://pabalu.vercel.app/shots/unknowns.png" alt="Unknowns panel" /><br/><sub><b>Unknowns</b>: effects the scanner could not resolve, with reasons.</sub></td>
+    <td width="50%"><img src="https://pabalu.vercel.app/shots/changes.png" alt="Changes panel" /><br/><sub><b>Changes</b>: draft changes; mark them ready for your agent.</sub></td>
+  </tr>
+</table>
+</details>
+
+<sub>Screenshots show the bundled sample project, served from <a href="https://pabalu.vercel.app">pabalu.vercel.app</a>.</sub>
+
+## Contents
+
+[Run from source](#run-from-source) · [Desktop app](#desktop-app-windows) · [Saved projects](#saved-projects) · [Make it yours](#make-it-yours) · [Learn and Design](#learn-and-design) · [Review a project](#review-a-project) · [Connect your agent](#connect-your-agent) · [Supported projects and limits](#supported-projects-and-limits) · [How to read the evidence](#how-to-read-the-evidence) · [Security model](#security-model) · [Private repositories](#set-up-a-github-app-for-private-repositories) · [License](#license) · [Status](#status)
 
 ## Run from source
 
@@ -134,6 +216,9 @@ Project records live in `.pabalu/`. Approvals, confirmations and scan baselines 
 
 ## Set up a GitHub App for private repositories
 
+<details>
+<summary>Steps (only needed to scan private repositories)</summary>
+
 1. In GitHub, open **Settings → Developer settings → GitHub Apps → New GitHub App**. Give the app a name and homepage URL. Disable the webhook if you do not need one.
 2. Enable **Device Flow** in the app settings. Under repository permissions set **Contents** to **Read-only**. GitHub also grants read-only **Metadata**. Leave write permissions unset.
 3. Create the app and install it on the account or organization that owns the repositories. Select the repositories to grant access to. The account signing in must also have access to those repositories.
@@ -155,6 +240,8 @@ Project records live in `.pabalu/`. Approvals, confirmations and scan baselines 
 
 5. Choose **Log in with GitHub**, then open the verification page and enter the displayed device code. Use the repository picker after sign-in. The CLI also offers `github login`, `github repos`, and `github logout`. Use GitHub's revoke page to revoke remote authorization.
 
+</details>
+
 ## License
 
 Pabalu is licensed under the [Apache License 2.0](LICENSE). If you redistribute it, keep the [NOTICE](NOTICE) file and mark the files you changed.
@@ -163,4 +250,5 @@ Exported HTML files include the viewer's code, so they carry its license and the
 
 ## Status
 
-This is an early release and is unpublished on npm. Windows was tested locally. Linux and macOS are untested for this release. The GitHub flow has tests with a simulated service and keychain. Login against a real GitHub App is untested.
+> [!NOTE]
+> This is an early release and is unpublished on npm. Windows was tested locally. Linux and macOS are untested for this release. The GitHub flow has tests with a simulated service and keychain. Login against a real GitHub App is untested.
