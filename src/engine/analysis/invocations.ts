@@ -13,7 +13,7 @@ import { postgresCall, observePostgres } from './postgres.js'
 import { factoryExport } from '../project/supabase.js'
 import { newClient, sendArguments, sendValue, supabaseCall, supabaseMember } from './supabase.js'
 import { firestoreFunction, firestoreMember, firestoreMethod, isStore } from '../firestore/calls.js'
-import { isMongo, modelValue, mongoFunction, mongoMember, mongoMethod, mongooseMember } from '../mongodb/calls.js'
+import { executeMongo, isMongo, modelValue, mongoConstruct, mongoFunction, mongoMember, mongoMethod, mongooseMember } from '../mongodb/calls.js'
 import { alternatives, capabilities, clone, data, dataOnly, empty, external, opaque, primitive, promise, properties, settle, shape, truth, unknown, type Frame, type Value } from './values.js'
 
 const terminators = new Set(['redirect','permanentRedirect','notFound','forbidden','unauthorized'])
@@ -141,14 +141,14 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
 
 export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode, frame: Frame, observe: boolean, receiver?: Value, construct = false): Frame[] {
   if (!isModelQuery(walk,target)) walk.otherInvocations.add(site)
-  if (walk.context.drizzle && target.kind === 'method' && target.name === 'all' && target.receiver.kind === 'builtin' && target.receiver.name === 'Promise') {
+  if ((walk.context.drizzle || walk.context.mongodb) && target.kind === 'method' && target.name === 'all' && target.receiver.kind === 'builtin' && target.receiver.name === 'Promise') {
     const list = args[0]
-    const isBuilder = (item: Value) => item.kind === 'drizzle-query'
+    const isBuilder = (item: Value) => item.kind === 'drizzle-query' || item.kind === 'mongo-query'
     if (list?.kind === 'array' && !list.open && !frame.objects.has(list) && list.entries.some(item => alternatives(item).some(isBuilder))) {
       let paths = [frame]
       for (const item of list.entries) if (alternatives(item).some(isBuilder)) {
         paths = paths.flatMap(path => path.kind === 'next' ? walk.dispatch(site,item,path,(value,branch) =>
-          value.kind === 'drizzle-query' ? executeDrizzle(walk,value,branch) : [branch]) : [path])
+          value.kind === 'drizzle-query' ? executeDrizzle(walk,value,branch) : value.kind === 'mongo-query' ? executeMongo(walk,value,branch) : [branch]) : [path])
       }
       const rest: Value = {kind:'array',entries:list.entries.map(item =>
         joinValues(alternatives(item).map(value => isBuilder(value) ? data : value),undefined,frame))}
@@ -172,6 +172,8 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
     return [settle(frame,{kind:'drizzle',sqlite:/\/(?:libsql(?:\/.*)?|d1|.*sqlite.*)$/.test(target.module!),schema:options && shape(options,frame)?.get('schema')})]
   }
   if (walk.context.mongodb) {
+    const built = construct ? mongoConstruct(walk, target, site, frame) : undefined
+    if (built) return built
     const found = mongoFunction(walk, target, args, site, frame, construct)
     if (found) return found
   }
@@ -210,7 +212,7 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
     const { receiver: base, name } = target
     if (base.kind === 'drizzle') return drizzleCall(walk,base,name,args,site,frame,observe)
     if (isStore(base)) return firestoreMethod(walk, base, name, args, site, frame, observe)
-    if (isMongo(base)) return mongoMethod(walk, base, name, args, site, frame)
+    if (isMongo(base)) return mongoMethod(walk, base, name, args, site, frame, observe)
     if (base.kind === 'drizzle-relational') return relationalQuery(walk,base,name,args,site,frame)
     if (base.kind === 'drizzle-cte-name' && name === 'as' && args[0]?.kind === 'drizzle-query' && args[0].op === 'select') {
       walk.covered.add(site)

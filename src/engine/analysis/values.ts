@@ -48,8 +48,10 @@ export type Value =
   | { kind: 'mongo-models' }
   | { kind: 'mongo-model'; model?: string; lookup?: string; site: Node }
   | { kind: 'mongo-collection'; model?: string; name?: string; site: Node }
-  | { kind: 'mongo-query'; model: string; mongoose: boolean; one: boolean; populate: string[]; lookups: string[]; site: Node }
-  | { kind: 'mongo-cursor'; model: string; one: boolean; lookups: string[]; site: Node }
+  // A query or cursor reads `model` (unless `read` is false: a Mongoose write query) and the models in `populate` and
+  // `lookups` when it runs, and reports `problems` there. `docs` says what a Mongoose query resolves to without `lean()`.
+  | { kind: 'mongo-query'; model?: string; mongoose: boolean; one: boolean; read: boolean; docs?: 'one' | 'many'; populate: string[]; lookups: string[]; problems: string[]; site: Node }
+  | { kind: 'mongo-cursor'; model?: string; one: boolean; lookups: string[]; problems: string[]; site: Node }
   | { kind: 'mongo-doc'; model: string; origin: 'new' | 'read' | 'unknown' }
   | { kind: 'mongo-session' }
   | { kind: 'method'; receiver: Value; name: string }
@@ -91,7 +93,7 @@ export function settle(frame: Frame, value: Value = empty): Frame {
 export function truth(value: Value): boolean | undefined {
   if (value.kind === 'alternatives') return common(value.items.map(truth))
   if (value.kind === 'primitive') return Boolean(value.value)
-  if (value.kind === 'object' || value.kind === 'array' || value.kind === 'jsx' || value.kind === 'map' || value.kind === 'client' || value.kind === 'supabase' || value.kind === 'postgres' || value.kind === 'postgres-query' || value.kind === 'fn' || value.kind === 'class') return true
+  if (value.kind === 'object' || value.kind === 'array' || value.kind === 'jsx' || value.kind === 'map' || value.kind === 'client' || value.kind === 'supabase' || value.kind === 'postgres' || value.kind === 'postgres-query' || value.kind === 'fn' || value.kind === 'class' || value.kind.startsWith('mongo-')) return true
 }
 
 export function promise(frame: Frame, value: Value, rejected = false, terminator?: string): Value {

@@ -4,7 +4,8 @@ import { joinValues, sameValue } from './join.js'
 import { assign, parameterValue } from './bindings.js'
 import { callFrame } from './teaching.js'
 import type { Walker } from './walker.js'
-import { alternatives, clone, empty, hasPendingEdge, primitive, properties, settle, truth, unknown, type Frame, type Value } from './values.js'
+import { executeMongo } from '../mongodb/calls.js'
+import { alternatives, clone, data, empty, hasPendingEdge, primitive, properties, settle, truth, unknown, type Frame, type Value } from './values.js'
 
 export function sequence(walk: Walker, statements: AstNode[], paths: Frame[], entryBody = false) {
   for (const node of statements) {
@@ -323,7 +324,11 @@ function iterator(walk: Walker, node: import('ts-morph').ForOfStatement | import
   const owner = node.getParent()
   const label = Node.isLabeledStatement(owner) ? owner.getLabel().getText() : undefined
   const declaration = Node.isVariableDeclarationList(binding) ? binding.getDeclarations()[0] : undefined
-  return walk.eval(node.getExpression(),frame).flatMap(start => {
+  // `for await` over a MongoDB cursor or query runs it.
+  const awaited = Node.isForOfStatement(node) && node.isAwaited()
+  const run = (path: Frame): Frame[] => awaited && path.kind === 'next' && (path.value.kind === 'mongo-cursor' || path.value.kind === 'mongo-query')
+    ? executeMongo(walk,path.value,path,node.getExpression()).map(done => done.kind === 'next' ? settle(done,data) : done) : [path]
+  return walk.eval(node.getExpression(),frame).flatMap(run).flatMap(start => {
     if (start.kind !== 'next') return [start]
     const iterable = start.value
     const changes = start.objects.get(iterable)

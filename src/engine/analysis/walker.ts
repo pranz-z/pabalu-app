@@ -11,6 +11,7 @@ import { invoke, member } from './invocations.js'
 import { renderResult } from './render.js'
 import { observePostgres } from './postgres.js'
 import { executeDrizzle, embedded } from '../drizzle/queries.js'
+import { executeMongo } from '../mongodb/calls.js'
 import { reportUnsent, sendValue, type Query } from './supabase.js'
 import type { Catalog } from '../supabase/catalog.js'
 import { bindPattern, resolveDeclaration } from './bindings.js'
@@ -171,11 +172,13 @@ export class Walker {
       const path = items.length === 1 ? frame : clone(frame)
       const execution = site && (Node.isCallExpression(site) || Node.isAwaitExpression(site)) ? site : undefined
       if (value.kind === 'drizzle-query') return executeDrizzle(this,value,path,execution)
+      if (value.kind === 'mongo-query') return executeMongo(this,value,path,execution)
       if (value.kind === 'postgres-query') return observePostgres(this, value, path)
       if (value.kind !== 'promise') return [settle(path,value)]
       const outcome: Frame = { ...path, kind:value.terminator ? 'terminate' : value.rejected ? 'throw' : 'next',
         label:value.terminator, value:value.value, writes:new Set([...frame.writes,...value.writes]) }
       if (outcome.kind === 'next' && outcome.value.kind === 'drizzle-query') return executeDrizzle(this,outcome.value,outcome,execution)
+      if (outcome.kind === 'next' && outcome.value.kind === 'mongo-query') return executeMongo(this,outcome.value,outcome,execution)
       return outcome.kind === 'next' && outcome.value.kind === 'postgres-query'
         ? observePostgres(this, outcome.value, outcome) : [outcome]
     })
@@ -234,7 +237,9 @@ export class Walker {
   }
 
   recordTail(paths: Frame[]) {
-    const outcomes = paths.flatMap(path => path.kind === 'return' ? this.observe({...path,kind:'next'}) : [path])
+    // Only redirects matter here; running a MongoDB query again would record its reads twice, and it can't redirect.
+    const pending = (path: Frame) => alternatives(path.value).some(value => value.kind === 'mongo-query')
+    const outcomes = paths.flatMap(path => path.kind === 'return' ? pending(path) ? [{...path,kind:'next' as const}] : this.observe({...path,kind:'next'}) : [path])
     if (outcomes.length && outcomes.every(path => path.kind === 'terminate' && path.label === 'redirect')) this.tails.push(...outcomes)
   }
 
