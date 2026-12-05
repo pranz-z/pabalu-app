@@ -15,6 +15,7 @@ import { readSchema } from './schema/index.js'
 import { readDrizzleSchema } from './drizzle/schema.js'
 import { readFirestore } from './firestore/collections.js'
 import { readMongo } from './mongodb/collections.js'
+import { migrationsFor, readSql, type SqlCatalog } from './sqlmigrations/index.js'
 import { readSupabase } from './supabase/catalog.js'
 import { detectStack } from './project/stack.js'
 import { createSweep } from './sweep/index.js'
@@ -187,22 +188,33 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   if (firestore) models.push(...firestore.models)
   const mongo = enabled.has('mongodb') ? readMongo(project, diagnostics, new Set(models.map(model => model.name))) : undefined
   if (mongo) models.push(...mongo.models)
+  const sqlDialects = (['mysql', 'sqlite'] as const).filter(id => enabled.has(id))
+  const sqlCatalogs: Partial<Record<'mysql' | 'sqlite', SqlCatalog>> = {}
+  for (const dialect of sqlDialects) {
+    const order = migrationsFor(files, dialect, sqlDialects.length > 1)
+    if (!order.length) continue
+    const read = readSql(dialect, files, order, diagnostics, new Set(models.map(model => model.name)))
+    sqlCatalogs[dialect] = read
+    models.push(...read.models)
+  }
+  const sqlRead = Object.values(sqlCatalogs)
   const laravel = enabled.has('laravel') ? scanLaravel(files, diagnostics, new Set(models.map(model => model.name))) : undefined
-  const declaredRelations = [...prisma.declaredRelations, ...supabase.relations, ...(postgres?.relations ?? []), ...(drizzle?.relations ?? []), ...(firestore?.relations ?? []), ...(mongo?.relations ?? [])]
-  const schemaFiles = [...prisma.schemaFiles, ...supabase.schemaFiles, ...(postgres?.schemaFiles ?? []), ...(drizzle?.schemaFiles ?? []), ...(firestore?.schemaFiles ?? [])]
-  const schemaHashes = { ...prisma.symbolHashes, ...supabase.symbolHashes, ...postgres?.symbolHashes, ...drizzle?.symbolHashes }
+  const declaredRelations = [...prisma.declaredRelations, ...supabase.relations, ...(postgres?.relations ?? []), ...(drizzle?.relations ?? []), ...(firestore?.relations ?? []), ...(mongo?.relations ?? []), ...sqlRead.flatMap(item => item.relations)]
+  const schemaFiles = [...prisma.schemaFiles, ...supabase.schemaFiles, ...(postgres?.schemaFiles ?? []), ...(drizzle?.schemaFiles ?? []), ...(firestore?.schemaFiles ?? []), ...sqlRead.flatMap(item => item.schemaFiles)]
+  const schemaHashes = { ...prisma.symbolHashes, ...supabase.symbolHashes, ...postgres?.symbolHashes, ...drizzle?.symbolHashes, ...Object.assign({}, ...sqlRead.map(item => item.symbolHashes)) }
   const { entries, pages, symbolHashes } = discoverEntries(project)
   const analysis = context(project, prisma.models, generated, supabase, enabled.has('supabase'), postgres)
   analysis.drizzle = drizzle
   if (firestore) analysis.firestore = { paths: firestore.paths }
   if (mongo) analysis.mongodb = mongo.context
-  const sweep = createSweep(project, generated, !!mongo)
+  if (sqlDialects.length) analysis.sql = sqlCatalogs
+  const sweep = createSweep(project, generated, !!mongo, sqlDialects.length > 0)
   const sourceHashes = new Map<string, string>()
   const fingerprint = (file: string) => {
     if (!sourceHashes.has(file)) sourceHashes.set(file, createHash('sha256').update(files.get(file) ?? '').digest('hex'))
     return sourceHashes.get(file)
   }
-  const foreignUse = foreignData(generated, enabled.has('firestore'), !!mongo)
+  const foreignUse = foreignData(generated, enabled.has('firestore'), !!mongo, sqlDialects.length > 0)
   // Nothing below depends on the features, so it runs before them and the skeleton is complete.
   detectUnsupported(project.getSourceFiles(), diagnostics, !!mongo)
   const drizzleDatabase: InfraItem | undefined = drizzle?.dialect && drizzle.dialectEvidence ? {
@@ -251,7 +263,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
         else walker.reportData(found.node, found.reason)
       }
     }
-    if (!entry.kind && !models.length && !supabase.schemaFiles.length && !postgres?.schemaFiles.length && !firestore && !mongo) walker.report(entry.site, noSchemaReason)
+    if (!entry.kind && !models.length && !supabase.schemaFiles.length && !postgres?.schemaFiles.length && !firestore && !mongo && !sqlDialects.length) walker.report(entry.site, noSchemaReason)
     const { reads, writes, nodes, edges, unknowns, exits, frameTable } = walker.flow
     const mayRead = [...walker.flow.mayRead].sort()
     const { id, name, file, line, triggers, route, method } = entry
@@ -259,6 +271,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
       ...[...walker.dependencySources].map(source => location(source).file)])
     symbolHashes[id] = createHash('sha256').update(JSON.stringify([symbolHashes[id],
       ...(walker.builtQueries.length || [...writes.values()].some(write => write.attempt) ? [supabase.symbolHashes] : []),
+      ...(walker.usedSql ? [sqlRead.flatMap(item => item.schemaFiles).map(path => [path, fingerprint(path)])] : []),
       ...(walker.usedPostgres ? [postgres?.schemaFiles.map(path => [path, fingerprint(path)])] : []),
       [...dependencies].filter(path => files.has(path)).sort().map(path => [path, fingerprint(path)])])).digest('hex')
     const entryNode = nodes.find(node => node.kind === 'entry')

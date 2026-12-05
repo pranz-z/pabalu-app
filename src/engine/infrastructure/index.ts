@@ -73,6 +73,8 @@ export function readInfrastructure(sources: ReadonlyMap<string, string>, config:
     if (item.id === 'neon') merge(database, { id: 'neon', label: 'Neon', evidence })
     if (item.id === 'firestore') merge(database, { id: 'firestore', label: 'Cloud Firestore', evidence })
     if (item.id === 'mongodb') merge(database, { id: 'mongodb', label: 'MongoDB', evidence })
+    if (item.id === 'mysql') merge(database, { id: 'mysql', label: 'MySQL', evidence })
+    if (item.id === 'sqlite') merge(database, { id: 'sqlite', label: 'SQLite', evidence })
     if (item.id === 'supabase' && !database.has('supabase')) merge(database, { id: 'supabase', label: 'Supabase', evidence })
   }
 

@@ -2,6 +2,7 @@ import { Node, SyntaxKind, type Project } from 'ts-morph'
 import { annotatedTransaction, prismaModule } from '../project/prisma.js'
 import { annotatedClient, factoryReference, usesSupabase } from '../project/supabase.js'
 import { importedFactory } from '../project/supabase.js'
+import { sqlFactory } from '../project/stack.js'
 import { drizzleFactory } from '../drizzle/client.js'
 import { firestoreFactoryCall } from '../firestore/client.js'
 import { modelsObject, staticHandle, staticModel } from '../mongodb/handles.js'
@@ -16,9 +17,10 @@ export interface OriginOptions {
   reuse?: boolean
   /** MongoDB was detected: Mongoose models and driver handles are capabilities. */
   mongodb?: boolean
+  sql?: boolean
 }
 
-export function buildOrigins(project: Project, generated: ReadonlySet<string>, { searchLimit = 30_000, reuse = true, mongodb = false }: OriginOptions = {}) {
+export function buildOrigins(project: Project, generated: ReadonlySet<string>, { searchLimit = 30_000, reuse = true, mongodb = false, sql = false }: OriginOptions = {}) {
   const assignments = new Map<Node, Node[]>()
   const argumentsByParameter = new Map<Node, {call:Node; argument:Node}[]>()
   const members = new Map<string, Node[]>()
@@ -156,6 +158,7 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>, {
         if (supabase && Node.isParameterDeclaration(node) && annotatedClient(node)) return { found: true, seen }
         if (Node.isCallExpression(node) && importedFactory(node.getExpression(),drizzleFactory)) return { found: true, seen }
         if (firestoreFactoryCall(node)) return { found: true, seen }
+        if (sql && (Node.isCallExpression(node) || Node.isNewExpression(node)) && importedFactory(node.getExpression(), sqlFactory)) return { found: true, seen }
         if (mongodb && (Node.isCallExpression(node) || Node.isNewExpression(node) || Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node)) &&
           (staticModel(node) !== undefined || staticHandle(node) !== undefined || mongooseConnection(node) || mongooseLookup(node))) return { found: true, seen }
         if (supabase && (Node.isCallExpression(node) || Node.isNewExpression(node)) && factoryReference(node.getExpression())) return { found: true, seen }
