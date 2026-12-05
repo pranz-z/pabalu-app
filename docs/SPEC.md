@@ -25,7 +25,7 @@ AI-read facts never enter the scanned facts. Views draw a merged copy in which e
 
 ## Supported
 
-- Backend architecture in Next.js App Router with Prisma, Drizzle, Supabase, Firestore, MongoDB (Mongoose or the driver), node-postgres or Neon, plus a limited Laravel reader for HTTP controller routes, direct database calls and migrations. Client code matters when it identifies the trigger for a backend call.
+- Backend architecture in Next.js App Router with Prisma, Drizzle, Supabase, Firestore, MongoDB (Mongoose or the driver), node-postgres or Neon, raw SQL on MySQL and SQLite, plus a limited Laravel reader for HTTP controller routes, direct database calls and migrations. Client code matters when it identifies the trigger for a backend call.
 - Local folders, public GitHub repos, and private GitHub repos after login.
 - Not supported: other frameworks and ORMs (detect by usage, not package names, and say so plainly), ML projects, hosting, our own accounts or backend, writing to GitHub, plugins, chat, editing source code, screen design, real-time collaboration.
 
@@ -92,6 +92,14 @@ The sweep must not reuse the walker's decisions about what is callable or harmle
 - A query or cursor adds a read only where it runs: `await`, `exec`, `then`, a returned query, `Promise.all`, `for await`, or a cursor consumer (`toArray`, `next`, `forEach`, …). Mongoose update and delete queries (on a model or a document) are lazy too and write where they run, with their middleware there. Driver writes, `create`, `insertMany`, `save` and `bulkWrite` write at the call. Writes are create, update, upsert (`upsert: true`, or `save()` on a document of unknown origin) and delete. `populate` and `$lookup` also read the referenced model; `bulkWrite` writes per literal operation key.
 - Transactions (`session.withTransaction`, `connection.transaction`) group their steps like Prisma's. Mongoose middleware hooks (`pre`/`post`) run around the operations Mongoose fires them for, from Mongoose's own list of query, document, model and aggregate middleware.
 - Change streams, GridFS, collection admin, `$out`/`$merge`, unknown methods, collections known only during the walk and unresolved handles report an unknown with a location. Explanations say "document", not "row". See the [reader design](superpowers/specs/2026-12-04-mongodb-reader-design.md) and the [validation results](mongodb-validation.md).
+
+### MySQL and SQLite (raw SQL)
+
+- Detect `mysql` or `sqlite` from `mysql2`, `@planetscale/database`, `better-sqlite3`, `sqlite3`, `sqlite` or `@libsql/client` in `package.json` or an import. A Drizzle project keeps the Drizzle reader and gets neither id.
+- The schema comes from `.sql` files in folders named `db`, `database`, `sql`, `migrations`, `schema`, `sqlite`, `mysql` (and similar), or from a `schema.sql`, `init.sql`, `database.sql`, `db.sql` or `tables.sql` anywhere. Files under `supabase/`, `prisma/` and `drizzle/` and files over 2 MB are skipped. With both dialects in one project, a file's path must name its database. Files are replayed in name order. Without a package in `package.json` that names a client, these files stay unparsed, as before.
+- A small hand-written reader tokenizes the SQL (backtick, quote and `[ ]` names, `#`, `--` and `/* */` comments, `DELIMITER`). It reads `CREATE TABLE` (columns, keys, foreign keys), `ALTER TABLE`, `DROP`, `RENAME`, views and triggers. A statement it can't read marks the table uncertain and adds a diagnostic. It never runs SQL.
+- Queries are read where they are sent: `query`, `execute`, `run`, `get`, `all`, `each`, `exec`, `executeMultiple`, `batch` and prepared statements. A prepared statement records its effect where it runs, not where `prepare` is called. `INSERT`/`REPLACE`/`UPDATE`/`DELETE` add writes (an upsert for `ON DUPLICATE KEY UPDATE` and `ON CONFLICT DO UPDATE`), `ON DELETE CASCADE` adds writes on child tables, and `FROM`/`JOIN`/subquery tables add reads.
+- Unknowns: query text Pabalu can't resolve, a table that isn't in the files it read, a table with a trigger, `WITH`, multi-table `UPDATE` or `DELETE`, functions in `FROM`, callbacks it doesn't follow, unknown client methods, and a client in a project where no SQL files were found. See [the reader design](superpowers/specs/2026-12-05-sql-migrations-reader-design.md).
 
 ### External calls
 A package is **unknown unless known safe**. Using one that isn't on the data-free list in `src/engine/sweep/foreign.ts` is an unknown: it may be an ORM, an SDK or a workspace package that writes data. So are raw SQL, runtime loaders and values only the platform provides (declared globals, environment bindings).
