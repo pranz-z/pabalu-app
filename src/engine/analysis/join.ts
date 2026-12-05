@@ -15,6 +15,7 @@ export function sameValue(left: Value, right: Value): boolean {
     case 'cache': return right.kind === left.kind && left.name === right.name
     case 'client': return right.kind === left.kind
     case 'postgres': return right.kind === left.kind && left.mode === right.mode
+    case 'sql': return right.kind === left.kind && left.dialect === right.dialect && left.style === right.style && left.role === right.role && left.effects === right.effects
     case 'supabase': return right.kind === left.kind && sameRef(left.ref, right.ref)
     case 'delegate': return right.kind === left.kind && left.model === right.model
     case 'operation': return right.kind === left.kind && left.model === right.model && left.name === right.name && left.client === right.client

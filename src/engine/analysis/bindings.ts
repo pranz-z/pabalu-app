@@ -4,7 +4,7 @@ import { tableKey } from '../drizzle/schema.js'
 import { Node, type BindingName, type BindingElement, type ArrayBindingPattern, type ObjectBindingPattern } from 'ts-morph'
 import { annotatedTransaction, prismaModule } from '../project/prisma.js'
 import { accessedKey, bindingSource, functionNode, importSite, references, staticKey, type FunctionNode } from '../project/syntax.js'
-import { postgresFactory } from '../project/stack.js'
+import { postgresFactory, sqlFactory } from '../project/stack.js'
 import { firebasePackage, requireSite } from '../firestore/modules.js'
 import { staticMongo } from '../mongodb/calls.js'
 import { mongoModule } from '../project/stack.js'
@@ -41,7 +41,7 @@ export function identifier(walk: Walker, site: Node, frame: Frame): Frame[] {
     const required = requireSite(site)
     if (required && firebasePackage(required.module)) return [settle(frame, { kind: 'external', ...required })]
   }
-  const rawFactory = walk.context.postgres && importedFactory(site, postgresFactory)
+  const rawFactory = (walk.context.postgres && importedFactory(site, postgresFactory)) || (walk.context.sql && importedFactory(site, sqlFactory))
   const drizzle = walk.context.drizzle && importedFactory(site, drizzleFactory)
   if (drizzle) return [settle(frame, { kind:'external', ...drizzle })]
   if (rawFactory) return [settle(frame, { kind:'external', ...rawFactory })]
@@ -105,7 +105,7 @@ export function resolveDeclaration(walk: Walker, node: Node, frame: Frame): Fram
       const factory = exportedFactory(node)
       if (factory) return [settle(frame, { kind: 'external', ...factory })]
       const module = node.getExportDeclaration().getModuleSpecifierValue()
-      if (walk.context.postgres && postgresFactory(module, node.getName())) {
+      if ((walk.context.postgres && postgresFactory(module, node.getName())) || (walk.context.sql && sqlFactory(module, node.getName()))) {
         return [settle(frame, { kind: 'external', module, name: node.getName() })]
       }
     }
