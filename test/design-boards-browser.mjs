@@ -66,7 +66,7 @@ try {
     await page.getByLabel('Local folder path').waitFor()
     await byButton('Open a folder').click()
   })
-  await byButton(/Try the (bundled )?sample/i).click()
+  await byButton(/Explore Pabalu itself|Try the (bundled )?sample/i).click()
   await byButton('System', nav).click({ timeout: 20000 })
   const initialTab = byButton('Close Reserve seat', page.getByRole('navigation', { name: 'Open documents' }))
   if (await initialTab.count()) await initialTab.click()
