@@ -1,6 +1,6 @@
 import { Node } from 'ts-morph'
 import { references } from '../project/syntax.js'
-import { postgresFactory, sqlFactory } from '../project/stack.js'
+import { postgresFactory } from '../project/stack.js'
 import { factoryExport } from '../project/supabase.js'
 import type { FunctionNode } from '../project/syntax.js'
 
@@ -132,7 +132,7 @@ export function capabilities(value: Value, frame: Frame, seen = new Set<Value>()
   if (value.kind === 'promise') return capabilities(value.value,frame,seen)
   if (value.kind === 'drizzle' || value.kind === 'client' || value.kind === 'delegate' || value.kind === 'operation' || value.kind === 'supabase' || value.kind === 'postgres' || value.kind === 'postgres-query' || value.kind === 'sql' ||
     value.kind === 'firestore' || value.kind === 'firestore-ref' || value.kind === 'firestore-batch' || (value.kind.startsWith('mongo-') && value.kind !== 'mongo-doc')) return true
-  if (value.kind === 'external') return !!value.risk || factoryExport(value.module, value.name) || !!postgresFactory(value.module, value.name) || !!sqlFactory(value.module, value.name)
+  if (value.kind === 'external') return !!value.risk || factoryExport(value.module, value.name) || !!postgresFactory(value.module, value.name)
   if (value.kind === 'method') return capabilities(value.receiver, frame, seen)
   if (value.kind === 'fn' && (value.closure?.size || value.receiver || value.bound?.length)) {
     if (value.bound?.some(item => capabilities(item,frame,seen))) return true
