@@ -117,7 +117,7 @@ export function sqlCall(walk: Walker, client: Client, method: string, args: Valu
   if (method === 'promise') return [settle(frame, { ...client, style: 'promise' })]
   if (method === 'connection') return [settle(frame, client)]
   if (['connect', 'close', 'end', 'release', 'destroy', 'ping', 'on', 'once', 'off', 'pragma', 'configure', 'loadExtension', 'function', 'aggregate', 'escape', 'escapeId', 'format',
-    'commit', 'rollback', 'open', 'unsafeMode', 'defaultSafeIntegers', 'interrupt', 'sync', 'migrate', 'getDatabaseInstance'].includes(method)) {
+    'commit', 'rollback', 'beginTransaction', 'open', 'unsafeMode', 'defaultSafeIntegers', 'interrupt', 'sync', 'migrate', 'getDatabaseInstance'].includes(method)) {
     return method === 'migrate' ? unsupported(walk, site, frame) : noOp(client, frame)
   }
   return unsupported(walk, site, frame)
