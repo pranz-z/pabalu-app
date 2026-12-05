@@ -23,6 +23,28 @@ export function mongoModule(name: string): 'mongoose' | 'mongodb' | undefined {
   return name === 'mongoose' || name === 'mongodb' ? name : undefined
 }
 
+export type SqlStyle = 'callback' | 'promise' | 'sync'
+
+/** The packages that talk plain SQL to MySQL or SQLite. */
+export function sqlModule(name: string): 'mysql' | 'sqlite' | undefined {
+  if (name === 'mysql2' || name === 'mysql2/promise' || name === '@planetscale/database') return 'mysql'
+  if (name === 'better-sqlite3' || name === 'sqlite3' || name === 'sqlite' || name === '@libsql/client' || name.startsWith('@libsql/client/')) return 'sqlite'
+}
+
+/** The calls that make a client, with the way each package answers. `opens: 'promise'` is for factories that give a promise of the client. */
+export function sqlFactory(module?: string, name?: string, construct?: boolean): { dialect: 'mysql' | 'sqlite'; style: SqlStyle; opens?: 'promise' } | 'verbose' | undefined {
+  if (!module) return
+  if (module === 'mysql2' && (name === 'createConnection' || name === 'createPool') && construct !== true) return { dialect: 'mysql', style: 'callback' }
+  if (module === 'mysql2/promise' && name === 'createPool' && construct !== true) return { dialect: 'mysql', style: 'promise' }
+  if (module === 'mysql2/promise' && name === 'createConnection' && construct !== true) return { dialect: 'mysql', style: 'promise', opens: 'promise' }
+  if (module === '@planetscale/database' && ((name === 'connect' && construct !== true) || (name === 'Client' && construct !== false))) return { dialect: 'mysql', style: 'promise' }
+  if (module === 'better-sqlite3' && (name === 'default' || name === 'Database') && construct !== false) return { dialect: 'sqlite', style: 'sync' }
+  if (module === 'sqlite3' && name === 'Database' && construct !== false) return { dialect: 'sqlite', style: 'callback' }
+  if (module === 'sqlite3' && name === 'verbose') return 'verbose'
+  if (module === 'sqlite' && name === 'open') return { dialect: 'sqlite', style: 'promise', opens: 'promise' }
+  if ((module === '@libsql/client' || module.startsWith('@libsql/client/')) && name === 'createClient' && construct !== true) return { dialect: 'sqlite', style: 'promise' }
+}
+
 export function drizzleModule(name: string) {
   return name === 'drizzle-orm' || name.startsWith('drizzle-orm/')
 }
@@ -31,6 +53,7 @@ function packageStack(name: string): Id | undefined {
   if (drizzleModule(name)) return 'drizzle'
   if (firestoreModule(name)) return 'firestore'
   if (mongoModule(name)) return 'mongodb'
+  if (sqlModule(name)) return sqlModule(name)
   if (name === 'next' || name.startsWith('next/')) return 'nextjs'
   if (name === 'prisma' || name === '@prisma/client' || name.startsWith('@prisma/client/')) return 'prisma'
   if (supabaseModule(name)) return 'supabase'
@@ -96,7 +119,9 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
       for (const id of ['pg', 'neon'] as const) if (found.has(id)) add(id, { ...at, kind: 'schema' })
     }
   }
-  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'laravel'] as const).flatMap(id => {
+  // Drizzle reads MySQL and SQLite itself, so its project keeps that reader.
+  if (found.has('drizzle')) { found.delete('mysql'); found.delete('sqlite') }
+  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'mysql', 'sqlite', 'laravel'] as const).flatMap(id => {
     const evidence = found.get(id)
     return evidence ? [{ id, evidence }] : []
   })

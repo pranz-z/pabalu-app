@@ -5,6 +5,7 @@ import ignore, { type Ignore } from 'ignore'
 import type { Diagnostic } from '../../shared/index.js'
 import { laravelSource } from '../laravel/index.js'
 import { postgresMigration, supabaseSql } from '../supabase/files.js'
+import { sqlMigration } from '../sqlmigrations/index.js'
 
 export const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/i
 /** Config files that say where an app is set up to run. They are kept apart from the source files. */
@@ -147,7 +148,7 @@ export async function discover(root: string, diagnostics: Diagnostic[], fixedRoo
             named.push(...paths)
           } else if (others.length < unparsedLimit) others.push(path)
         }
-        else if (entry.isFile() && (sourceExtension.test(path) || path.endsWith('.prisma') || supabaseSql(path) || postgresMigration.test(path) || /(?:^|\/)supabase\/migrations\/[^/]+\.sql$/i.test(path) || path === 'tsconfig.json' || path === 'jsconfig.json' || path === 'package.json' || path === 'composer.json' || laravelSource.test(path))) {
+        else if (entry.isFile() && (sourceExtension.test(path) || path.endsWith('.prisma') || supabaseSql(path) || postgresMigration.test(path) || sqlMigration.test(path) || /(?:^|\/)supabase\/migrations\/[^/]+\.sql$/i.test(path) || path === 'tsconfig.json' || path === 'jsconfig.json' || path === 'package.json' || path === 'composer.json' || laravelSource.test(path))) {
           const content = await read(path)
           if (content !== undefined) files.set(path, content)
         } else if (entry.isFile() && ((prefix.split('/').length <= 2 && (configName.test(lower) || envExample.test(lower))) || path === 'supabase/config.toml' || workflowFile.test(path))) {
@@ -166,6 +167,16 @@ export async function discover(root: string, diagnostics: Diagnostic[], fixedRoo
     if (files.has(path) || !citablePath(path)) continue
     const content = await read(path)
     if (content !== undefined) files.set(path, content)
+  }
+  // Plain SQL files are only read in a project that names a MySQL or SQLite client; elsewhere they stay unparsed, as before.
+  const usesSql = [...files].some(([path, content]) => path.endsWith('package.json') && /"(?:mysql2|better-sqlite3|sqlite3|sqlite|@planetscale\/database|@libsql\/client(?:\/[^"]*)?)"/.test(content))
+  if (!usesSql) {
+    for (const path of [...files.keys()]) {
+      if (sqlMigration.test(path) && !supabaseSql(path) && !postgresMigration.test(path) && !/(?:^|\/)supabase\/migrations\//i.test(path)) {
+        files.delete(path)
+        if (others.length < unparsedLimit) others.push(path)
+      }
+    }
   }
   return { root, others: others.sort((a, b) => a.localeCompare(b)), files: new Map([...files].sort(([a], [b]) => a.localeCompare(b))), config: new Map([...config].sort(([a], [b]) => a.localeCompare(b))) }
 }

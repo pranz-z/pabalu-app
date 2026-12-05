@@ -1,6 +1,6 @@
 import { Node } from 'ts-morph'
 import { references } from '../project/syntax.js'
-import { postgresFactory } from '../project/stack.js'
+import { postgresFactory, sqlFactory } from '../project/stack.js'
 import { factoryExport } from '../project/supabase.js'
 import type { FunctionNode } from '../project/syntax.js'
 
@@ -35,6 +35,8 @@ export type Value =
   | { kind: 'cache'; name: string }
   | { kind: 'postgres'; mode: 'pool' | 'client' | 'http' }
   | { kind: 'postgres-query'; site: Node; effects: import('../supabase/effects.js').QueryEffects }
+  /** A MySQL or SQLite client, or one of its prepared statements. `style` is how the package answers: a promise, a callback or at once. */
+  | { kind: 'sql'; dialect: 'mysql' | 'sqlite'; style: 'callback' | 'promise' | 'sync'; role: 'client' | 'statement'; effects?: import('../supabase/effects.js').QueryEffects }
   | { kind: 'supabase'; ref: import('./supabase.js').Ref }
   | { kind: 'firestore'; transaction?: boolean }
   | { kind: 'firestore-ref'; path?: string[]; doc: boolean; group?: string; site: Node }
@@ -95,7 +97,7 @@ export function settle(frame: Frame, value: Value = empty): Frame {
 export function truth(value: Value): boolean | undefined {
   if (value.kind === 'alternatives') return common(value.items.map(truth))
   if (value.kind === 'primitive') return Boolean(value.value)
-  if (value.kind === 'object' || value.kind === 'array' || value.kind === 'jsx' || value.kind === 'map' || value.kind === 'client' || value.kind === 'supabase' || value.kind === 'postgres' || value.kind === 'postgres-query' || value.kind === 'fn' || value.kind === 'class' || value.kind.startsWith('mongo-')) return true
+  if (value.kind === 'object' || value.kind === 'array' || value.kind === 'jsx' || value.kind === 'map' || value.kind === 'client' || value.kind === 'supabase' || value.kind === 'postgres' || value.kind === 'postgres-query' || value.kind === 'sql' || value.kind === 'fn' || value.kind === 'class' || value.kind.startsWith('mongo-')) return true
 }
 
 export function promise(frame: Frame, value: Value, rejected = false, terminator?: string): Value {
@@ -128,9 +130,9 @@ export function capabilities(value: Value, frame: Frame, seen = new Set<Value>()
   seen.add(value)
   if (value.kind === 'alternatives') return value.items.some(item => capabilities(item,frame,seen))
   if (value.kind === 'promise') return capabilities(value.value,frame,seen)
-  if (value.kind === 'drizzle' || value.kind === 'client' || value.kind === 'delegate' || value.kind === 'operation' || value.kind === 'supabase' || value.kind === 'postgres' || value.kind === 'postgres-query' ||
+  if (value.kind === 'drizzle' || value.kind === 'client' || value.kind === 'delegate' || value.kind === 'operation' || value.kind === 'supabase' || value.kind === 'postgres' || value.kind === 'postgres-query' || value.kind === 'sql' ||
     value.kind === 'firestore' || value.kind === 'firestore-ref' || value.kind === 'firestore-batch' || (value.kind.startsWith('mongo-') && value.kind !== 'mongo-doc')) return true
-  if (value.kind === 'external') return !!value.risk || factoryExport(value.module, value.name) || !!postgresFactory(value.module, value.name)
+  if (value.kind === 'external') return !!value.risk || factoryExport(value.module, value.name) || !!postgresFactory(value.module, value.name) || !!sqlFactory(value.module, value.name)
   if (value.kind === 'method') return capabilities(value.receiver, frame, seen)
   if (value.kind === 'fn' && (value.closure?.size || value.receiver || value.bound?.length)) {
     if (value.bound?.some(item => capabilities(item,frame,seen))) return true

@@ -17,7 +17,7 @@ export interface SqlCatalog {
 }
 
 /** Numbered or named `.sql` files in the folders apps keep migrations in. */
-export const sqlMigration = /^(?:(?:db|sql|migrations|database)(?:\/migrations?)?|src\/(?:db|database)\/migrations?)\/[^/]+\.sql$|^(?:schema|init|database)\.sql$/i
+export const sqlMigration = /^(?:(?:db|sql|migrations|database)(?:\/(?:migrations?|mysql|mariadb|planetscale|sqlite|libsql|turso))?|src\/(?:db|database)\/migrations?)\/[^/]+\.sql$|^(?:schema|init|database)\.sql$/i
 const mysqlPath = /mysql|planetscale|maria/i
 const sqlitePath = /sqlite|libsql|turso/i
 

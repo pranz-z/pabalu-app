@@ -6,7 +6,8 @@ import type { Walker } from './walker.js'
 import { joinValues } from './join.js'
 import { errorBuiltins, functionScope, functionValue, parameterValue } from './bindings.js'
 import { isModelQuery, prismaCall } from './queries.js'
-import { postgresFactory } from '../project/stack.js'
+import { postgresFactory, sqlModule } from '../project/stack.js'
+import { sqlCall, sqlConstruct } from './sqlclient.js'
 import { drizzleFactory, expressionHelper } from '../drizzle/client.js'
 import { drizzleCall, drizzleQueryCall, embedded, executeDrizzle, relationalQuery } from '../drizzle/queries.js'
 import { postgresCall, observePostgres } from './postgres.js'
@@ -131,7 +132,8 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
       if (receiver.auth?.key === '*' && authKeys.has(key)) {
         return [settle(frame, { ...receiver, name:key, auth: { key, config: receiver.auth.config } })]
       }
-      if (receiver.module && (receiver.name === '*' || (receiver.module === 'pg' && receiver.name === 'default'))) return [settle(frame, { ...receiver, name:key })]
+      if (receiver.module && (receiver.name === '*' || (receiver.module === 'pg' && receiver.name === 'default') ||
+      (walk.context.sql && receiver.name === 'default' && receiver.module !== 'better-sqlite3' && sqlModule(receiver.module)))) return [settle(frame, { ...receiver, name:key })]
       // `admin.firestore()` reads the same through the default import as through a namespace import.
       if (walk.context.firestore && receiver.module === 'firebase-admin' && receiver.name === 'default') return [settle(frame, { ...receiver, name:key })]
       break
@@ -191,6 +193,10 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
       return [settle(frame, { kind:'postgres', mode:factory === 'Pool' ? 'pool' : factory === 'Client' ? 'client' : 'http' })]
     }
   }
+  if (walk.context.sql && target.kind === 'external') {
+    const found = sqlConstruct(walk, target, args, site, frame, construct)
+    if (found) return found
+  }
   if (target.kind === 'method' && target.receiver.kind === 'builtin' && target.receiver.name === 'Promise' &&
       ['all', 'allSettled', 'race', 'any', 'resolve'].includes(target.name) && walk.builtQueries.length) {
     const sent = sendArguments(walk, target.name, args, frame)
@@ -241,6 +247,7 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
       frame.objects.set(base, new Map(fields).set('unknown', unknown))
     }
     if (base.kind === 'postgres') return postgresCall(walk, base, name, args, site, frame)
+    if (base.kind === 'sql') return sqlCall(walk, base, name, args, site, frame, observe)
     if (base.kind === 'postgres-query' && ['then', 'catch', 'finally'].includes(name)) {
       return observePostgres(walk, base, frame).flatMap(path =>
         invoke(walk, { kind:'method', name, receiver:promise(path, path.kind === 'throw' ? path.value : external, path.kind === 'throw') },
