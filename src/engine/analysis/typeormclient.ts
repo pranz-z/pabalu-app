@@ -132,6 +132,8 @@ function extraReads(walk: Walker, entity: string, options: Value | undefined, si
   } else if (options && !(one?.kind === 'primitive' || one?.kind === 'external' || !one)) {
     walk.reportData(site, "Pabalu couldn't resolve the TypeORM find options", frame)
   }
+  // Eager relations load for every entity a find brings in, not just the first.
+  for (const model of [...models]) eager(model)
   return [...models]
 }
 
