@@ -17,7 +17,7 @@ export interface SqlCatalog {
 }
 
 /** Numbered or named `.sql` files in the folders apps keep migrations in. */
-export const sqlMigration = /(?:^|\/)(?:db|database|sql|migrations?|schema|sqlite|mysql|mariadb|planetscale|libsql|turso)(?:\/[\w.-]+)*\/[^/]+\.sql$|^[^/]+\.sql$/i
+export const sqlMigration = /(?:^|\/)(?:db|database|sql|migrations?|schema|sqlite|mysql|mariadb|planetscale|libsql|turso)(?:\/[\w.-]+)*\/[^/]+\.sql$|(?:^|\/)(?:schema|init|database|db|tables)\.sql$|^[^/]+\.sql$/i
 /** Other readers own these folders. */
 const owned = /^(?:supabase|prisma|drizzle|node_modules)\//i
 const tooLarge = 2_000_000
