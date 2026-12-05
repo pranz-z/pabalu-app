@@ -41,9 +41,15 @@ export function typeormConstruct(walk: Walker, target: Extract<Value, { kind: 'e
 }
 
 /** `source.manager` and `repository.manager`. */
-export function typeormMember(base: Orm, key: string, frame: Frame): Frame[] | undefined {
-  if (key === 'manager' && (base.role === 'source' || base.role === 'repo')) return [settle(frame, { kind: 'typeorm', role: 'manager' })]
-  if (key === 'isInitialized' || key === 'options' || key === 'name' || key === 'target' || key === 'metadata') return [settle(frame, data)]
+export function typeormMember(walk: Walker, base: Orm, key: string, site: Node, frame: Frame): Frame[] | undefined {
+  if (key === 'manager' && (base.role === 'source' || base.role === 'repo')) {
+    walk.covered.add(site)
+    return [settle(frame, { kind: 'typeorm', role: 'manager' })]
+  }
+  if (key === 'isInitialized' || key === 'options' || key === 'name' || key === 'target' || key === 'metadata') {
+    walk.covered.add(site)
+    return [settle(frame, data)]
+  }
 }
 
 /** An entity argument: a class decorated with `@Entity`, or its name as a string. */
