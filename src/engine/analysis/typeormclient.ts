@@ -96,7 +96,7 @@ function reachedBy(walk: Walker, entity: string, path: string): string[] | undef
 }
 
 /** What a find-style call reads besides its own model: eager relations, `relations`, and relation keys in `where`. */
-function extraReads(walk: Walker, entity: string, options: Value | undefined, site: Node, frame: Frame): string[] {
+function extraReads(walk: Walker, entity: string, options: Value | undefined, site: Node, frame: Frame, byWhere = false): string[] {
   const models = new Set<string>()
   const eager = (name: string, seen = new Set<string>()) => {
     for (const link of walk.context.typeorm?.links ?? []) {
@@ -104,6 +104,13 @@ function extraReads(walk: Walker, entity: string, options: Value | undefined, si
     }
   }
   eager(entity)
+  if (byWhere) {
+    for (const key of whereKeys(options, frame)) {
+      const link = walk.context.typeorm?.links.find(item => item.from === entity && item.field === key)
+      if (link) models.add(link.to)
+    }
+    return [...models]
+  }
   const [one] = options ? alternatives(options) : []
   if (one?.kind === 'object') {
     const given = properties(one, frame)
@@ -152,10 +159,11 @@ function unknown(walk: Walker, reason: string, site: Node, frame: Frame): Frame[
 }
 
 function effects(walk: Walker, entity: string, method: string, site: Node, frame: Frame, options: Value | undefined): Frame[] {
+  const byWhere = /By$/.test(method)
   const catalog = walk.context.typeorm!
   const cascade = catalog.links.some(link => link.from === entity && link.cascade)
   if (cascade && (method in writes) && method !== 'delete' && method !== 'update') walk.reportData(site, cascadeReason, frame)
-  if (reads.has(method)) return record(walk, { read: [entity, ...extraReads(walk, entity, options, site, frame)] }, site, frame, 'promise')
+  if (reads.has(method)) return record(walk, { read: [entity, ...extraReads(walk, entity, options, site, frame, byWhere)] }, site, frame, 'promise')
   const op = writes[method]
   const removes = op === 'delete'
   return record(walk, { write: [{ model: entity, op }], cascade: removes ? cascades(catalog.links, entity) : [] }, site, frame, 'promise')
@@ -198,7 +206,7 @@ export function typeormCall(walk: Walker, base: Orm, method: string, args: Value
 
 /** Find options are the first argument of find-style repository calls; `findBy`-style calls only take a `where`. */
 function optionsArg(args: Value[], method: string): Value | undefined {
-  return /By$/.test(method) ? undefined : args[0]
+  return method === 'count' || /By$/.test(method) || reads.has(method) || method in writes ? args[0] : undefined
 }
 
 function createBuilder(walk: Walker, base: Orm, args: Value[], site: Node, frame: Frame): Frame[] {
