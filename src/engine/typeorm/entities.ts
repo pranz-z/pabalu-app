@@ -14,6 +14,8 @@ export interface EntityLink {
   onDelete?: string
   /** `cascade` is set on the relation, so saving or removing may reach the other model. */
   cascade: boolean
+  /** `eager: true` loads it with every find. */
+  eager: boolean
 }
 
 export interface EntityCatalog {
@@ -129,7 +131,7 @@ export function readEntities(project: Project, diagnostics: Diagnostic[], reserv
         const owner = kind === 'many-to-one' || (kind === 'one-to-one' && join) || (kind === 'many-to-many' && join)
         const onDelete = stringOf(option(options, 'onDelete'))
         const cascadeOption = option(options, 'cascade')
-        const link: EntityLink = { from: name, field: property.getName(), to, kind, owner, ...(onDelete && { onDelete }), cascade: !!cascadeOption && cascadeOption.getText() !== 'false' }
+        const link: EntityLink = { from: name, field: property.getName(), to, kind, owner, ...(onDelete && { onDelete }), cascade: !!cascadeOption && cascadeOption.getText() !== 'false', eager: option(options, 'eager')?.getText() === 'true' }
         catalog.links.push(link)
         const list = kind === 'one-to-many' || kind === 'many-to-many'
         fields.push({ ...where, name: property.getName(), type: to, optional: !owner || option(options, 'nullable')?.getText() === 'true', list, ...(owner && { foreignKey: true }) })
