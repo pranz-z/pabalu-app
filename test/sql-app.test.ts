@@ -147,3 +147,13 @@ test('a project that has both databases sends each migration folder to its own',
   }, { 'db/mysql/001.sql': mysqlSchema, 'db/sqlite/001.sql': sqliteSchema })
   expect(facts.models.map(model => model.name)).toEqual(['users', 'posts', 'notes', 'tags'])
 })
+
+test('a schema.sql in an app folder and a helper that wraps the pool are both followed', async () => {
+  const { writes, reads, facts } = await scan({ mysql2: '3' }, {
+    'src/lib/db.ts': "import mysql from 'mysql2/promise'\nconst pool = mysql.createPool({ uri: 'x' })\nexport async function query(sql: string, params?: unknown[]) { const [rows] = await pool.query(sql, params as any[]); return rows }\n",
+    'app/actions.ts': "'use server'\nimport { query } from '../src/lib/db'\nexport async function list() { return query('SELECT * FROM users') }\nexport async function drop(id: number) { await query('DELETE FROM users WHERE id = ?', [id]) }\n",
+  }, { 'src/lib/schema.sql': mysqlSchema })
+  expect(facts.models.map(model => model.name)).toEqual(['users', 'posts'])
+  expect(reads('list')).toEqual(['users'])
+  expect(writes('drop')).toEqual(['users.delete', 'posts.delete.cascade'])
+})
