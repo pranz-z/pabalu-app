@@ -93,3 +93,11 @@ test('a cascade option on a relation makes a save an unknown', async () => {
   expect(writes('saveTeam')).toEqual(['Team.upsert'])
   expect(reasons('saveTeam').join(' ')).toContain('cascade')
 })
+
+test('checking isInitialized before initialize is not an unknown', async () => {
+  const { writes, reasons } = await scan({
+    'app/actions.ts': "'use server'\nimport { AppDataSource } from '../src/data-source'\nimport { User } from '../src/entity/User'\nexport async function ready() { if (!AppDataSource.isInitialized) { await AppDataSource.initialize() }\n  await AppDataSource.getRepository(User).delete(1) }\n",
+  })
+  expect(writes('ready')).toContain('User.delete')
+  expect(reasons('ready')).toEqual([])
+})

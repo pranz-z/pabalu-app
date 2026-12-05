@@ -26,7 +26,7 @@ const authKeys = new Set(['auth','signIn','signOut','handlers'])
 export function member(walk: Walker, receiver: Value, key: string | undefined, site: AstNode, frame: Frame, read = true): Frame[] {
   if (isStore(receiver)) return firestoreMember(walk, receiver, key, site, frame)
   if (receiver.kind === 'typeorm') {
-    const found = typeormMember(receiver, key as string, frame)
+    const found = typeormMember(walk, receiver, key as string, site, frame)
     if (found) return found
   }
   if (isMongo(receiver)) return mongoMember(walk, receiver, key, site, frame)
