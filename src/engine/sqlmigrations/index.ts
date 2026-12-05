@@ -17,7 +17,10 @@ export interface SqlCatalog {
 }
 
 /** Numbered or named `.sql` files in the folders apps keep migrations in. */
-export const sqlMigration = /^(?:(?:db|sql|migrations|database)(?:\/(?:migrations?|mysql|mariadb|planetscale|sqlite|libsql|turso))?|src\/(?:db|database)\/migrations?)\/[^/]+\.sql$|^(?:schema|init|database)\.sql$/i
+export const sqlMigration = /(?:^|\/)(?:db|database|sql|migrations?|schema|sqlite|mysql|mariadb|planetscale|libsql|turso)(?:\/[\w.-]+)*\/[^/]+\.sql$|^[^/]+\.sql$/i
+/** Other readers own these folders. */
+const owned = /^(?:supabase|prisma|drizzle|node_modules)\//i
+const tooLarge = 2_000_000
 const mysqlPath = /mysql|planetscale|maria/i
 const sqlitePath = /sqlite|libsql|turso/i
 
@@ -26,7 +29,7 @@ const byName = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
 
 /** The migration files each dialect reads. With one dialect in the project it takes every file; with two, a file must name its database. */
 export function migrationsFor(files: ReadonlyMap<string, string>, dialect: Dialect, both: boolean): string[] {
-  return [...files.keys()].filter(file => sqlMigration.test(file) && (!both || (dialect === 'mysql' ? mysqlPath : sqlitePath).test(file))).sort(byName)
+  return [...files.keys()].filter(file => sqlMigration.test(file) && !owned.test(file) && (files.get(file)?.length ?? 0) < tooLarge && (!both || (dialect === 'mysql' ? mysqlPath : sqlitePath).test(file))).sort(byName)
 }
 
 export function readSql(dialect: Dialect, files: ReadonlyMap<string, string>, order: string[], diagnostics: Diagnostic[], taken: ReadonlySet<string>): SqlCatalog {
