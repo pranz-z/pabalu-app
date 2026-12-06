@@ -23,7 +23,7 @@ for (const [dir, allowed] of [['src', /\.ts$/], ['web', /\.(tsx?|css)$/], ['.git
 
 
 // These records were accepted through MCP. Only the curated sample directory ships.
-await cp(join(root, 'sample-data/ai-facts'), join(target, '.pabalu/ai-facts'), { recursive: true })
+// No AI-read facts ship in the sample; the 37 earlier claims were removed pending owner review.
 const { scanFolder, exportView } = await import('../dist/server/scan.js')
 const { attachAiFacts } = await import('../dist/ai/load.js')
 const { gaps } = await import('../dist/ai/gaps.js')
@@ -32,11 +32,11 @@ const { savedScanSchema, scanCacheVersion } = await import('../dist/store/scan-c
 // The offline build can wait longer than an interactive folder scan on hosted runners.
 const snapshot = await attachAiFacts(await scanFolder(target, undefined, undefined, false, { timeoutMs: 10 * 60_000 }))
 const views = snapshot.project.aiFacts ?? []
-if (!views.length || snapshot.project.aiLoadFailures?.length || views.some(view => view.state !== 'checked')) {
+if (snapshot.project.aiLoadFailures?.length || views.some(view => view.state !== 'checked')) {
   throw new Error('Bundled sample facts need source review: ' + JSON.stringify(views.filter(view => view.state !== 'checked').map(view => [view.fact.id, view.reason])))
 }
 let covered = 0
-for (let page = 1; ; page++) {
+if (views.length) for (let page = 1; ; page++) {
   const result = gaps(snapshot.project.facts, views, page)
   if (result.unknowns.some(item => !item.filled)) throw new Error('Unexplained sample gaps: ' + JSON.stringify(result.unknowns.filter(item => !item.filled)))
   covered += result.unknowns.length
