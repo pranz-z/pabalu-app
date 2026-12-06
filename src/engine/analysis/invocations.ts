@@ -8,6 +8,7 @@ import { errorBuiltins, functionScope, functionValue, parameterValue } from './b
 import { isModelQuery, prismaCall } from './queries.js'
 import { postgresFactory, sqlModule } from '../project/stack.js'
 import { sqlCall, sqlConstruct } from './sqlclient.js'
+import { typeormCall, typeormConstruct, typeormMember } from './typeormclient.js'
 import { drizzleFactory, expressionHelper } from '../drizzle/client.js'
 import { drizzleCall, drizzleQueryCall, embedded, executeDrizzle, relationalQuery } from '../drizzle/queries.js'
 import { postgresCall, observePostgres } from './postgres.js'
@@ -24,6 +25,10 @@ const authKeys = new Set(['auth','signIn','signOut','handlers'])
 
 export function member(walk: Walker, receiver: Value, key: string | undefined, site: AstNode, frame: Frame, read = true): Frame[] {
   if (isStore(receiver)) return firestoreMember(walk, receiver, key, site, frame)
+  if (receiver.kind === 'typeorm') {
+    const found = typeormMember(walk, receiver, key as string, site, frame)
+    if (found) return found
+  }
   if (isMongo(receiver)) return mongoMember(walk, receiver, key, site, frame)
   if (walk.context.mongodb && receiver.kind === 'external' && receiver.module === 'mongoose') {
     if (receiver.name === 'default' || receiver.name === '*') {
@@ -193,6 +198,10 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
       return [settle(frame, { kind:'postgres', mode:factory === 'Pool' ? 'pool' : factory === 'Client' ? 'client' : 'http' })]
     }
   }
+  if (walk.context.typeorm && target.kind === 'external') {
+    const found = typeormConstruct(walk, target, args, site, frame, construct)
+    if (found) return found
+  }
   if (walk.context.sql && target.kind === 'external') {
     const found = sqlConstruct(walk, target, args, site, frame, construct)
     if (found) return found
@@ -247,6 +256,7 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
       frame.objects.set(base, new Map(fields).set('unknown', unknown))
     }
     if (base.kind === 'postgres') return postgresCall(walk, base, name, args, site, frame)
+    if (base.kind === 'typeorm') return typeormCall(walk, base, name, args, site, frame, observe)
     if (base.kind === 'sql') return sqlCall(walk, base, name, args, site, frame, observe)
     if (base.kind === 'postgres-query' && ['then', 'catch', 'finally'].includes(name)) {
       return observePostgres(walk, base, frame).flatMap(path =>

@@ -25,6 +25,25 @@ export function mongoModule(name: string): 'mongoose' | 'mongodb' | undefined {
 
 export type SqlStyle = 'callback' | 'promise' | 'sync'
 
+/** TypeORM: `new DataSource()` and the older connection functions. */
+export function typeormFactory(module?: string, name?: string, construct?: boolean): 'source' | 'connection' | undefined {
+  if (module !== 'typeorm') return
+  if (name === 'DataSource' && construct !== false) return 'source'
+  if ((name === 'createConnection' || name === 'createConnections') && construct !== true) return 'connection'
+  if ((name === 'getConnection' || name === 'getManager') && construct !== true) return 'source'
+}
+
+/** Find operators and other data-free helpers from `typeorm`. */
+export function typeormHelper(name?: string) {
+  return !!name && /^(?:In|Like|ILike|Not|IsNull|Between|LessThan|MoreThan|LessThanOrEqual|MoreThanOrEqual|Equal|Any|And|Or|ArrayContains|ArrayContainedBy|ArrayOverlap|JsonContains|Raw)$/.test(name) && name !== 'Raw'
+}
+
+/** Decorators, find operators, types and the factories of `typeorm`: none of them reads or writes data by itself. */
+export function typeormDataFree(name?: string) {
+  return name === undefined || name === 'default' || name === '*' || !!typeormFactory('typeorm', name) || typeormHelper(name) ||
+    /^(?:Entity|Column|PrimaryGeneratedColumn|PrimaryColumn|CreateDateColumn|UpdateDateColumn|DeleteDateColumn|VersionColumn|ObjectIdColumn|Generated|OneToMany|ManyToOne|OneToOne|ManyToMany|JoinColumn|JoinTable|Index|Unique|Check|Exclusion|RelationId|Tree|TreeChildren|TreeParent|Repository|EntityManager|EntitySchema|FindOptionsWhere|FindOptionsOrder|FindManyOptions|FindOneOptions|DeepPartial|ObjectLiteral|Relation|DataSourceOptions)$/.test(name)
+}
+
 /** The packages that talk plain SQL to MySQL or SQLite. */
 export function sqlModule(name: string): 'mysql' | 'sqlite' | undefined {
   if (name === 'mysql2' || name === 'mysql2/promise' || name === '@planetscale/database') return 'mysql'
@@ -54,6 +73,7 @@ function packageStack(name: string): Id | undefined {
   if (firestoreModule(name)) return 'firestore'
   if (mongoModule(name)) return 'mongodb'
   if (sqlModule(name)) return sqlModule(name)
+  if (name === 'typeorm') return 'typeorm'
   if (name === 'next' || name.startsWith('next/')) return 'nextjs'
   if (name === 'prisma' || name === '@prisma/client' || name.startsWith('@prisma/client/')) return 'prisma'
   if (supabaseModule(name)) return 'supabase'
@@ -121,7 +141,7 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
   }
   // Drizzle reads MySQL and SQLite itself, so its project keeps that reader.
   if (found.has('drizzle')) { found.delete('mysql'); found.delete('sqlite') }
-  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'mysql', 'sqlite', 'laravel'] as const).flatMap(id => {
+  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'typeorm', 'mysql', 'sqlite', 'laravel'] as const).flatMap(id => {
     const evidence = found.get(id)
     return evidence ? [{ id, evidence }] : []
   })

@@ -25,7 +25,7 @@ AI-read facts never enter the scanned facts. Views draw a merged copy in which e
 
 ## Supported
 
-- Backend architecture in Next.js App Router with Prisma, Drizzle, Supabase, Firestore, MongoDB (Mongoose or the driver), node-postgres or Neon, raw SQL on MySQL and SQLite, plus a limited Laravel reader for HTTP controller routes, direct database calls and migrations. Client code matters when it identifies the trigger for a backend call.
+- Backend architecture in Next.js App Router with Prisma, Drizzle, Supabase, Firestore, MongoDB (Mongoose or the driver), node-postgres or Neon, TypeORM, raw SQL on MySQL and SQLite, plus a limited Laravel reader for HTTP controller routes, direct database calls and migrations. Client code matters when it identifies the trigger for a backend call.
 - Local folders, public GitHub repos, and private GitHub repos after login.
 - Not supported: other frameworks and ORMs (detect by usage, not package names, and say so plainly), ML projects, hosting, our own accounts or backend, writing to GitHub, plugins, chat, editing source code, screen design, real-time collaboration.
 
@@ -100,6 +100,14 @@ The sweep must not reuse the walker's decisions about what is callable or harmle
 - A small hand-written reader tokenizes the SQL (backtick, quote and `[ ]` names, `#`, `--` and `/* */` comments, `DELIMITER`). It reads `CREATE TABLE` (columns, keys, foreign keys), `ALTER TABLE`, `DROP`, `RENAME`, views and triggers. A statement it can't read marks the table uncertain and adds a diagnostic. It never runs SQL.
 - Queries are read where they are sent: `query`, `execute`, `run`, `get`, `all`, `each`, `exec`, `executeMultiple`, `batch` and prepared statements. A prepared statement records its effect where it runs, not where `prepare` is called. `INSERT`/`REPLACE`/`UPDATE`/`DELETE` add writes (an upsert for `ON DUPLICATE KEY UPDATE` and `ON CONFLICT DO UPDATE`), `ON DELETE CASCADE` adds writes on child tables, and `FROM`/`JOIN`/subquery tables add reads.
 - Unknowns: query text Pabalu can't resolve, a table that isn't in the files it read, a table with a trigger, `WITH`, multi-table `UPDATE` or `DELETE`, functions in `FROM`, callbacks it doesn't follow, unknown client methods, and a client in a project where no SQL files were found. See [the reader design](superpowers/specs/2026-12-05-sql-migrations-reader-design.md).
+
+### TypeORM
+
+- Detect `typeorm` in `package.json` or an import. A TypeORM project keeps its own stack id and the "Unsupported ORM" diagnostic does not fire for it.
+- Models, columns and relations come from classes decorated with `@Entity` imported from `typeorm` (`@OneToMany`, `@ManyToOne`, `@OneToOne`, `@ManyToMany`, `onDelete: 'CASCADE'`, `cascade`, `eager`). A model that clashes with another reader's name gets the prefix `typeorm.`. An ambiguous or unresolved relation target is a diagnostic.
+- Calls are followed on `DataSource`, `getRepository`, `EntityManager`, `transaction` callbacks and query builders. Reads: `find*`, `count*`, `exist*`, `sum` and similar, plus the tables named in `relations`, in relation keys inside `where`, and in eager relations (closure over related models). Writes: `save` (upsert), `insert` (create), `update`, `upsert`, `delete`, `remove`, `clear`, `softDelete`, `softRemove`, `restore`, `recover`, `increment`, `decrement`. A delete adds cascade writes along `onDelete: 'CASCADE'` links.
+- `isInitialized`, `options`, `name`, `target`, `metadata` and `manager` are covered member reads, not capabilities.
+- Unknowns: `query`, the `join` option, `cascade: true` on a `save`, an entity argument that is not a class or a known model name, an unresolved method, no entities found, and anything Pabalu does not follow.
 
 ### External calls
 A package is **unknown unless known safe**. Using one that isn't on the data-free list in `src/engine/sweep/foreign.ts` is an unknown: it may be an ORM, an SDK or a workspace package that writes data. So are raw SQL, runtime loaders and values only the platform provides (declared globals, environment bindings).
