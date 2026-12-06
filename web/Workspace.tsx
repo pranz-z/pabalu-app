@@ -718,7 +718,7 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
           .filter(key => !layout.hidden.includes(key))
           .map(key => <Fragment key={key}>{modular && key === 'steps'
             ? !active && !sequenceItem && !compact && featureMode !== 'list' && <section className="reading-block">
-              <h2>Steps</h2><button onClick={() => setFeatureMode('list')}>View steps in order</button>
+              <h2>Steps</h2><button className="explain" onClick={() => setFeatureMode('list')}>View steps in order</button>
             </section>
             : featureSections[key]}</Fragment>)}
         {compact && !layout.hidden.includes('step') && databaseEffect}

@@ -725,3 +725,38 @@
 .editor-symbol .shape-outline { fill: var(--surface); stroke: var(--wire); stroke-width: 2.5; }
 .editor-symbol .shape-line { fill: none; stroke: var(--wire); stroke-width: 2.5; }
 .editor-symbol.symbol-note .shape-outline { fill: none; stroke: var(--annotation, var(--warning)); }
+
+/* Blueprint Glow (ADR-0031). One gradient, only for the mark, focus, the selected node, the explained path and the Explain border.
+   Never behind text or as a surface; primary buttons stay solid cobalt. --brand-* exist only under Blueprint. */
+:root[data-material=blueprint] {
+  --radius-control: 12px;
+  --radius-panel: 16px;
+}
+:root[data-material=blueprint] :is(button, input:not([type=checkbox], [type=radio], [type=range], [type=color]), select, textarea, .search-field, .layout-menu summary) { border-radius: var(--radius-control); }
+:root[data-material=blueprint] :is(.layout-options, .panel-menu > div, .editor-dialog, .editor-menu, .editor-ghost, .editor-confirm, .contrast-report, .project-action-popover) { border-radius: var(--radius-panel); }
+:root[data-material=blueprint] :is(.provenance, .ai-chip, .record-label, .transaction-frame) { border-radius: 999px; }
+/* Focus ring: 2 px gap, a 2 px ring in the gradient's cobalt-blue stop and a soft sky halo from its middle. The ring follows the control's radius. */
+:root[data-material=blueprint] :focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; }
+:root[data-material=blueprint] :is(button, a, summary, [role=button], input, select, textarea):focus-visible { outline: 0;
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--brand-2), 0 0 10px 4px color-mix(in srgb, var(--brand-3) 55%, transparent); }
+/* Explain: the secondary button gets a gradient border, its fill and label stay solid. */
+:root[data-material=blueprint] button.explain { position: relative; border-color: transparent;
+  background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--brand-gradient) border-box; }
+:root[data-material=blueprint] button.explain:not(:disabled):hover { background: linear-gradient(var(--panel), var(--panel)) padding-box, var(--brand-gradient) border-box; }
+/* Selected node: a gradient ring, 3 px, beside the existing fill and accent outline so selection never rests on colour alone. */
+:root[data-material=blueprint] .react-flow__node.selected .node-card:not([data-shape]) { outline: 0; border: 3px solid transparent; padding: 6px 10px;
+  background: linear-gradient(var(--selected), var(--selected)) padding-box, var(--brand-gradient) border-box; }
+:root[data-material=blueprint] .react-flow__node.selected .node-card[data-shape] .node-shape :is(.shape-outline, .shape-line) { stroke: var(--shape-ring, var(--accent)); stroke-width: 3; }
+/* The path being explained. */
+:root[data-material=blueprint] .react-flow__edge.edge-explained .react-flow__edge-path { stroke: var(--edge-glow, var(--accent)); stroke-width: 3; stroke-linecap: round; }
+:root[data-material=blueprint] .react-flow__node { --node-radius: var(--radius-control); }
+:root[data-material=blueprint] .node-card:not([data-shape]), :root[data-material=blueprint] .react-flow__node-card { border-radius: var(--radius-control); }
+@media (forced-colors: active) {
+  :root[data-material=blueprint] button.explain { background: ButtonFace; border-color: Highlight; }
+  :root[data-material=blueprint] .react-flow__node.selected .node-card:not([data-shape]) { background: Canvas; border-color: Highlight; }
+  :root[data-material=blueprint] .react-flow__node.selected .node-card[data-shape] .node-shape :is(.shape-outline, .shape-line) { stroke: Highlight; }
+  :root[data-material=blueprint] .react-flow__edge.edge-explained .react-flow__edge-path { stroke: Highlight; }
+  :root[data-material=blueprint] :focus-visible { outline: 2px solid Highlight; box-shadow: none; }
+}
+:root[data-material=blueprint] :is(.library-chrome, .topbar) :is(button, a, summary, [role=button], input, select):focus-visible {
+  box-shadow: 0 0 0 2px var(--chrome), 0 0 0 4px var(--brand-2), 0 0 10px 4px color-mix(in srgb, var(--brand-3) 55%, transparent); }

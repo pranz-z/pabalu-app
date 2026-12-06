@@ -1,4 +1,4 @@
-import { blueprintInks, blueprintTokens, blueprintTypography } from '../src/shared/blueprint.js'
+import { blueprintInks, blueprintTokens, blueprintTypography, brandGradient, brandGradientStops } from '../src/shared/blueprint.js'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { activeTheme, chromeInk, colorKeys, defaultAppearance, densities, fonts, safeColors, type Appearance, type Theme } from '../src/shared/appearance.js'
 import { api } from './api.js'
@@ -38,6 +38,13 @@ function apply(value: Appearance, theme: Theme) {
     if (drawing) root.style.setProperty('--blueprint-' + ink, blueprintTokens[scheme][ink])
     else root.style.removeProperty('--blueprint-' + ink)
   }
+  // The Blueprint Glow brand layer exists only in Blueprint; other themes keep their solid accent.
+  if (drawing) root.style.setProperty('--brand-gradient', brandGradient(scheme))
+  else root.style.removeProperty('--brand-gradient')
+  brandGradientStops[scheme].forEach((color, index) => {
+    if (drawing) root.style.setProperty('--brand-' + (index + 1), color)
+    else root.style.removeProperty('--brand-' + (index + 1))
+  })
   root.style.setProperty('--ui-font', drawing && value.font === 'system' ? blueprintTypography.ui : fonts[value.font].stack)
   if (drawing) root.style.setProperty('--mono', blueprintTypography.mono)
   else root.style.removeProperty('--mono')

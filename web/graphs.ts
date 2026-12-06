@@ -29,7 +29,7 @@ type Card = { title: string; shape?: Shape; ai?: 'checked' | 'outdated'; planned
 export const drawn = (change: Change) => change.state !== 'matches_code' && !(change.state === 'done' && !change.detail)
 
 export type DiagramNode = Node<Card, 'card'>
-export type DiagramEdge = Edge<{ points: Point[]; x?: number; y?: number; cardinality?: [string, string]; answer?: 'Yes' | 'No' }, 'routed'>
+export type DiagramEdge = Edge<{ points: Point[]; x?: number; y?: number; cardinality?: [string, string]; answer?: 'Yes' | 'No'; explained?: boolean }, 'routed'>
 export type Graph = { nodes: DiagramNode[]; edges: DiagramEdge[]; initial(width: number, height?: number): Viewport; scrollHeight?(width: number): number; steps?: TeachingStep[]; focus?: string }
 
 /**
