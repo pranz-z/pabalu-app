@@ -176,7 +176,7 @@ function LocalApp() {
   }
   else if (state.scan.phase === 'scanning') content = <main className="setup scanning">
     <ScanConstellation traced={state.scan.progress?.traced} total={state.scan.progress?.total} />
-    <h1>{state.scan.message === 'Opening project...' ? 'Opening project' : 'Scanning project'}</h1><p role="status">{state.scan.message}</p>
+    <h1>{state.scan.message === 'Opening project...' ? 'Opening project' : 'Scanning project'}</h1><p role="status">{state.scan.message}{state.scan.progress && state.scan.progress.total > 0 && <span className="muted"> · {state.scan.progress.traced} of {state.scan.progress.total} features traced</span>}</p>
     <div className="button-row">
       <button onClick={() => setPicking(true)}>Open a different project</button>
       <button disabled={busy} onClick={() => void perform(async () => {
