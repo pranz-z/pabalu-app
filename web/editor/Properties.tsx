@@ -41,9 +41,9 @@ export function Properties({ boxes, changes, busy, onAct, onRename, onEditField,
   if (!change) {
     return <section className="reading-block editor-properties"><h2>{box.name}</h2><p className="muted">In the code: {box.kind}.</p>
       <div className="button-row">
-        {box.kind === 'table' && <><button type="button" onClick={() => onPlanRename(box)}>Plan a rename</button><button type="button" onClick={() => onPlanRemoval(box)}>Plan a removal</button></>}
-        {box.kind === 'step' && !box.entry && <button type="button" onClick={() => onPlanRemoval(box)}>Plan a removal</button>}
-        {(box.kind === 'table' || box.kind === 'page' || box.kind === 'step') && <button type="button" onClick={() => onNote(box)}>Add a note</button>}
+        {box.kind === 'table' && <><button type="button" className="primary" onClick={() => onPlanRename(box)}>Plan a rename</button><button type="button" className="primary" onClick={() => onPlanRemoval(box)}>Plan a removal</button></>}
+        {box.kind === 'step' && !box.entry && <button type="button" className="primary" onClick={() => onPlanRemoval(box)}>Plan a removal</button>}
+        {(box.kind === 'table' || box.kind === 'page' || box.kind === 'step') && <button type="button" className="explain" onClick={() => onNote(box)}>Add a note</button>}
       </div></section>
   }
   if (change.operation.kind === 'add_field') return <FieldProperties key={change.id + change.version} change={change} field={change.operation}

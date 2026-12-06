@@ -506,136 +506,6 @@
   .projects-library-heading .search-field { width: 100%; }
 }
 
-/* Glass: a light bar in light mode and a deep one in dark, both on the theme's own surface and ink.
-   These solid colours are also the fallback for no backdrop-filter, reduced transparency, more contrast and forced colours. */
-:root[data-material=glass] {
-  --chrome: var(--surface);
-  --chrome-ink: var(--ink);
-  --chrome-active: var(--accent);
-  --chrome-on-active: var(--on-accent);
-}
-/* Liquid Glass. The canvas, nodes and edges stay solid: only small chrome and floating layers blur,
-   and nothing behind them animates, so large React Flow canvases pan without re-blurring a moving layer. */
-@supports (backdrop-filter: blur(1px)) {
-  @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
-    :root[data-material=glass] {
-      /* Light caught on the top edge, shade on the bottom edge, and the ambient pools the glass refracts. */
-      --glass-specular: light-dark(rgb(255 255 255 / .9), rgb(255 255 255 / .2));
-      --glass-sheen: light-dark(rgb(255 255 255 / .55), rgb(255 255 255 / .07));
-      --glass-edge: light-dark(rgb(16 44 66 / .1), rgb(0 0 0 / .45));
-      --glass-rim: light-dark(rgb(255 255 255 / .7), rgb(178 221 248 / .16));
-      --glass-drop: light-dark(rgb(20 52 80 / .14), rgb(0 0 0 / .42));
-      --glass-pool-sky: light-dark(#c8e0f8, #22466a);
-      --glass-pool-mint: light-dark(#cdeee6, #1a4446);
-      --glass-pool-dawn: light-dark(#f0e1f3, #312e58);
-      --glass-surface: color-mix(in srgb, var(--surface) 72%, transparent);
-      --glass-panel: color-mix(in srgb, var(--panel) 58%, transparent);
-      --glass-thin: color-mix(in srgb, var(--surface) 56%, transparent);
-      /* Edge lensing: a bright inner band under the top edge and a darker one above the bottom, as light bends at a thick edge. */
-      --glass-lens: inset 0 1px 0 var(--glass-specular), inset 0 10px 14px -12px var(--glass-sheen),
-        inset 0 -1px 0 var(--glass-edge), inset 0 -10px 14px -14px var(--glass-edge), inset 0 0 0 1px var(--glass-rim);
-      --glass-depth: 0 1px 1px var(--glass-drop), 0 10px 28px -8px var(--glass-drop), 0 28px 56px -28px var(--glass-drop);
-      --glass-ease: cubic-bezier(.2, .8, .2, 1);
-    }
-    /* Static light pools behind the workbench: painted once, never animated. */
-    :root[data-material=glass] :is(.library-shell, .workspace) {
-      background-color: var(--canvas);
-      background-image:
-        radial-gradient(60% 75% at 4% 0%, var(--glass-pool-sky), transparent 70%),
-        radial-gradient(45% 60% at 100% 6%, var(--glass-pool-dawn), transparent 72%),
-        radial-gradient(55% 70% at 60% 100%, var(--glass-pool-mint), transparent 70%),
-        linear-gradient(160deg, var(--panel), var(--canvas));
-    }
-    :root[data-material=glass] :is(.library-chrome, .workspace > .topbar) {
-      position: relative;
-      z-index: 13;
-      background: linear-gradient(180deg, color-mix(in srgb, var(--chrome) 48%, transparent), color-mix(in srgb, var(--chrome) 68%, transparent));
-      backdrop-filter: blur(22px) saturate(170%);
-      box-shadow: inset 0 1px 0 var(--glass-specular), inset 0 -1px 0 var(--glass-rim), 0 1px 0 var(--glass-edge), 0 12px 24px -20px var(--glass-drop);
-    }
-    /* Docked panels sit over the static pools, so a translucent fill is enough: no blur needed. */
-    :root[data-material=glass] :is(.library-table, .workspace .navigation, .workspace .inspector, .document-bar),
-    :root[data-material=glass] .workspace:not(.modular-workspace)::before {
-      background: var(--glass-panel);
-      box-shadow: inset 0 1px 0 var(--glass-rim);
-    }
-    :root[data-material=glass] .library-table { background-color: var(--glass-surface); }
-    :root[data-material=glass] .workspace-tabs { background: transparent; }
-    :root[data-material=glass] .workspace .view-heading { background: var(--glass-surface); }
-    :root[data-material=glass] .modular-workspace .inspector-heading { background: color-mix(in srgb, var(--surface) 88%, transparent); }
-    :root[data-material=glass] .workspace-status { background: var(--glass-thin); box-shadow: inset 0 1px 0 var(--glass-rim); }
-    /* Floating layers: the thickest glass, with lensed edges and a soft three-step shadow. */
-    :root[data-material=glass] :is(.customizer, .layout-options, .panel-menu > div, .editor-menu, .editor-palette-items,
-      .extra-panels[data-place=floating], .tools-floating .workspace-tools, .modular-workspace.details-floating .inspector) {
-      background: var(--glass-surface);
-      backdrop-filter: blur(24px) saturate(180%);
-      border-color: var(--glass-rim);
-      box-shadow: var(--glass-lens), var(--glass-depth);
-    }
-    :root[data-material=glass] :is(.layout-options, .panel-menu > div, .editor-menu, .editor-palette-items) {
-      border-radius: calc(var(--radius) + 6px);
-      transform-origin: top right;
-      animation: glass-materialize .2s var(--glass-ease);
-    }
-    :root[data-material=glass] .editor-palette-items { transform-origin: top left; }
-    /* Small tools floating over the canvas: thin glass, light blur. */
-    :root[data-material=glass] :is(.editor-toolbar, .react-flow .react-flow__controls) {
-      background: var(--glass-thin);
-      backdrop-filter: blur(14px) saturate(160%);
-      border-color: var(--glass-rim);
-      border-radius: calc(var(--radius) + 4px);
-      box-shadow: var(--glass-lens), 0 6px 16px -10px var(--glass-drop);
-    }
-    :root[data-material=glass] .zoom-percentage { background: transparent; }
-    :root[data-material=glass] .editor-toolbar :is(button, summary):not([aria-pressed=true]) { background: transparent; }
-    /* Segmented switches: a recessed track with a raised, glossy thumb. */
-    :root[data-material=glass] :is(.workspace .mode-switch, .feature-view-tools .button-row) {
-      border-radius: 999px;
-      padding: 3px;
-      background: color-mix(in srgb, var(--ink) 7%, transparent);
-      box-shadow: inset 0 1px 2px var(--glass-edge), inset 0 -1px 0 var(--glass-rim);
-    }
-    :root[data-material=glass] .feature-view-tools .button-row { gap: 2px; border: 0; }
-    :root[data-material=glass] :is(.workspace .mode-switch, .feature-view-tools .button-row) button {
-      border-radius: 999px;
-      border-color: transparent;
-      transition: background-color .22s var(--glass-ease), box-shadow .22s var(--glass-ease), color .22s var(--glass-ease), transform .12s var(--glass-ease);
-    }
-    :root[data-material=glass] :is(.workspace .mode-switch, .feature-view-tools .button-row) button:not([aria-pressed=true]) { background: transparent; }
-    :root[data-material=glass] :is(.workspace .mode-switch, .feature-view-tools .button-row) button:not([aria-pressed=true]):hover {
-      background: color-mix(in srgb, var(--surface) 55%, transparent);
-    }
-    :root[data-material=glass] :is(.workspace .mode-switch, .feature-view-tools .button-row) button[aria-pressed=true] {
-      background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 86%, white), var(--accent));
-      color: var(--on-accent);
-      box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), inset 0 -1px 0 rgb(0 0 0 / .18), 0 1px 2px var(--glass-drop), 0 6px 12px -6px var(--glass-drop);
-    }
-    :root[data-material=glass] :is(.library-chrome, .topbar, .editor-toolbar) button:not(:disabled):active,
-    :root[data-material=glass] :is(.workspace .mode-switch, .feature-view-tools .button-row) button:active { transform: scale(.96); }
-    :root[data-material=glass] :is(.library-chrome, .topbar-actions, .editor-toolbar) button,
-    :root[data-material=glass] .modular-workspace :is(.layout-menu summary, .topbar .project-switcher) {
-      transition: background-color .18s var(--glass-ease), transform .12s var(--glass-ease);
-    }
-    :root[data-material=glass] :is(.library-chrome button, .topbar-actions button, .editor-toolbar button):not(:disabled):hover,
-    :root[data-material=glass] .modular-workspace :is(.layout-menu summary, .topbar .project-switcher):hover {
-      background: color-mix(in srgb, var(--chrome-ink) 9%, transparent);
-    }
-    @media (max-width: 899px) {
-      :root[data-material=glass] :is(.modular-workspace.inspect-open .inspector, .modular-workspace .navigation.is-open,
-        .modular-workspace .workspace-tools:has(.workspace-tool-content)) {
-        background: var(--glass-surface);
-        backdrop-filter: blur(24px) saturate(180%);
-        box-shadow: var(--glass-lens), 0 -8px 24px -8px var(--glass-drop);
-      }
-    }
-  }
-}
-@keyframes glass-materialize {
-  from { opacity: 0; transform: translateY(-3px) scale(.97); }
-}
-@media (prefers-reduced-motion: reduce) {
-  :root[data-material=glass] button:active { transform: none !important; }
-}
 @media (forced-colors: active) {
   button[aria-pressed=true], button[aria-current=page], .workspace-tab[data-active=true] {
     outline: 1px solid Highlight;
@@ -725,3 +595,107 @@
 .editor-symbol .shape-outline { fill: var(--surface); stroke: var(--wire); stroke-width: 2.5; }
 .editor-symbol .shape-line { fill: none; stroke: var(--wire); stroke-width: 2.5; }
 .editor-symbol.symbol-note .shape-outline { fill: none; stroke: var(--annotation, var(--warning)); }
+
+/* Blueprint Glow (ADR-0031). One gradient, only for the mark, focus, the selected node, the explained path and the Explain border.
+   Never behind text or as a surface; primary buttons stay solid cobalt. --brand-* exist only under Blueprint. */
+:root[data-material=blueprint] {
+  --radius-control: 12px;
+  --radius-panel: 16px;
+}
+:root[data-material=blueprint] :is(button, input:not([type=checkbox], [type=radio], [type=range], [type=color]), select, textarea, .search-field, .layout-menu summary) { border-radius: var(--radius-control); }
+:root[data-material=blueprint] :is(.layout-options, .panel-menu > div, .editor-dialog, .editor-menu, .editor-ghost, .editor-confirm, .contrast-report, .project-action-popover) { border-radius: var(--radius-panel); }
+:root[data-material=blueprint] :is(.provenance, .ai-chip, .record-label, .transaction-frame) { border-radius: 999px; }
+/* Focus ring: 2 px gap, a 2 px ring in the gradient's cobalt-blue stop and a soft sky halo from its middle. The ring follows the control's radius. */
+:root[data-material=blueprint] :focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; }
+:root[data-material=blueprint] :is(button, a, summary, [role=button], input, select, textarea):focus-visible { outline: 0;
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--brand-2), 0 0 10px 4px color-mix(in srgb, var(--brand-3) 55%, transparent); }
+/* Explain: the secondary button gets a gradient border, its fill and label stay solid. */
+:root[data-material=blueprint] button.explain { position: relative; border-color: transparent;
+  background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--brand-gradient) border-box; }
+:root[data-material=blueprint] button.explain:not(:disabled):hover { background: linear-gradient(var(--panel), var(--panel)) padding-box, var(--brand-gradient) border-box; }
+/* Selected node: a gradient ring, 3 px, beside the existing fill and accent outline so selection never rests on colour alone. */
+:root[data-material=blueprint] .react-flow__node.selected .node-card:not([data-shape]) { outline: 0; border: 3px solid transparent; padding: 6px 10px;
+  background: linear-gradient(var(--selected), var(--selected)) padding-box, var(--brand-gradient) border-box; }
+:root[data-material=blueprint] .react-flow__node.selected .node-card[data-shape] .node-shape :is(.shape-outline, .shape-line) { stroke: var(--shape-ring, var(--accent)); stroke-width: 3; }
+/* The path being explained. */
+:root[data-material=blueprint] .react-flow__edge.edge-explained .react-flow__edge-path { stroke: var(--edge-glow, var(--accent)); stroke-width: 3; stroke-linecap: round; }
+:root[data-material=blueprint] .react-flow__node { --node-radius: var(--radius-control); }
+:root[data-material=blueprint] .node-card:not([data-shape]), :root[data-material=blueprint] .react-flow__node-card { border-radius: var(--radius-control); }
+@media (forced-colors: active) {
+  :root[data-material=blueprint] button.explain { background: ButtonFace; border-color: Highlight; }
+  :root[data-material=blueprint] .react-flow__node.selected .node-card:not([data-shape]) { background: Canvas; border-color: Highlight; }
+  :root[data-material=blueprint] .react-flow__node.selected .node-card[data-shape] .node-shape :is(.shape-outline, .shape-line) { stroke: Highlight; }
+  :root[data-material=blueprint] .react-flow__edge.edge-explained .react-flow__edge-path { stroke: Highlight; }
+  :root[data-material=blueprint] :focus-visible { outline: 2px solid Highlight; box-shadow: none; }
+}
+:root[data-material=blueprint] :is(.library-chrome, .topbar) :is(button, a, summary, [role=button], input, select):focus-visible {
+  box-shadow: 0 0 0 2px var(--chrome), 0 0 0 4px var(--brand-2), 0 0 10px 4px color-mix(in srgb, var(--brand-3) 55%, transparent); }
+/* Constellation motif (Blueprint only): a gradient hairline under the bar, and connection points drawn as the logo's soft nodes.
+   Decorative strips and dots only, never behind text. */
+:root[data-material=blueprint] .modular-workspace .topbar {
+  background: linear-gradient(90deg, var(--brand-1), var(--brand-2) 40%, var(--brand-3) 72%, var(--brand-4)) bottom / 100% 2px no-repeat, var(--chrome); }
+:root[data-material=blueprint] .react-flow__handle.connectable, :root[data-material=blueprint] .dense .react-flow__handle.connectable {
+  width: 11px; height: 11px; border: 0; background: var(--brand-gradient); }
+:root[data-material=blueprint] .canvas-empty { display: grid; justify-items: center; gap: 8px; }
+:root[data-material=blueprint] .canvas-empty img { border-radius: 12px; }
+@media (forced-colors: active) {
+  :root[data-material=blueprint] .modular-workspace .topbar { background: Canvas; border-bottom: 2px solid Highlight; }
+  :root[data-material=blueprint] .react-flow__handle.connectable { background: Highlight; }
+}
+
+/* ===== Blueprint Glow: workbench redesign (Blueprint only). Gradient on borders, dots and strokes, never behind text. ===== */
+/* Explorer: node-dot markers; the open feature is a pill with a gradient dot. */
+:root[data-material=blueprint] .modular-workspace .feature-list button { position: relative; border-radius: 999px; padding-inline-start: 26px; }
+:root[data-material=blueprint] .modular-workspace .feature-list button::before { content: ""; position: absolute; inset-inline-start: 10px; top: 50%; width: 7px; height: 7px; margin-top: -3.5px;
+  border-radius: 50%; background: var(--border-strong, var(--muted)); }
+:root[data-material=blueprint] .modular-workspace .feature-list button[aria-current=page], :root[data-material=blueprint] .modular-workspace .feature-list button[aria-pressed=true] {
+  background: var(--selected); border-color: var(--border); }
+:root[data-material=blueprint] .modular-workspace .feature-list button[aria-current=page]::before, :root[data-material=blueprint] .modular-workspace .feature-list button[aria-pressed=true]::before {
+  background: var(--brand-gradient); box-shadow: 0 0 8px color-mix(in srgb, var(--brand-3) 60%, transparent); }
+/* Topbar: project pill; the active mode gets a gradient border. */
+:root[data-material=blueprint] .modular-workspace .topbar .project-switcher { border: 1px solid var(--chrome-border); border-radius: 999px; padding-inline: 14px; }
+:root[data-material=blueprint] .modular-workspace .mode-switch { border-radius: 999px; }
+:root[data-material=blueprint] .modular-workspace .mode-switch button { border-radius: 999px; }
+:root[data-material=blueprint] .modular-workspace .mode-switch button[aria-pressed=true] { border: 2px solid transparent;
+  background: linear-gradient(var(--chrome-active), var(--chrome-active)) padding-box, var(--brand-gradient) border-box; }
+/* Diagram frame and panels. */
+:root[data-material=blueprint] .modular-workspace :is(.panel, .inspector, .document, .canvas-frame) { border-radius: 16px; }
+/* Learn: step controls and the path so far. */
+.step-controls { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.step-controls .step-count { font-weight: 600; min-width: 7ch; text-align: center; }
+.path-so-far { list-style: none; margin: 8px 0 0; padding: 0; max-height: 14rem; overflow: auto; display: grid; gap: 0; }
+.path-so-far li { position: relative; padding: 4px 0 4px 22px; color: var(--muted); }
+.path-so-far li::before { content: ""; position: absolute; inset-inline-start: 4px; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; border: 2px solid var(--muted); box-sizing: border-box; }
+.path-so-far li::after { content: ""; position: absolute; inset-inline-start: 8px; top: calc(50% + 6px); bottom: -50%; width: 1px; background: var(--border); }
+.path-so-far li:last-child::after { display: none; }
+.path-so-far li[data-state=done] { color: var(--ink); }
+.path-so-far li[data-state=done]::before { background: var(--accent); border-color: var(--accent); }
+.path-so-far li[data-state=current] { color: var(--ink); font-weight: 700; }
+.path-so-far li[data-state=current]::before { border: 0; background: var(--brand-gradient, var(--accent)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+.path-so-far button { all: unset; cursor: pointer; }
+/* Scan screen: dot grid behind the constellation. */
+.scan-screen { background-color: var(--bg, transparent); background-image: radial-gradient(circle, color-mix(in srgb, var(--muted) 35%, transparent) 1.2px, transparent 1.6px); background-size: 22px 22px; }
+.scan-stages { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 0; margin: 12px 0; }
+.scan-stages li { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); }
+.scan-stages li span { width: 8px; height: 8px; border-radius: 50%; border: 2px solid currentColor; box-sizing: border-box; }
+.scan-stages li[data-state=done] { color: var(--ink); }
+.scan-stages li[data-state=done] span { background: var(--accent); border-color: var(--accent); }
+.scan-stages li[data-state=current] { color: var(--ink); border-color: var(--accent); font-weight: 600; }
+.scan-stages li[data-state=current] span { border: 0; background: var(--brand-gradient, var(--accent)); }
+.scan-note { max-width: 44ch; text-align: center; }
+/* Library: hero and project cards with a mini constellation. */
+.mini-sky { width: 64px; height: 54px; flex: none; }
+.project-record-open > .mini-sky { padding: 0; background: transparent; }
+:root[data-material=blueprint] .projects-page .projects-heading h1 { max-width: 18ch; line-height: 1.1; }
+@media (prefers-reduced-motion: reduce) { .path-so-far li, .scan-stages li { transition: none; } }
+@media (forced-colors: active) {
+  .path-so-far li[data-state=current]::before, .scan-stages li[data-state=current] span { background: Highlight; }
+  .path-so-far li[data-state=done]::before, .scan-stages li[data-state=done] span { background: CanvasText; border-color: CanvasText; }
+  :root[data-material=blueprint] .modular-workspace .feature-list button[aria-current=page]::before { background: Highlight; }
+  :root[data-material=blueprint] .modular-workspace .mode-switch button[aria-pressed=true] { background: ButtonFace; border-color: Highlight; }
+}
+.path-so-far ol { list-style: none; margin: 0; padding: 0; max-height: 14rem; overflow: auto; }
+.path-so-far { max-height: none; overflow: visible; }
+.setup.scan-screen { width: 100%; max-width: none; min-height: 100vh; margin: 0; display: grid; align-content: center; justify-items: center; }
+.setup.scan-screen > * { margin-top: 0; }
+.scan-screen .scan-note { margin-top: 8px; }

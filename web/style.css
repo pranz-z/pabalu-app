@@ -407,3 +407,10 @@ button, input:not([type=checkbox], [type=color], [type=range]), select { min-hei
 .scan-bar button { margin-left: auto; }
 .untraced-list li.untraced { display: grid; padding: 4px 8px 4px 18px; color: var(--muted); border-left: 2px dashed var(--border); }
 .untraced-list .feature-name { font-weight: 500; }
+
+/* Scan constellation: decorative, so it never carries information the text beside it lacks. */
+.setup.scanning { text-align: center; }
+.scan-constellation { display: block; margin: 0 auto 8px; width: 220px; height: 154px; }
+.scan-constellation.compact { margin: 0; width: 44px; height: 44px; flex: none; }
+.scan-next { font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
+.setup.scanning .button-row { justify-content: center; }

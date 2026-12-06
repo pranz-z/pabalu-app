@@ -191,8 +191,8 @@ Guess first hides the flowchart until the user picks the tables the feature writ
 
 ## Appearance
 
-- Built-in themes: Monochrome (light and dark, followed from the system by default), Blueprint, Glass, Graphite, Midnight, Paper, Forest and Parul. Custom themes set every color token. Font, text size, spacing, corner roundness and diagram dots are also set here.
-- Blueprint is drafting paper by day and blueprint blue by night under a square grid, with a named ink for read, write, plan, unknown, annotation and conflict. Glass frosts only the toolbar and floating panels; the canvas and diagram cards stay opaque, and it falls back to solid surfaces when the system asks for reduced transparency or forced colors.
+- Built-in themes: Monochrome (light and dark, followed from the system by default) and Blueprint. A saved choice of a retired theme (Glass, Graphite, Midnight, Paper, Forest, Parul and others) opens as Monochrome in the same scheme. Custom themes set every color token. Font, text size, spacing, corner roundness and diagram dots are also set here.
+- Blueprint is drafting paper by day and blueprint blue by night under a square grid, with a named ink for read, write, plan, unknown, annotation and conflict.
 - Layout is set in the workbench (see Workbench). Detail sections reorder and hide.
 - A setup exports and imports as JSON. It is data only: hex colors, enums and bounded numbers.
 - No theme or layout can hide an unknown or a warning. Appearance is per user, and an export from the app carries it.

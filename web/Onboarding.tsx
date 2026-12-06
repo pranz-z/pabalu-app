@@ -3,6 +3,7 @@ import { ArrowRight, Ellipsis, Folder, FolderOpen, Globe, Layers, Save, Search, 
 import type { SavedProject } from '../src/shared/local.js'
 import type { Preferences } from '../src/shared/preferences.js'
 import { GitHubAccess } from './GitHubAccess.js'
+import { MiniSky } from './MiniSky.js'
 import { desktop } from './desktop.js'
 
 export type ProjectChoice = { choice: 'cwd' | 'sample' } | { choice: 'path' | 'github' | 'repository' | 'nested'; path: string }
@@ -99,7 +100,7 @@ export function ProjectLibrary({ projects, active, busy, onOpen, onRemove }: {
         }}>
           <td><button type="button" className="project-record-open" disabled={busy} onClick={open}
             aria-label={project.name + ' · ' + (project.resume ? views[project.resume.view] + ' · ' : '') + lastView + ' · ' + scan}>
-            <Icon aria-hidden /><span><strong>{project.name}</strong><small title={projectLocation(project)}>{project.source.kind === 'folder' ? 'Local folder'
+            <Icon aria-hidden /><MiniSky name={project.name} /><span><strong>{project.name}</strong><small title={projectLocation(project)}>{project.source.kind === 'folder' ? 'Local folder'
               : project.source.kind === 'github' ? 'GitHub repository · Read-only' : 'Bundled sample'}</small></span>
           </button></td>
           <td>{lastView}</td><td>{project.hasSavedScan ? <><span className="scan-state"><Save aria-hidden />Saved scan</span>

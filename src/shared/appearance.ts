@@ -11,7 +11,7 @@ export const colorNames: Record<ColorKey, string> = {
   selected: 'Selection', warning: 'Unknown and warning text', 'warning-bg': 'Unknown and warning background',
 }
 
-export interface Theme { id: string; name: string; colors: Colors; material?: 'glass' | 'blueprint' }
+export interface Theme { id: string; name: string; colors: Colors; material?: 'blueprint' }
 
 function theme(id: string, name: string, values: string, material?: Theme['material']): Theme {
   const list = values.split(' ')
@@ -21,15 +21,15 @@ function theme(id: string, name: string, values: string, material?: Theme['mater
 // Values follow colorKeys order.
 const monoLight = theme('mono-light', 'Monochrome light', '#ffffff #f7f7f7 #eeeeee #222222 #555555 #bdbdbd #cecece #606060 #262626 #ffffff #dedede #424242 #eeeeee')
 const monoDark = theme('mono-dark', 'Monochrome dark', '#202020 #151515 #292929 #f0f0f0 #b4b4b4 #595959 #393939 #a6a6a6 #ededed #171717 #393939 #e0e0e0 #363636')
-const glassLight = theme('glass', 'Glass', '#f9fcff #eaf1f8 #dbe6f0 #172937 #435a6c #a4b5c5 #b4c5d5 #526c80 #225674 #ffffff #cce3f3 #6c4513 #fff0d5', 'glass')
-const glassDark = theme('glass', 'Glass', '#172432 #101a25 #243443 #eaf3fa #b6cbd9 #576c7e #354959 #98b3c7 #b2ddf8 #102638 #304d63 #ffd899 #40311e', 'glass')
 const blueprintLight = blueprintTheme('light'), blueprintDark = blueprintTheme('dark')
-export const builtInThemes: readonly Theme[] = [monoLight, monoDark, blueprintLight, glassLight]
+export const builtInThemes: readonly Theme[] = [monoLight, monoDark, blueprintLight]
 
 /** Themes that are no longer offered. A saved choice moves to Monochrome in the same scheme instead of resetting every appearance setting. */
-export const retiredThemes: Readonly<Record<string, 'mono-light' | 'mono-dark'>> = {
+export const retiredThemes: Readonly<Record<string, 'mono-light' | 'mono-dark' | 'system'>> = {
   light: 'mono-light', paper: 'mono-light', rose: 'mono-light',
   dark: 'mono-dark', midnight: 'mono-dark', forest: 'mono-dark', parul: 'mono-dark', contrast: 'mono-dark',
+  // Glass followed the system scheme, so it moves to Match system, which is Monochrome in that scheme.
+  glass: 'system',
 }
 
 export const fonts = {
@@ -127,9 +127,10 @@ function parseTheme(value: unknown): Theme | undefined {
   if (!object(value) || !object(value.colors)) return
   const { id, name, colors, material } = value
   if (material !== undefined && material !== 'glass' && material !== 'blueprint') return
+  // A custom copy made from Glass keeps its colours and loses the frosted effect.
   if (typeof id !== 'string' || !/^custom-[a-z0-9]{1,24}$/.test(id) || typeof name !== 'string' || name.length > 40 || /[\x00-\x1f]/.test(name)) return
   if (!colorKeys.every(key => typeof colors[key] === 'string' && /^#[0-9a-f]{6}$/i.test(colors[key]))) return
-  return { id, name, colors: Object.fromEntries(colorKeys.map(key => [key, colors[key]])) as Colors, ...(material && { material }) }
+  return { id, name, colors: Object.fromEntries(colorKeys.map(key => [key, colors[key]])) as Colors, ...(material === 'blueprint' && { material }) }
 }
 
 export function parseAppearance(value: unknown): Appearance | undefined {
@@ -190,14 +191,13 @@ function parseLayout(value: unknown): Layout | undefined {
   return { nav, details, navWidth, detailWidth, ...(detailHeight !== undefined && { detailHeight }), order, hidden }
 }
 
-/** The title bar's text colour, as --chrome-ink in workbench.css: Glass draws its bar on the surface in both schemes, other themes on the ink in light mode. */
+/** The title bar's text colour, as --chrome-ink in workbench.css: other themes draw it on the ink in light mode. */
 export function chromeInk(material: Theme['material'], colors: Colors, scheme: 'light' | 'dark'): string {
-  return material === 'glass' || scheme === 'dark' ? colors.ink : colors.surface
+  return scheme === 'dark' ? colors.ink : colors.surface
 }
 
 export function activeTheme(appearance: Appearance, prefersDark: boolean): Theme {
   if (appearance.theme === 'system') return prefersDark ? monoDark : monoLight
-  if (appearance.theme === 'glass') return prefersDark ? glassDark : glassLight
   if (appearance.theme === 'blueprint') return prefersDark ? blueprintDark : blueprintLight
   return [...appearance.custom, ...builtInThemes].find(item => item.id === appearance.theme) ?? monoLight
 }

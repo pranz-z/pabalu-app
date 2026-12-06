@@ -36,6 +36,12 @@ if (preview) {
     trackedChanges: Boolean(execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: root, encoding: 'utf8' }).trim()),
   }
 }
+// A trial build can carry its own version, such as 0.22.1-glow, so it installs over a release as an upgrade.
+const versionOverride = process.env.PABALU_BUILD_VERSION
+if (versionOverride) {
+  if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(versionOverride)) throw new Error('PABALU_BUILD_VERSION must look like 0.22.1 or 0.22.1-glow')
+  manifest.version = versionOverride
+}
 delete manifest.scripts
 delete manifest.devDependencies
 delete manifest.bin

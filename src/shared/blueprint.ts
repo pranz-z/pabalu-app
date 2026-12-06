@@ -14,6 +14,19 @@ export const blueprintTokens = {
   },
 } as const
 
+// Blueprint Glow brand layer (ADR-0031): one gradient for the mark, focus, the selected node,
+// the path being explained and the Explain button border. Never behind text, never a surface, never a semantic ink.
+export const brandGradientStops = {
+  light: ['#1d3fd1', '#4f7bff', '#7fd3f0', '#ff9a7a'],
+  dark: ['#6f8fff', '#8fb4ff', '#7fd3f0', '#ffb08f'],
+} as const satisfies Record<keyof typeof blueprintTokens, readonly [string, string, string, string]>
+export const brandGradientOffsets = [0, 40, 72, 100] as const
+
+export function brandGradient(scheme: keyof typeof blueprintTokens, angle = 135): string {
+  const stops = brandGradientStops[scheme].map((color, index) => color + ' ' + brandGradientOffsets[index] + '%')
+  return 'linear-gradient(' + angle + 'deg, ' + stops.join(', ') + ')'
+}
+
 export const blueprintInks = ['redline', 'read', 'write', 'plan', 'conflict'] as const
 export const blueprintTypography = {
   ui: '"Pabalu Archivo", "Segoe UI", system-ui, sans-serif',

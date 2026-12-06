@@ -1,6 +1,7 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Background, BackgroundVariant, BaseEdge, ControlButton, Controls, getNodesBounds, Handle, Position, ReactFlow, useViewport, ViewportPortal, type EdgeProps, type NodeProps, type OnNodesChange, type ReactFlowInstance, type Viewport } from '@xyflow/react'
 import { ArrowRight, Database, Flag, Layers, Merge, OctagonMinus, Scan, TriangleAlert } from 'lucide-react'
+import { brandIcon } from '../src/shared/brand.js'
 import { stateLabels } from './editor/labels.js'
 import { useAppearance } from './appearance.js'
 import type { Position as SavedPosition } from '../src/store/records.js'
@@ -34,7 +35,13 @@ export interface EditorCanvas {
   connectMode?: boolean
 }
 
-function Card({ data, width, height }: NodeProps<DiagramNode>) {
+/** Blueprint Glow stops. The colours come from --brand-1..4, which only Blueprint sets; CSS decides whether a stroke uses it. */
+function BrandStops() {
+  return <>{[0, .4, .72, 1].map((offset, index) => <stop key={offset} offset={offset} style={{ stopColor: 'var(--brand-' + (index + 1) + ')' }} />)}</>
+}
+
+function Card({ data, width, height, selected }: NodeProps<DiagramNode>) {
+  const ring = 'ring' + useId().replace(/[^\w-]/g, '')
   if (data.frameTitleOffset) return <div className="transaction-anchor">
     <Handle type="target" position={Position.Top} isConnectable={false} />
     <button className="transaction-title nodrag" style={data.frameTitleOffset} title={data.title}
@@ -53,7 +60,8 @@ function Card({ data, width, height }: NodeProps<DiagramNode>) {
     ['model', 'read', 'write'].includes(data.tone ?? '') ? Database : undefined
   return <div data-tone={data.tone} data-ai={data.ai} data-shape={data.shape} style={room || undefined} className={'node-card ' + (data.tone === 'unknown' || data.hasUnknown ? 'node-unknown' : data.terminal ? 'node-terminal' : data.planned ? 'node-planned' : '') +
     (data.ai ? ' node-ai' + (data.ai === 'outdated' ? ' ai-outdated' : '') : '')}>
-    {outline && <svg className="node-shape" aria-hidden="true" width={width} height={height}><path className="shape-outline" d={outline[0]} />{outline[1] && <path className="shape-line" d={outline[1]} />}</svg>}
+    {outline && <svg className="node-shape" aria-hidden="true" width={width} height={height} style={selected ? { '--shape-ring': 'url(#' + ring + ')' } as React.CSSProperties : undefined}>
+      {selected && <defs><linearGradient id={ring} x1="0" y1="0" x2="1" y2="1"><BrandStops /></linearGradient></defs>}<path className="shape-outline" d={outline[0]} />{outline[1] && <path className="shape-line" d={outline[1]} />}</svg>}
     {data.movable && <span className="node-grip" aria-hidden="true">&#8942;</span>}
     <Handle type="target" position={Position.Top} isConnectable={!!data.connectable} />
     {data.renaming
@@ -80,10 +88,16 @@ function Card({ data, width, height }: NodeProps<DiagramNode>) {
 const nodeTypes = { card: Card }
 
 function RoutedEdge({ id, sourceX, sourceY, targetX, targetY, data, label, labelStyle, labelBgStyle, markerEnd, style }: EdgeProps<DiagramEdge>) {
+  const glow = 'glow' + useId().replace(/[^\w-]/g, '')
   const points = data?.points ?? [{ x: sourceX, y: sourceY }, { x: targetX, y: targetY }]
   const path = points.map(({ x, y }, index) => (index === 0 ? 'M' : 'L') + x + ',' + y).join(' ')
   const ends = data?.cardinality
-  return <><BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} label={ends ? undefined : data?.answer ?? label}
+  // The explained path runs the brand gradient from its source to its target, in flow coordinates so straight wires still draw.
+  const start = points[0], end = points.at(-1)!
+  const explained = data?.explained && { ...style, '--edge-glow': 'url(#' + glow + ')' } as React.CSSProperties
+  return <>{explained && <defs><linearGradient id={glow} gradientUnits="userSpaceOnUse" x1={start.x} y1={start.y}
+    x2={end.x === start.x && end.y === start.y ? end.x + 1 : end.x} y2={end.y}><BrandStops /></linearGradient></defs>}
+    <BaseEdge id={id} path={path} markerEnd={markerEnd} style={explained || style} label={ends ? undefined : data?.answer ?? label}
     labelShowBg={!data?.answer} labelStyle={labelStyle} labelBgStyle={labelBgStyle} labelX={data?.x} labelY={data?.y} />
     {ends && points.length > 1 && <g className="relation-ends" aria-label={String(label)}><title>{label}</title>{ends.map((value, index) => {
       const tip = index ? points.at(-1)! : points[0]
@@ -144,8 +158,11 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
     if (header && entry && entry.y === header.position.y && edge.data) return {
       ...edge, markerEnd: undefined, data: { ...edge.data, points: [...edge.data.points, { x: entry.x, y: header.position.y + header.height! }] },
     }
+    // The node being explained lights the wires into and out of it.
+    if (edge.data && (editor ? editor.selected.has(edge.source) || editor.selected.has(edge.target) : selected !== undefined && (edge.source === selected || edge.target === selected)))
+      return { ...edge, className: [edge.className, 'edge-explained'].filter(Boolean).join(' '), data: { ...edge.data, explained: true } }
     return edge
-  }), [graph.edges, dragged, frameHeaders])
+  }), [graph.edges, dragged, frameHeaders, editor?.selected, selected])
   const [restored] = useState(() => session?.initial)
   const userPosition = useRef(!!restored)
   const automatic = useRef<Viewport>(undefined)
@@ -277,13 +294,13 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
         session.save(viewport)
       }}
       defaultViewport={restored ?? graph.initial(element.current?.clientWidth || 620)} proOptions={{ hideAttribution: true }} deleteKeyCode={null}>
-      <Background variant={theme.material === 'blueprint' ? BackgroundVariant.Lines : BackgroundVariant.Dots} color="var(--grid)" gap={grid} size={1} />
+      <Background variant={BackgroundVariant.Dots} color="var(--grid)" gap={grid} size={theme.material === 'blueprint' ? 1.6 : 1} />
       {!!frames.length && <ViewportPortal>{frames.map(({ id, header, left, top, width, height }) => <div key={id} className="transaction-frame" style={{ left, top, width, height }}>
         {!header && <><Layers aria-hidden />Database transaction</>}</div>)}</ViewportPortal>}
       <Controls showInteractive={false} showFitView={false} orientation={session ? 'horizontal' : 'vertical'}>
         <ControlButton className="react-flow__controls-fitview" onClick={fitAll} title="Fit view" aria-label="Fit view"><Scan aria-hidden /></ControlButton>
         {session && <ZoomPercentage />}
       </Controls>
-    </ReactFlow> : <p className="canvas-empty">There are no items to draw in this view.</p>}
+    </ReactFlow> : <div className="canvas-empty"><img src={brandIcon} width="44" height="44" alt="" /><p>There are no items to draw in this view.</p></div>}
   </section>
 }
