@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/pranz-z/pabalu/actions/workflows/ci.yml"><img src="https://github.com/pranz-z/pabalu/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
+  <a href="https://github.com/pranz-z/pabalu-app/actions/workflows/ci.yml"><img src="https://github.com/pranz-z/pabalu-app/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
   <img src="https://img.shields.io/badge/version-0.22.0-2563EB?style=flat-square" alt="Version 0.22.0" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0F172A?style=flat-square&logo=apache&logoColor=white" alt="Apache-2.0" /></a>
   <img src="https://img.shields.io/badge/node-%E2%89%A522.12-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node 22.12 or newer" />
@@ -93,7 +93,7 @@ flowchart LR
 Install Node.js 22.12 or newer and run these commands from a terminal.
 
 ```sh
-git clone https://github.com/pranz-z/pabalu.git
+git clone https://github.com/pranz-z/pabalu-app.git
 cd pabalu
 npm ci
 npm run build

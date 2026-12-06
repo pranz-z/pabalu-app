@@ -71,7 +71,7 @@ jobs:
     steps:
       - env:
           TOKEN: \${{ secrets.A }}
-          KEY: sk_live_abcdefghijkl123456
+          KEY: sk_live_EXAMPLE_NOT_A_KEY
         with:
           key: \${{ secrets.B }}
         run: echo \${{ secrets.C }}
