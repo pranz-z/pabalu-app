@@ -294,7 +294,7 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
         session.save(viewport)
       }}
       defaultViewport={restored ?? graph.initial(element.current?.clientWidth || 620)} proOptions={{ hideAttribution: true }} deleteKeyCode={null}>
-      <Background variant={theme.material === 'blueprint' ? BackgroundVariant.Lines : BackgroundVariant.Dots} color="var(--grid)" gap={grid} size={1} />
+      <Background variant={BackgroundVariant.Dots} color="var(--grid)" gap={grid} size={theme.material === 'blueprint' ? 1.6 : 1} />
       {!!frames.length && <ViewportPortal>{frames.map(({ id, header, left, top, width, height }) => <div key={id} className="transaction-frame" style={{ left, top, width, height }}>
         {!header && <><Layers aria-hidden />Database transaction</>}</div>)}</ViewportPortal>}
       <Controls showInteractive={false} showFitView={false} orientation={session ? 'horizontal' : 'vertical'}>

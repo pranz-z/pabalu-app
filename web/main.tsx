@@ -6,7 +6,7 @@ import './style.css'
 import './workbench.css'
 import type { LocalState, ProjectResume, ProjectView, ScanStatus } from '../src/shared/local.js'
 import { visiblePartial } from './scanProgress.js'
-import { ScanConstellation } from './ScanConstellation.js'
+import { ScanScreen } from './ScanScreen.js'
 import { defaults, type Settings } from '../src/shared/preferences.js'
 import { api, ApiError, bootstrap, downloadExport, stayConnected } from './api.js'
 import { ProjectLibrary, ProjectPicker, type ProjectChoice } from './Onboarding.js'
@@ -142,7 +142,8 @@ function LocalApp() {
     </header>
     {notices}
     <main className="projects-page">
-    <div className="projects-heading"><div><h1>Projects</h1><p>Open a saved workspace or scan a new project.</p></div>
+    <div className="projects-heading">{state.projects?.length ? <div><h1>Projects</h1><p>Open a saved workspace or scan a new project.</p></div>
+      : <div><h1>See how your code fits together.</h1><p>Open a project and Pabalu draws its features, routes and database as diagrams, with a plain explanation for every step.</p></div>}
       <ProjectPicker folder={state.folder} githubConfigured={state.githubConfigured} busy={busy} onChoose={choice => void perform(() => choose(choice))} />
     </div>
     {state.scan.phase === 'error' && <p className="warning" role="alert">{state.scan.message}</p>}
@@ -174,18 +175,11 @@ function LocalApp() {
       }) }}
       onPlace={next => { place.current = next }} />
   }
-  else if (state.scan.phase === 'scanning') content = <main className="setup scanning">
-    <ScanConstellation traced={state.scan.progress?.traced} total={state.scan.progress?.total} />
-    <h1>{state.scan.message === 'Opening project...' ? 'Opening project' : 'Scanning project'}</h1><p role="status">{state.scan.message}{state.scan.progress && state.scan.progress.total > 0 && <span className="muted"> · {state.scan.progress.traced} of {state.scan.progress.total} features traced</span>}</p>
-    <div className="button-row">
-      <button onClick={() => setPicking(true)}>Open a different project</button>
-      <button disabled={busy} onClick={() => void perform(async () => {
-        const scan = await api<ScanStatus>('scan/cancel', {})
-        setState(previous => previous && { ...previous, scan })
-      })}>Cancel scan</button>
-    </div>
-    {error && <button onClick={() => setRefresh(refresh + 1)}>Retry connection</button>}
-  </main>
+  else if (state.scan.phase === 'scanning') content = <ScanScreen scan={state.scan} busy={busy} onPick={() => setPicking(true)}
+    retry={error ? () => setRefresh(refresh + 1) : undefined} onCancel={() => void perform(async () => {
+      const scan = await api<ScanStatus>('scan/cancel', {})
+      setState(previous => previous && { ...previous, scan })
+    })} />
   // A folder no reader supports still opens when the user's agent has drawn some of it.
   else if (state.scan.project.folder?.supported === false && !state.scan.project.sampleEdition && !state.scan.project.aiFacts?.some(view => view.state === 'checked' || view.state === 'outdated')) content = <NotAnApp project={state.scan.project} busy={busy}
     onChoose={choice => void perform(() => choose(choice))} onOpenProject={showProjects} />

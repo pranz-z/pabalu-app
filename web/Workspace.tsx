@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { ArrowRight, ChevronDown, CircleHelp, CodeXml, Database, Ellipsis, Folder, GitBranch, GripVertical, Layers, ListTree, Map as MapIcon, Menu, Palette, PanelRight, Plug, RotateCw, Save, Search, Server, SlidersHorizontal, SquareSplitHorizontal, TriangleAlert, Workflow, X } from 'lucide-react'
+import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, CodeXml, Database, Ellipsis, Folder, GitBranch, GripVertical, Layers, ListTree, Map as MapIcon, Menu, Palette, PanelRight, Plug, RotateCw, Save, Search, Server, SlidersHorizontal, SquareSplitHorizontal, TriangleAlert, Workflow, X } from 'lucide-react'
 import { WorkspaceBrand } from './WorkspaceBrand.js'
 import type { Viewport } from '@xyflow/react'
 import { countOf, diagramSummary, featureName, featureStory, firestoreNote, mongoNote, humanName, list, scanCoverage, stepHeadline } from '../src/explain/index.js'
@@ -213,6 +213,20 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
   const chosenSteps = feature && active ? (active.details ?? active.ids).flatMap(id => feature.nodes.find(node => node.id === id) ?? []) : []
   const explicitId = supportingId || (selection?.kind === 'step' && selection.ids.length === 1 && active?.kind !== 'helper' ? selection.ids[0] : '')
   const step = chosenSteps.find(node => node.id === explicitId) ?? (active?.kind === 'helper' ? undefined : chosenSteps[0])
+  // Learn mode walks the same ordered steps the step list shows.
+  const stepIndex = active ? steps.findIndex(item => item.id === active.id) : -1
+  const goToStep = (index: number) => {
+    const item = steps[index]
+    if (item) select(!item.ids.length ? { kind: 'step-summary', id: item.id } : { kind: 'step', ids: item.ids })
+  }
+  const [playing, setPlaying] = useState(false)
+  useEffect(() => {
+    if (!playing) return
+    if (stepIndex >= steps.length - 1) { setPlaying(false); return }
+    const timer = setTimeout(() => goToStep(stepIndex + 1), 2200)
+    return () => clearTimeout(timer)
+  }, [playing, stepIndex, steps.length])
+  useEffect(() => setPlaying(false), [feature && feature.id, view])
   const allOutside = facts.features.flatMap(feature => (feature.outside ?? []).map(site => ({ site, feature })))
   const findings = facts.features.filter(feature => feature.unknowns.length)
   const aiFound = project.aiFacts || project.aiLoadFailures ? aiFindings(project.aiFacts ?? [], project.aiLoadFailures) : undefined
@@ -511,6 +525,10 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
         <AiFactDetails views={project.aiFacts ?? []} mark={stepFill} /></div>}
       <AiFactDetails views={project.aiFacts ?? []} mark={step?.ai} />
       {!compact && databaseEffect}
+      {modular && steps.length > 1 && stepIndex >= 0 && <div className="path-so-far"><h3>The path so far</h3>
+        <ol>{steps.map((item, index) => <li key={item.id} data-state={index < stepIndex ? 'done' : index === stepIndex ? 'current' : 'next'}>
+          <button className="text-button" aria-current={index === stepIndex ? 'step' : undefined} onClick={() => { setPlaying(false); goToStep(index) }}>
+            {shortTitles.get(item.id) ?? item.title}</button></li>)}</ol></div>}
     </section> : null,
     source: sourceSite ? <section className="reading-block">{modular
       ? <><h3>Source</h3><p className="location">{sourceSite.file}:{sourceSite.line}</p><button onClick={openSource}><CodeXml aria-hidden /> View source</button>
@@ -608,12 +626,18 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
     {graph && 'hiddenNeighbors' in graph && typeof graph.hiddenNeighbors === 'number' && graph.hiddenNeighbors > 0 &&
       <span className="muted">{graph.hiddenNeighbors} more connected models in All models</span>}
   </div>
+  const stepControls = modular && mode === 'learn' && view === 'feature' && feature && steps.length > 1 && <div className="step-controls" role="group" aria-label="Walk through the steps">
+    <button type="button" aria-label="Previous step" disabled={stepIndex <= 0} onClick={() => { setPlaying(false); goToStep(stepIndex - 1) }}><ChevronLeft aria-hidden /></button>
+    <span className="step-count" role="status">{stepIndex < 0 ? countOf(steps.length, 'step') : 'Step ' + (stepIndex + 1) + ' of ' + steps.length}</span>
+    <button type="button" aria-label="Next step" disabled={stepIndex >= steps.length - 1} onClick={() => { setPlaying(false); goToStep(stepIndex + 1) }}><ChevronRight aria-hidden /></button>
+    <button type="button" className="primary" onClick={() => { if (playing) setPlaying(false); else { if (stepIndex >= steps.length - 1) goToStep(0); setPlaying(true) } }}>{playing ? 'Pause' : 'Play the path'}</button>
+  </div>
   const documentHeader = <>
     {documentBar}
     <div className="view-heading">
       <div>{modular && <p className="document-path">{breadcrumb}</p>}<h1>{currentTitle}</h1>
         {!modular && view === 'feature' && feature && <p className="location path">{feature.file}:{feature.line}</p>}</div>
-      {presentations}{modelFocusControl}
+      {presentations}{modelFocusControl}{stepControls}
     </div>
   </>
   const availableTools = workspaceTools.filter(id => view !== 'unknowns' || id !== 'unknowns')
