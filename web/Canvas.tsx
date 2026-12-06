@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Background, BackgroundVariant, BaseEdge, ControlButton, Controls, getNodesBounds, Handle, Position, ReactFlow, useViewport, ViewportPortal, type EdgeProps, type NodeProps, type OnNodesChange, type ReactFlowInstance, type Viewport } from '@xyflow/react'
 import { ArrowRight, Database, Flag, Layers, Merge, OctagonMinus, Scan, TriangleAlert } from 'lucide-react'
+import { brandIcon } from '../src/shared/brand.js'
 import { stateLabels } from './editor/labels.js'
 import { useAppearance } from './appearance.js'
 import type { Position as SavedPosition } from '../src/store/records.js'
@@ -300,6 +301,6 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
         <ControlButton className="react-flow__controls-fitview" onClick={fitAll} title="Fit view" aria-label="Fit view"><Scan aria-hidden /></ControlButton>
         {session && <ZoomPercentage />}
       </Controls>
-    </ReactFlow> : <p className="canvas-empty">There are no items to draw in this view.</p>}
+    </ReactFlow> : <div className="canvas-empty"><img src={brandIcon} width="44" height="44" alt="" /><p>There are no items to draw in this view.</p></div>}
   </section>
 }

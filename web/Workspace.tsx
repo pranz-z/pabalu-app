@@ -7,6 +7,7 @@ import { explainTeachingStep, preferredFeature } from '../src/explain/steps.js'
 import type { Feature, Location, Unknown } from '../src/shared/index.js'
 import { framesFor } from '../src/shared/index.js'
 import { scanBarText } from './scanProgress.js'
+import { ScanConstellation } from './ScanConstellation.js'
 import type { DocumentMemory, InspectorDock, ProjectDocument, ProjectResume, ProjectView, ProjectViewId, SavedViewport } from '../src/shared/local.js'
 import { preset, type Settings } from '../src/shared/preferences.js'
 import { defaultToolsDock, maxNamedLayouts, toolDockWidths, workspaceTools, type PanelPlace, type SectionKey, type ToolsDock, type WorkspaceTool } from '../src/shared/appearance.js'
@@ -826,7 +827,8 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
     </nav>
     <main className="content" id="workspace-content" tabIndex={-1}>
       {scanProgress && <div className="scan-bar">
-        <p role="status">{scanBarText(scanProgress)}</p>
+        {scanning && !scanProgress.stopped && <ScanConstellation compact traced={scanProgress.traced} total={scanProgress.total} />}
+        <p role="status">{scanBarText(scanProgress)}{scanning && !scanProgress.stopped && scanProgress.untraced[0] && <span className="scan-next"> · Next: {scanProgress.untraced[0].route ?? scanProgress.untraced[0].name}</span>}</p>
         {scanning ? <button onClick={scanning.onCancel}>Cancel scan</button>
           : scanProgress.stopped && libraryId && onRefresh && <button disabled={saving} onClick={() => onRefresh(libraryId)}><RotateCw aria-hidden />Scan again</button>}
       </div>}

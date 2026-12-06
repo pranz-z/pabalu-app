@@ -6,6 +6,7 @@ import './style.css'
 import './workbench.css'
 import type { LocalState, ProjectResume, ProjectView, ScanStatus } from '../src/shared/local.js'
 import { visiblePartial } from './scanProgress.js'
+import { ScanConstellation } from './ScanConstellation.js'
 import { defaults, type Settings } from '../src/shared/preferences.js'
 import { api, ApiError, bootstrap, downloadExport, stayConnected } from './api.js'
 import { ProjectLibrary, ProjectPicker, type ProjectChoice } from './Onboarding.js'
@@ -173,7 +174,8 @@ function LocalApp() {
       }) }}
       onPlace={next => { place.current = next }} />
   }
-  else if (state.scan.phase === 'scanning') content = <main className="setup">
+  else if (state.scan.phase === 'scanning') content = <main className="setup scanning">
+    <ScanConstellation traced={state.scan.progress?.traced} total={state.scan.progress?.total} />
     <h1>{state.scan.message === 'Opening project...' ? 'Opening project' : 'Scanning project'}</h1><p role="status">{state.scan.message}</p>
     <div className="button-row">
       <button onClick={() => setPicking(true)}>Open a different project</button>

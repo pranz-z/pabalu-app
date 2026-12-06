@@ -760,3 +760,15 @@
 }
 :root[data-material=blueprint] :is(.library-chrome, .topbar) :is(button, a, summary, [role=button], input, select):focus-visible {
   box-shadow: 0 0 0 2px var(--chrome), 0 0 0 4px var(--brand-2), 0 0 10px 4px color-mix(in srgb, var(--brand-3) 55%, transparent); }
+/* Constellation motif (Blueprint only): a gradient hairline under the bar, and connection points drawn as the logo's soft nodes.
+   Decorative strips and dots only, never behind text. */
+:root[data-material=blueprint] .modular-workspace .topbar {
+  background: linear-gradient(90deg, var(--brand-1), var(--brand-2) 40%, var(--brand-3) 72%, var(--brand-4)) bottom / 100% 2px no-repeat, var(--chrome); }
+:root[data-material=blueprint] .react-flow__handle.connectable, :root[data-material=blueprint] .dense .react-flow__handle.connectable {
+  width: 11px; height: 11px; border: 0; background: var(--brand-gradient); }
+:root[data-material=blueprint] .canvas-empty { display: grid; justify-items: center; gap: 8px; }
+:root[data-material=blueprint] .canvas-empty img { border-radius: 12px; }
+@media (forced-colors: active) {
+  :root[data-material=blueprint] .modular-workspace .topbar { background: Canvas; border-bottom: 2px solid Highlight; }
+  :root[data-material=blueprint] .react-flow__handle.connectable { background: Highlight; }
+}
