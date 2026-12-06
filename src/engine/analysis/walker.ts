@@ -30,6 +30,8 @@ export interface Context {
   /** MongoDB collections, Mongoose models and the names they are shown under. */
   mongodb?: import('../mongodb/collections.js').MongoContext
   /** MySQL and SQLite catalogs, read from the migrations. */
+  /** TypeORM entities, read from `@Entity` classes. */
+  typeorm?: import('../typeorm/entities.js').EntityCatalog
   sql?: Partial<Record<'mysql' | 'sqlite', import('../sqlmigrations/index.js').SqlCatalog>>
 }
 
@@ -65,6 +67,7 @@ export class Walker {
   readonly deferredPostgres = new Map<Node, boolean>()
   usedPostgres = false
   usedSql = false
+  usedTypeorm = false
   readonly builtQueries: Query[] = []
   readonly otherInvocations = new Set<Node>()
   readonly externalCalls = new Set<Node>()
@@ -231,7 +234,7 @@ export class Walker {
 
   report(node: Node, reason: string, frame?: Frame) {
     // Use database-neutral wording for projects with non-Prisma clients.
-    const text = (this.context.usesSupabase || this.context.postgres || this.context.drizzle || this.context.firestore || this.context.mongodb || this.context.sql) && !this.models.size ? reason.replace(/\bPrisma\b/g, 'database') : reason
+    const text = (this.context.usesSupabase || this.context.postgres || this.context.drizzle || this.context.firestore || this.context.mongodb || this.context.sql || this.context.typeorm) && !this.models.size ? reason.replace(/\bPrisma\b/g, 'database') : reason
     return this.flow.step(node, 'unknown', text, frame)
   }
 
