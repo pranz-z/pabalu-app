@@ -162,6 +162,7 @@ function LocalApp() {
         await api('library/remove', { id })
         setState(await api<LocalState>('state'))
       }, 'Project removed from the library.')} />
+    <p className="muted library-note">No AI needed to read your diagrams. Use Connect AI agent in the top bar if you want an agent to see the changes you plan.</p>
     <button className="sample-link text-button" disabled={busy} onClick={() => void perform(() => choose({ choice: 'sample' }))}>Explore Pabalu itself <ArrowRight aria-hidden /></button>
     <p className="muted">37 AI-read facts, cited and checked for existence, not reviewed.</p>
   </main><footer className="workspace-status"><Folder aria-hidden /> Local project library</footer></div>
