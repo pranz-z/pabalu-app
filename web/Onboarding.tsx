@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Ellipsis, Folder, FolderOpen, Globe, Layers, Save, Search, Trash2 } from 'lucide-react'
+import { ArrowRight, Ellipsis, Search, Trash2 } from 'lucide-react'
 import type { SavedProject } from '../src/shared/local.js'
-import type { Preferences } from '../src/shared/preferences.js'
+import type { PresetName, Preferences } from '../src/shared/preferences.js'
 import { GitHubAccess } from './GitHubAccess.js'
 import { MiniSky } from './MiniSky.js'
 import { desktop } from './desktop.js'
@@ -28,7 +28,6 @@ export function ProjectPicker({ folder, onChoose, busy, githubConfigured }: { fo
   const [path, setPath] = useState('')
   const [url, setUrl] = useState('')
   const [showFolder, setShowFolder] = useState(false)
-  const [showGitHub, setShowGitHub] = useState(false)
   const [dialogError, setDialogError] = useState('')
   const folderInput = useRef<HTMLInputElement>(null)
   useEffect(() => { if (showFolder) folderInput.current?.focus() }, [showFolder])
@@ -41,8 +40,7 @@ export function ProjectPicker({ folder, onChoose, busy, githubConfigured }: { fo
           const chosen = await desktop.chooseFolder()
           if (chosen) onChoose({ choice: 'path', path: chosen })
         } catch { setDialogError('The folder picker could not open. Enter a folder path below.'); setShowFolder(true) }
-      }} aria-label="Open a folder"><FolderOpen aria-hidden /> Open folder</button>
-      <button aria-label="Open a GitHub repository" disabled={busy} aria-expanded={showGitHub} onClick={() => setShowGitHub(!showGitHub)}><Globe aria-hidden /> Open GitHub repository</button>
+      }} aria-label="Open a folder">Open a folder</button>
     </div>
     {dialogError && <p className="warning" role="alert">{dialogError}</p>}
     {showFolder && <div>
@@ -53,16 +51,24 @@ export function ProjectPicker({ folder, onChoose, busy, githubConfigured }: { fo
       </form>
       <button className="text-button" disabled={busy} onClick={() => onChoose({ choice: 'cwd' })}>Use current folder ({folder})</button>
     </div>}
-    {showGitHub && <div className="repository-picker">
-      <form onSubmit={event => { event.preventDefault(); if (url.trim()) onChoose({ choice: 'github', path: url }) }}>
-        <label htmlFor="repository-url">GitHub URL</label>
-        <div className="input-row"><input id="repository-url" inputMode="url" maxLength={4096} disabled={busy} value={url} onChange={event => setUrl(event.target.value)} required />
-          <button disabled={busy}>Open GitHub URL</button></div>
-      </form>
-      <GitHubAccess configured={githubConfigured} disabled={busy}
-        onRepo={name => onChoose({ choice: 'repository', path: 'github.com/' + name })} />
-    </div>}
+    <form className="repository-picker" onSubmit={event => { event.preventDefault(); if (url.trim()) onChoose({ choice: 'github', path: url }) }}>
+      <label htmlFor="repository-url">Or scan a public GitHub repository</label>
+      <div className="input-row"><input id="repository-url" inputMode="url" maxLength={4096} disabled={busy} value={url} placeholder="https://github.com/owner/repo"
+        onChange={event => setUrl(event.target.value)} required />
+        <button className="explain" disabled={busy}>Scan</button></div>
+    </form>
+    <details className="github-account"><summary>Use your GitHub account</summary>
+      <GitHubAccess configured={githubConfigured} disabled={busy} onRepo={name => onChoose({ choice: 'repository', path: 'github.com/' + name })} />
+    </details>
   </div>
+}
+
+/** Beginner or Senior: the same preset the workbench settings offer, so it changes how Pabalu opens and explains projects. */
+export function LevelChoice({ value, disabled, onChange }: { value: PresetName; disabled: boolean; onChange: (value: PresetName) => void }) {
+  return <fieldset className="level-choice"><legend>Explain things for</legend>
+    <div>{(['beginner', 'senior'] as const).map(level => <button key={level} type="button" aria-pressed={value === level} disabled={disabled} onClick={() => onChange(level)}>
+      {level === 'beginner' ? 'Beginner' : 'Senior'}</button>)}</div>
+  </fieldset>
 }
 
 function projectLocation(project: SavedProject) {
@@ -82,31 +88,24 @@ export function ProjectLibrary({ projects, active, busy, onOpen, onRemove }: {
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
   const shown = projects.filter(project => (project.name + ' ' + projectLocation(project)).toLowerCase().includes(needle))
-  const views = { feature: 'Feature', map: 'System', structure: 'Structure', infrastructure: 'Infrastructure', pipeline: 'Pipeline', review: 'Review', database: 'Database', unknowns: 'Unknowns' }
   return <section className="projects-library" aria-labelledby="saved-projects">
-    <div className="projects-library-heading"><h2 id="saved-projects">Saved projects</h2>
+    <div className="projects-library-heading"><h2 id="saved-projects">Recent projects</h2>
       <label className="search-field"><Search aria-hidden /><input type="search" aria-label="Find a project" placeholder="Find a project" value={query} onChange={event => setQuery(event.currentTarget.value)} /></label>
     </div>
-    {!shown.length && <p className="library-empty">{projects.length ? 'No matching projects.' : 'Your saved projects will appear here after the first scan.'}</p>}
-    {!!shown.length && <table className="library-table"><thead><tr><th>Project</th><th>Last view</th><th>Scan</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
+    {!shown.length && projects.length > 0 && <p className="library-empty">No matching projects.</p>}
+    <ul className="project-cards">
       {shown.map(project => {
-        const Icon = project.source.kind === 'sample' ? Layers : project.source.kind === 'github' ? Globe : Folder
-        const lastView = project.resume?.title || (project.resume ? views[project.resume.view] : '—')
+        const meta = project.source.kind === 'folder' ? 'Local folder' : project.source.kind === 'github' ? 'GitHub · Read-only' : 'Bundled sample'
         const scan = project.hasSavedScan ? 'Saved scan' : 'Scan needed'
+        const stamp = project.hasSavedScan && project.scannedAt ? project.scannedAt : project.openedAt
         const open = () => onOpen(project.id, !project.hasSavedScan)
-        return <tr key={project.id} aria-current={project.id === active ? 'true' : undefined}
-          data-recent={!active && projects[0]?.id === project.id || undefined} onClick={event => {
-          if (!busy && !(event.target as HTMLElement).closest('button, [popover]')) open()
-        }}>
-          <td><button type="button" className="project-record-open" disabled={busy} onClick={open}
-            aria-label={project.name + ' · ' + (project.resume ? views[project.resume.view] + ' · ' : '') + lastView + ' · ' + scan}>
-            <Icon aria-hidden /><MiniSky name={project.name} /><span><strong>{project.name}</strong><small title={projectLocation(project)}>{project.source.kind === 'folder' ? 'Local folder'
-              : project.source.kind === 'github' ? 'GitHub repository · Read-only' : 'Bundled sample'}</small></span>
-          </button></td>
-          <td>{lastView}</td><td>{project.hasSavedScan ? <><span className="scan-state"><Save aria-hidden />Saved scan</span>
-            {project.scannedAt && <time dateTime={project.scannedAt}>{new Date(project.scannedAt).toLocaleString()}</time>}</>
-            : <span title="This project has no saved scan available.">Scan needed</span>}</td>
-          <td><div className="library-actions"><button disabled={busy} onClick={open} aria-label={project.hasSavedScan ? 'Reopen project' : 'Scan project'}>
+        return <li key={project.id} aria-current={project.id === active ? 'true' : undefined} data-recent={!active && projects[0]?.id === project.id || undefined}>
+          <button type="button" className="project-record-open" disabled={busy} onClick={open} aria-label={project.name + ' · ' + meta + ' · ' + scan}>
+            <MiniSky name={project.name} /><span><strong>{project.name}</strong>
+              <small title={projectLocation(project)}>{meta} · {scan}</small>
+              {stamp && <time dateTime={stamp}>{(project.hasSavedScan ? '' : 'Opened ') + new Date(stamp).toLocaleString()}</time>}</span>
+          </button>
+          <div className="library-actions"><button disabled={busy} onClick={open} aria-label={project.hasSavedScan ? 'Reopen project' : 'Scan project'}>
             {project.hasSavedScan ? <ArrowRight aria-hidden /> : 'Scan project'}</button>
             <button disabled={busy} aria-label={'Actions for ' + project.name} title="Project actions" popoverTarget={'actions-' + project.id}
               onClick={event => {
@@ -116,10 +115,12 @@ export function ProjectLibrary({ projects, active, busy, onOpen, onRemove }: {
                 panel.style.right = Math.max(8, window.innerWidth - rect.right) + 'px'
                 panel.style.top = Math.min(rect.bottom + 5, Math.max(8, window.innerHeight - 101)) + 'px'
               }}><Ellipsis aria-hidden /></button></div>
-            <div popover="auto" id={'actions-' + project.id} className="project-action-popover" aria-label="Project actions">
-              <button onClick={() => { document.getElementById('actions-' + project.id)?.hidePopover(); open() }}><ArrowRight aria-hidden />Open project</button>
-              <button onClick={() => { document.getElementById('actions-' + project.id)?.hidePopover(); setRemove(project) }}><Trash2 aria-hidden />Remove from library</button>
-            </div></td></tr>})}</tbody></table>}
+          <div popover="auto" id={'actions-' + project.id} className="project-action-popover" aria-label="Project actions">
+            <button onClick={() => { document.getElementById('actions-' + project.id)?.hidePopover(); open() }}><ArrowRight aria-hidden />Open project</button>
+            <button onClick={() => { document.getElementById('actions-' + project.id)?.hidePopover(); setRemove(project) }}><Trash2 aria-hidden />Remove from library</button>
+          </div></li>})}
+      {!needle && <li className="next-project"><span aria-hidden="true"><i /><i /><i /></span>Your next project will appear here as its own constellation.</li>}
+    </ul>
     <dialog ref={confirmation} className="project-remove-dialog" aria-labelledby="remove-title"
       onClose={() => { setRemove(undefined); invoker.current?.focus() }}>
       {remove && <><h2 id="remove-title">Remove {remove.name}?</h2>
