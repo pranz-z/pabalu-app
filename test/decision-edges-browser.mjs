@@ -51,10 +51,10 @@ const crosses = (a, b) => {
 }
 
 /** 'main' is the short Learn path; 'every' lists every call, which has decisions whose two outcomes both continue. */
-async function check(detail) {
-  const preferencesFile = join(home, 'preferences-' + detail + '.json')
-  await writeFile(preferencesFile, JSON.stringify({ ...defaults, preferences: { ...defaults.preferences, detail }, onboarded: true, guessOffered: true }))
-  const server = await openServer({ cwd: sample, sample, preferencesFile, userDir: join(home, 'user-' + detail), port: 0, assets: await loadAssets() })
+async function check(detail, opensOn = 'learn') {
+  const preferencesFile = join(home, 'preferences-' + detail + opensOn + '.json')
+  await writeFile(preferencesFile, JSON.stringify({ ...defaults, preferences: { ...defaults.preferences, detail, opensOn }, onboarded: true, guessOffered: true }))
+  const server = await openServer({ cwd: sample, sample, preferencesFile, userDir: join(home, 'user-' + detail + opensOn), port: 0, assets: await loadAssets() })
   try {
   const page = await browser.newPage({ viewport: { width: 1440, height: shots ? 1900 : 900 } })
   page.on('pageerror', error => errors.push(error.message))
@@ -62,16 +62,17 @@ async function check(detail) {
   await page.getByRole('button', { name: /Explore Pabalu itself|Try the (bundled )?sample/i }).first().click()
   await page.getByRole('navigation', { name: 'Project navigation' }).getByRole('button', { name: /Reserve seat/ }).click({ timeout: 30000 })
   await page.waitForSelector('.react-flow__node', { timeout: 60000 })
-  await page.waitForTimeout(800)
+  if (opensOn === 'design') await page.getByRole('button', { name: 'Design', exact: true }).first().click()
+  await page.waitForTimeout(1200)
   if (shots) {
-    await page.getByRole('region', { name: 'Feature flowchart' }).screenshot({ path: join(shots, 'reserve-seat-' + detail + '.png') })
+    await page.getByRole('region', { name: 'Feature flowchart' }).screenshot({ path: join(shots, 'reserve-seat-' + detail + '-' + opensOn + '.png') })
     // Each diamond with the lines under it, so the lines are readable at full size.
     const found = await page.locator('.react-flow__node:has(.node-card[data-shape=decision])').all()
     for (const [index, node] of found.entries()) {
       await node.scrollIntoViewIfNeeded().catch(() => {})
       const box = await node.boundingBox()
       if (!box || box.y + box.height + 200 > 1900 || box.y < 20) continue
-      await page.screenshot({ path: join(shots, detail + '-decision-' + (index + 1) + '.png'), fullPage: true, clip: { x: Math.max(0, box.x - 160), y: Math.max(0, box.y - 20), width: box.width + 320, height: box.height + 200 } })
+      await page.screenshot({ path: join(shots, detail + '-' + opensOn + '-decision-' + (index + 1) + '.png'), fullPage: true, clip: { x: Math.max(0, box.x - 160), y: Math.max(0, box.y - 20), width: box.width + 320, height: box.height + 200 } })
     }
   }
   const diamonds = (await read(page)).filter(diamond => diamond.out.length)
@@ -89,12 +90,12 @@ async function check(detail) {
   }
   assert.ok(branched > 0, 'at least one decision has two outcomes')
   assert.deepEqual(errors, [])
-  console.log('ok  ', detail + ':', diamonds.length, 'decision(s), ' + branched + ' with two outcomes: separate exits, right angles, no crossings')
+  console.log('ok  ', detail + '/' + opensOn + ':', diamonds.length, 'decision(s), ' + branched + ' with two outcomes: separate exits, right angles, no crossings')
   } finally { await server.close() }
 }
 
 try {
-  for (const detail of ['main', 'every']) await check(detail)
+  for (const [detail, opensOn] of [['main', 'learn'], ['every', 'learn'], ['every', 'design']]) await check(detail, opensOn)
   console.log('ALL PASSED')
 } finally {
   await browser.close()
