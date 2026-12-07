@@ -188,7 +188,7 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
   const focusArea = (view === 'map' || view === 'structure') && selection?.kind === 'group' ? selection.id : ''
   const planChanges = (view === 'map' && group) || view === 'structure' || view === 'infrastructure' || view === 'pipeline' ? actions.data?.changes : undefined
   const baseGraph = useMemo(() => {
-    if (view === 'feature' && feature) return editable ? designFlowGraph(feature) : routeDecisions(flowGraph(feature, settings.preferences.detail === 'main', dense, expanded))
+    if (view === 'feature' && feature) return editable ? designFlowGraph(feature) : flowGraph(feature, settings.preferences.detail === 'main', dense, expanded)
     if (view === 'map') return flow ? pageFlowGraph(flow, dense, planChanges) : group ? areaGraph(system, group, dense, planChanges) : systemGraph(system, focusArea, dense)
     if (view === 'pipeline' && facts.pipeline) return pipelineGraph(facts.pipeline, dense, planChanges)
     if (view === 'infrastructure' && facts.infrastructure) return infrastructureGraph(facts.infrastructure, dense, planChanges, (facts.stack ?? []).map(item => item.id))
@@ -197,7 +197,8 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
   }, [view, feature, settings.preferences.detail, dense, expanded, facts, system, group, flow, structure, openFolder, focusArea, planChanges, expandedModels, modelFocus, editable])
   const graph = useMemo(() => {
     const planned = baseGraph && editable ? withPlans(baseGraph, view, feature?.id, actions.data?.changes ?? [], actions.data?.layout[graphKey], modular) : baseGraph
-    return planned && markAiCards(planned, facts, view === 'structure' ? structure : view === 'map' ? system : undefined)
+    // Learn and Design both draw decisions: every outcome leaves its own tip, whichever graph the view was built from.
+    return planned && markAiCards(view === 'feature' && planned ? routeDecisions(planned) : planned, facts, view === 'structure' ? structure : view === 'map' ? system : undefined)
   }, [baseGraph, editable, view, feature?.id, actions.data, graphKey, facts, structure, system])
   const editorKind = view === 'feature' && featureMode !== 'steps' ? undefined : editorView(view, flow ? '' : group, !!flow)
   // A new page dropped in an open area starts with that area's address, so the plan shows up in the area it was dropped on.
