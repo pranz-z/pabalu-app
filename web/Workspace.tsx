@@ -21,6 +21,7 @@ import { Canvas, CanvasSession } from './Canvas.js'
 import { EditorShell } from './editor/EditorShell.js'
 import { editorView } from './editor/palette.js'
 import { areaGraph, databaseGraph, databaseHub, flowGraph, infrastructureGraph, markAiCards, pageFlowGraph, pipelineGraph, structureGraph, systemGraph, type Selection } from './graphs.js'
+import { routeDecisions } from './shapes.js'
 import { aiFindings, withAiFacts } from '../src/shared/ai-merge.js'
 import { AiFactDetails } from './AiFactDetails.js'
 import { useReview, ReviewDocument } from './Review.js'
@@ -187,7 +188,7 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
   const focusArea = (view === 'map' || view === 'structure') && selection?.kind === 'group' ? selection.id : ''
   const planChanges = (view === 'map' && group) || view === 'structure' || view === 'infrastructure' || view === 'pipeline' ? actions.data?.changes : undefined
   const baseGraph = useMemo(() => {
-    if (view === 'feature' && feature) return editable ? designFlowGraph(feature) : flowGraph(feature, settings.preferences.detail === 'main', dense, expanded)
+    if (view === 'feature' && feature) return editable ? designFlowGraph(feature) : routeDecisions(flowGraph(feature, settings.preferences.detail === 'main', dense, expanded))
     if (view === 'map') return flow ? pageFlowGraph(flow, dense, planChanges) : group ? areaGraph(system, group, dense, planChanges) : systemGraph(system, focusArea, dense)
     if (view === 'pipeline' && facts.pipeline) return pipelineGraph(facts.pipeline, dense, planChanges)
     if (view === 'infrastructure' && facts.infrastructure) return infrastructureGraph(facts.infrastructure, dense, planChanges, (facts.stack ?? []).map(item => item.id))

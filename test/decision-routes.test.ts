@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { routeDecision, type Box } from '../web/shapes.js'
+import { routeDecision, routeDecisions, type Box } from '../web/shapes.js'
 
 const diamond: Box = { x: 100, y: 0, width: 260, height: 100 } // tips: bottom (230,100), right (360,50), left (100,50)
 const box = (x: number, y: number, width = 200, height = 40): Box => ({ x, y, width, height })
@@ -55,8 +55,8 @@ describe('decision exits in a laid-out flowchart', () => {
     const { layout } = await import('../web/graphs.js')
     const card = (id: string, tone: string) => ({ id, data: { title: id, tone, selection: { kind: 'step', ids: [] } } as never })
     const edge = (id: string, source: string, target: string, label: string) => ({ id, source, target, label, type: 'routed' as const, data: { points: [] } })
-    const graph = layout([card('start', 'entry'), card('check', 'check'), card('next', 'read')],
-      [edge('0', 'start', 'check', ''), edge('1', 'check', 'next', 'false'), edge('2', 'check', 'next', 'true')], false, 'map')
+    const graph = routeDecisions(layout([card('start', 'entry'), card('check', 'check'), card('next', 'read')],
+      [edge('0', 'start', 'check', ''), edge('1', 'check', 'next', 'false'), edge('2', 'check', 'next', 'true')], false, 'map'))
     const [a, b] = graph.edges.filter(item => item.source === 'check').map(item => item.data!.points)
     expect(a[0]).not.toEqual(b[0])
     for (const points of [a, b]) expect(orthogonal(points)).toBe(true)

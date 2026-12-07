@@ -12,7 +12,7 @@ import { variablesFor } from '../src/engine/infrastructure/index.js'
 import type { Infrastructure, Pipeline } from '../src/shared/index.js'
 
 import type { DiagramSelection } from '../src/shared/local.js'
-import { decisionSize, decisionTextWidth, routeDecision, shapeInset, shapeOf, type Shape } from './shapes.js'
+import { decisionSize, decisionTextWidth, shapeInset, shapeOf, type Shape } from './shapes.js'
 export type Selection = DiagramSelection
 
 type Card = { title: string; shape?: Shape; ai?: 'checked' | 'outdated'; planned?: boolean; connectable?: boolean; movable?: boolean; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void
@@ -166,7 +166,6 @@ export function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[]
       y += Math.max(...row.map(node => node.height!)) + nodeGap
     }
   }
-  routeDecisions(nodes, edges)
   const left = Math.min(0, ...nodes.map(node => node.position.x), ...edges.flatMap(edge => edge.data?.points.map(point => point.x) ?? []))
   const right = Math.max(0, ...nodes.map(node => node.position.x + node.width!), ...edges.flatMap(edge => edge.data?.points.map(point => point.x) ?? []))
   const bottom = Math.max(0, ...nodes.map(node => node.position.y + node.height!))
@@ -197,19 +196,6 @@ export function layout(cards: { id: string; data: Card }[], edges: DiagramEdge[]
         : row && row.length > 1 ? 24 : center
       return { x, y: 32 - (top?.position.y ?? 0) * zoom, zoom }
     },
-  }
-}
-
-/** Every outcome of a diamond leaves from its own tip with right-angle lines and a label on its line. */
-function routeDecisions(nodes: DiagramNode[], edges: DiagramEdge[]) {
-  const byId = new Map(nodes.map(node => [node.id, node]))
-  const box = (node: DiagramNode) => ({ x: node.position.x, y: node.position.y, width: node.width!, height: node.height! })
-  for (const node of nodes) {
-    if (node.data.shape !== 'decision') continue
-    const out = edges.filter(edge => edge.source === node.id && byId.has(edge.target))
-    if (out.length < 2) continue
-    const routes = routeDecision(box(node), out.map(edge => ({ id: edge.target, box: box(byId.get(edge.target)!) })))
-    out.forEach((edge, index) => { edge.data = { ...edge.data, points: routes[index].points, x: routes[index].x, y: routes[index].y } })
   }
 }
 

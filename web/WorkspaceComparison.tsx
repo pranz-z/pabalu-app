@@ -6,6 +6,7 @@ import type { systemView } from '../src/shared/system.js'
 import { structureView } from '../src/explain/structure.js'
 import { Canvas } from './Canvas.js'
 import { areaGraph, databaseGraph, databaseHub, flowGraph, infrastructureGraph, pipelineGraph, structureGraph, systemGraph, type Selection } from './graphs.js'
+import { routeDecisions } from './shapes.js'
 
 const empty = new Set<string>()
 
@@ -18,7 +19,7 @@ export function WorkspaceComparison({ document, title, facts, system, group, mod
     switch (document.view) {
       case 'feature': {
         const feature = revealFeature && facts.features.find(item => item.id === document.featureId)
-        return feature ? flowGraph(feature, mainSteps, false, empty) : undefined
+        return feature ? routeDecisions(flowGraph(feature, mainSteps, false, empty)) : undefined
       }
       case 'database':
         return databaseGraph(facts, false, empty, model ?? databaseHub(facts))

@@ -1,3 +1,5 @@
+import type { DiagramEdge, DiagramNode } from './graphs.js'
+
 /**
  * Standard flowchart symbols for diagram boxes (ISO 5807 style, as in common flowchart symbol charts).
  * The shape only adds meaning; every box still says what it is in words, and unknowns keep their warning.
@@ -81,67 +83,56 @@ export interface Point { x: number; y: number }
 export interface Box { x: number; y: number; width: number; height: number }
 export interface Route { points: Point[]; /** Where the label sits: on one of the segments. */ x: number; y: number }
 
-const sideRoom = 28 // how far a line that goes round a box stays clear of it
-const minimumLabelRun = 40
-const minimumLeg = 24
-
-function labelSpot(points: Point[]) {
-  const runs = points.slice(1).map((point, index) => ({ from: points[index], to: point, length: Math.abs(point.x - points[index].x) + Math.abs(point.y - points[index].y) }))
-  const pick = runs[0].length >= minimumLabelRun ? runs[0] : runs.reduce((best, run) => run.length > best.length ? run : best)
-  return { x: (pick.from.x + pick.to.x) / 2, y: (pick.from.y + pick.to.y) / 2 }
-}
-
-const route = (points: Point[]): Route => {
-  const moved = points.filter((point, index) => index === 0 || point.x !== points[index - 1].x || point.y !== points[index - 1].y)
-  const clean = moved.filter((point, index) => index === 0 || index === moved.length - 1 ||
-    !((point.x === moved[index - 1].x && point.x === moved[index + 1].x) || (point.y === moved[index - 1].y && point.y === moved[index + 1].y)))
-  return { points: clean, ...labelSpot(clean) }
-}
-
 /** One route per target, in the order given. Two entries may name the same box (both outcomes lead to one next step). */
-export function routeDecision(diamond: Box, targets: { id: string; box: Box }[]): Route[] {
-  const cx = diamond.x + diamond.width / 2, cy = diamond.y + diamond.height / 2
-  const bottom: Point = { x: cx, y: diamond.y + diamond.height }
-  const tips = { left: { x: diamond.x, y: cy }, right: { x: diamond.x + diamond.width, y: cy } }
-  const centre = (box: Box) => box.x + box.width / 2
-  const below = (box: Box) => box.y >= bottom.y - 4
-  const offset = targets.map(({ box }) => centre(box) - cx)
-
-  // Which tip each outcome uses. The box nearest straight below takes the bottom tip; the rest go out a side.
-  const exit: ('bottom' | 'left' | 'right')[] = targets.map(() => 'right')
-  const low = targets.flatMap(({ box }, index) => below(box) ? [index] : [])
-  const apart = low.length === 2 && targets[low[0]].id !== targets[low[1]].id && offset[low[0]] * offset[low[1]] < 0 && low.every(index => Math.abs(offset[index]) > 20)
-  const main = apart ? undefined : low.reduce<number | undefined>((best, index) => best === undefined || Math.abs(offset[index]) < Math.abs(offset[best]) ? index : best, undefined)
-  targets.forEach((_, index) => { exit[index] = index === main ? 'bottom' : offset[index] < 0 ? 'left' : 'right' })
-  // Two outcomes can never share a tip: the second one on a side takes the other side.
-  const taken = new Set<string>()
-  exit.forEach((side, index) => {
-    if (side !== 'bottom' && taken.has(side)) exit[index] = side === 'left' ? 'right' : 'left'
-    taken.add(exit[index])
+export function routeDecision(d: Box, targets: { id: string; box: Box }[]): Route[] {
+  const cx = d.x + d.width / 2, cy = d.y + d.height / 2, base = d.y + d.height
+  const gap = (box: Box) => box.x + box.width / 2 - cx
+  const low = targets.flatMap(({ box }, i) => box.y >= base - 4 ? [i] : [])
+  // Boxes clearly on opposite sides use the left and right tips; otherwise the box nearest straight below takes the bottom tip.
+  const apart = low.length === 2 && targets[low[0]].id !== targets[low[1]].id && gap(targets[low[0]].box) * gap(targets[low[1]].box) < 0 &&
+    low.every(i => Math.abs(gap(targets[i].box)) > 20)
+  const main = apart ? -1 : low.reduce((best, i) => best < 0 || Math.abs(gap(targets[i].box)) < Math.abs(gap(targets[best].box)) ? i : best, -1)
+  const used: number[] = []
+  return targets.map(({ id, box }, i) => {
+    const mx = box.x + box.width / 2, my = box.y + box.height / 2
+    if (i === main) {
+      const turn = Math.round((base + box.y) / 2)
+      return mx === cx ? { points: [{ x: cx, y: base }, { x: mx, y: box.y }], x: cx, y: (base + box.y) / 2 }
+        : { points: [{ x: cx, y: base }, { x: cx, y: turn }, { x: mx, y: turn }, { x: mx, y: box.y }], x: (cx + mx) / 2, y: turn }
+    }
+    // Two outcomes never share a tip: the second one that wants a side takes the other.
+    let dir = gap(box) < 0 ? -1 : 1
+    if (used.includes(dir)) dir = -dir
+    used.push(dir)
+    const tx = dir > 0 ? d.x + d.width : d.x
+    if (main >= 0 && targets[main].id === id) {
+      // Back into the box the other outcome already reaches: round its side, into its side edge.
+      const out = dir > 0 ? Math.max(box.x + box.width, tx) + 28 : Math.min(box.x, tx) - 28
+      return { points: [{ x: tx, y: cy }, { x: out, y: cy }, { x: out, y: my }, { x: dir > 0 ? box.x + box.width : box.x, y: my }], x: out, y: (cy + my) / 2 }
+    }
+    if (box.y >= base - 4 || box.y > cy + 10) {
+      // Leave the tip a short way before turning, so a box just past the tip does not make a hook.
+      const x = Math.min(box.x + box.width - 12, Math.max(box.x + 12, dir > 0 ? Math.max(mx, tx + 24) : Math.min(mx, tx - 24)))
+      return { points: [{ x: tx, y: cy }, { x, y: cy }, { x, y: box.y }], x: Math.abs(x - tx) >= 40 ? (tx + x) / 2 : x, y: Math.abs(x - tx) >= 40 ? cy : (cy + box.y) / 2 }
+    }
+    const ex = dir > 0 ? box.x : box.x + box.width
+    const turn = Math.round((tx + ex) / 2)
+    return my === cy ? { points: [{ x: tx, y: cy }, { x: ex, y: my }], x: turn, y: cy }
+      : { points: [{ x: tx, y: cy }, { x: turn, y: cy }, { x: turn, y: my }, { x: ex, y: my }], x: (tx + turn) / 2, y: cy }
   })
+}
 
-  return targets.map(({ id, box }, index) => {
-    if (exit[index] === 'bottom') {
-      const end = { x: centre(box), y: box.y }
-      const mid = Math.round((bottom.y + end.y) / 2)
-      return route([bottom, { x: bottom.x, y: mid }, { x: end.x, y: mid }, end])
-    }
-    const dir = exit[index] === 'right' ? 1 : -1
-    const tip = tips[exit[index] as 'left' | 'right']
-    if (main !== undefined && index !== main && targets[main].id === id) {
-      // Back into the box the other outcome already reaches: round its side, into the side edge.
-      const out = dir > 0 ? Math.max(box.x + box.width, tip.x) + sideRoom : Math.min(box.x, tip.x) - sideRoom
-      const y = box.y + box.height / 2
-      return route([tip, { x: out, y: tip.y }, { x: out, y }, { x: dir > 0 ? box.x + box.width : box.x, y }])
-    }
-    if (below(box) || box.y > tip.y + 10) {
-      // Leave the tip at least a short way before turning, so a box just past the tip does not make a hook.
-      const leg = dir > 0 ? Math.max(centre(box), tip.x + minimumLeg) : Math.min(centre(box), tip.x - minimumLeg)
-      const x = Math.min(box.x + box.width - 12, Math.max(box.x + 12, leg))
-      return route([tip, { x, y: tip.y }, { x, y: box.y }])
-    }
-    const end = { x: dir > 0 ? box.x : box.x + box.width, y: box.y + box.height / 2 }
-    const mid = Math.round((tip.x + end.x) / 2)
-    return route([tip, { x: mid, y: tip.y }, { x: mid, y: end.y }, end])
-  })
+/** Every outcome of a diamond leaves from its own tip with right-angle lines and a label on its line. */
+export function routeDecisions<G extends { nodes: DiagramNode[]; edges: DiagramEdge[] }>(graph: G): G {
+  const { nodes, edges } = graph
+  const byId = new Map(nodes.map(node => [node.id, node]))
+  const box = (node: DiagramNode) => ({ x: node.position.x, y: node.position.y, width: node.width!, height: node.height! })
+  for (const node of nodes) {
+    if (node.data.shape !== 'decision') continue
+    const out = edges.filter(edge => edge.source === node.id && byId.has(edge.target))
+    if (out.length < 2) continue
+    const routes = routeDecision(box(node), out.map(edge => ({ id: edge.target, box: box(byId.get(edge.target)!) })))
+    out.forEach((edge, index) => { edge.data = { ...edge.data, points: routes[index].points, x: routes[index].x, y: routes[index].y } })
+  }
+  return graph
 }
