@@ -98,7 +98,7 @@ function RoutedEdge({ id, sourceX, sourceY, targetX, targetY, data, label, label
   return <>{explained && <defs><linearGradient id={glow} gradientUnits="userSpaceOnUse" x1={start.x} y1={start.y}
     x2={end.x === start.x && end.y === start.y ? end.x + 1 : end.x} y2={end.y}><BrandStops /></linearGradient></defs>}
     <BaseEdge id={id} path={path} markerEnd={markerEnd} style={explained || style} label={ends ? undefined : data?.answer ?? label}
-    labelShowBg={!data?.answer} labelStyle={labelStyle} labelBgStyle={labelBgStyle} labelX={data?.x} labelY={data?.y} />
+    labelShowBg labelStyle={labelStyle} labelBgStyle={labelBgStyle} labelX={data?.x} labelY={data?.y} />
     {ends && points.length > 1 && <g className="relation-ends" aria-label={String(label)}><title>{label}</title>{ends.map((value, index) => {
       const tip = index ? points.at(-1)! : points[0]
       const inner = index ? points.at(-2)! : points[1]
