@@ -1,6 +1,6 @@
 # Owner review of bundled sample facts
 
-37 AI-read facts, cited and checked for existence, not reviewed. Enter your verdict after comparing each claim with the surrounding source. The same fact can appear on several feature paths.
+36 AI-read facts, cited and checked for existence, not reviewed. Enter your verdict after comparing each claim with the surrounding source. The same fact can appear on several feature paths.
 
 | Fact ID | Kind | Claim | Source | Exact quote | Owner verdict |
 |---|---|---|---|---|---|
@@ -19,7 +19,6 @@
 | 9d3ff35c-a0fc-4660-8d11-1530d1d0d758 | fill | Creates an in-memory Dagre multigraph for diagram layout. | web/graphs.ts:100 | <code>const graph = new dagre.graphlib.Graph({ multigraph: true })</code> | |
 | d8bf2076-7165-4a8e-a82f-0f423d5aeedf | fill | Places a source handle at the bottom center of the diagram node using React Flow coordinates. | web/graphs.ts:119 | <code>{ type: 'source', position: Position.Bottom, x: width / 2, y: height, width: 0, height: 0 },</code> | |
 | 159a558f-07cf-49ec-abf9-ee75d779822c | fill | Parses supplied workflow text into a YAML document so the pipeline reader can inspect it. | src/engine/pipeline/index.ts:76 | <code>const parsed = parseDocument(text, { logLevel: 'silent' })</code> | |
-| cd81dbb4-1873-4421-a2aa-9d5add32b8a1 | fill | Starts the local scan worker with the resolved project root and memory limits. | src/server/scan.ts:38 | <code>const worker = new Worker(new URL('./scan-worker.js', import.meta.url), {</code> | |
 | 2b22ba80-96e8-43a5-a353-16de036cb2b2 | fill | Asks the filesystem for the canonical path; the fallback resolves the parent when the path does not yet exist. | src/store/files.ts:31 | <code>try { return await realpath(path) }</code> | |
 | 28fe0384-dd87-4336-88d2-b685e5e0f2b1 | fill | Builds the system diagram from the viewed scan and saved group labels. Further transitive effects were not verified. | src/mcp/index.ts:115<br>src/mcp/index.ts:118 | <code>server.registerTool('get_system', {</code><br><code>}, () =&gt; run(async () =&gt; labelled({ ...systemView((await viewed(true)).facts, await store.labels()) })))</code> | |
 | c426d10e-bb84-4a9c-a19c-77fd5a18cbcb | fill | Looks up the requested feature and converts its recorded flow into a sequence. Further transitive effects were not verified. | src/mcp/index.ts:119<br>src/mcp/index.ts:125 | <code>server.registerTool('get_sequence', {</code><br><code>return labelled({ ...featureSequence(feature) })</code> | |

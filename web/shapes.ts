@@ -1,3 +1,5 @@
+import type { DiagramEdge, DiagramNode } from './graphs.js'
+
 /**
  * Standard flowchart symbols for diagram boxes (ISO 5807 style, as in common flowchart symbol charts).
  * The shape only adds meaning; every box still says what it is in words, and unknowns keep their warning.
@@ -70,4 +72,67 @@ export function shapePath(shape: Shape, w: number, h: number): [string, string?]
     case 'annotation': return [`M${s + 10},${s}H${s}V${H}H${s + 10}`]
     default: return [`M${s},${s}H${W}V${H}H${s}Z`]
   }
+}
+
+/**
+ * Lines out of a decision diamond, drawn as in a textbook flowchart: every outcome leaves from its own tip
+ * (bottom, left or right), runs in straight segments with right-angle turns, and carries its label on the line.
+ * The graph layout (dagre) routes every edge from the bottom centre, which crosses the branches of a diamond.
+ */
+export interface Point { x: number; y: number }
+export interface Box { x: number; y: number; width: number; height: number }
+export interface Route { points: Point[]; /** Where the label sits: on one of the segments. */ x: number; y: number }
+
+/** One route per target, in the order given. Two entries may name the same box (both outcomes lead to one next step). */
+export function routeDecision(d: Box, targets: { id: string; box: Box }[]): Route[] {
+  const cx = d.x + d.width / 2, cy = d.y + d.height / 2, base = d.y + d.height
+  const gap = (box: Box) => box.x + box.width / 2 - cx
+  const low = targets.flatMap(({ box }, i) => box.y >= base - 4 ? [i] : [])
+  // Boxes clearly on opposite sides use the left and right tips; otherwise the box nearest straight below takes the bottom tip.
+  const apart = low.length === 2 && targets[low[0]].id !== targets[low[1]].id && gap(targets[low[0]].box) * gap(targets[low[1]].box) < 0 &&
+    low.every(i => Math.abs(gap(targets[i].box)) > 20)
+  const main = apart ? -1 : low.reduce((best, i) => best < 0 || Math.abs(gap(targets[i].box)) < Math.abs(gap(targets[best].box)) ? i : best, -1)
+  const used: number[] = []
+  return targets.map(({ id, box }, i) => {
+    const mx = box.x + box.width / 2, my = box.y + box.height / 2
+    if (i === main) {
+      const turn = Math.round((base + box.y) / 2)
+      return mx === cx ? { points: [{ x: cx, y: base }, { x: mx, y: box.y }], x: cx, y: (base + box.y) / 2 }
+        : { points: [{ x: cx, y: base }, { x: cx, y: turn }, { x: mx, y: turn }, { x: mx, y: box.y }], x: (cx + mx) / 2, y: turn }
+    }
+    // Two outcomes never share a tip: the second one that wants a side takes the other.
+    let dir = gap(box) < 0 ? -1 : 1
+    if (used.includes(dir)) dir = -dir
+    used.push(dir)
+    const tx = dir > 0 ? d.x + d.width : d.x
+    if (main >= 0 && targets[main].id === id) {
+      // Back into the box the other outcome already reaches: round its side, into its side edge.
+      const out = dir > 0 ? Math.max(box.x + box.width, tx) + 28 : Math.min(box.x, tx) - 28
+      return { points: [{ x: tx, y: cy }, { x: out, y: cy }, { x: out, y: my }, { x: dir > 0 ? box.x + box.width : box.x, y: my }], x: out, y: (cy + my) / 2 }
+    }
+    if (box.y >= base - 4 || box.y > cy + 10) {
+      // Leave the tip a short way before turning, so a box just past the tip does not make a hook.
+      const x = Math.min(box.x + box.width - 12, Math.max(box.x + 12, dir > 0 ? Math.max(mx, tx + 24) : Math.min(mx, tx - 24)))
+      return { points: [{ x: tx, y: cy }, { x, y: cy }, { x, y: box.y }], x: Math.abs(x - tx) >= 40 ? (tx + x) / 2 : x, y: Math.abs(x - tx) >= 40 ? cy : (cy + box.y) / 2 }
+    }
+    const ex = dir > 0 ? box.x : box.x + box.width
+    const turn = Math.round((tx + ex) / 2)
+    return my === cy ? { points: [{ x: tx, y: cy }, { x: ex, y: my }], x: turn, y: cy }
+      : { points: [{ x: tx, y: cy }, { x: turn, y: cy }, { x: turn, y: my }, { x: ex, y: my }], x: (tx + turn) / 2, y: cy }
+  })
+}
+
+/** Every outcome of a diamond leaves from its own tip with right-angle lines and a label on its line. */
+export function routeDecisions<G extends { nodes: DiagramNode[]; edges: DiagramEdge[] }>(graph: G): G {
+  const { nodes, edges } = graph
+  const byId = new Map(nodes.map(node => [node.id, node]))
+  const box = (node: DiagramNode) => ({ x: node.position.x, y: node.position.y, width: node.width!, height: node.height! })
+  for (const node of nodes) {
+    if (node.data.shape !== 'decision') continue
+    const out = edges.filter(edge => edge.source === node.id && byId.has(edge.target))
+    if (out.length < 2) continue
+    const routes = routeDecision(box(node), out.map(edge => ({ id: edge.target, box: box(byId.get(edge.target)!) })))
+    out.forEach((edge, index) => { edge.data = { ...edge.data, points: routes[index].points, x: routes[index].x, y: routes[index].y } })
+  }
+  return graph
 }

@@ -27,4 +27,4 @@ The installed source root is `resources/app/dist/examples/Pabalu/`. The cited fi
 
 The sibling `pabalu-scan.json` supplies parser facts. On first open and saved reopen, the server calls `attachAiFacts` on the sample root. It reads `.pabalu/ai-facts/`, checks targets against the parser and checks citation ranges against files on disk. Matching quotes and line hashes give a checked state. A changed range with a still-matching quote becomes outdated. Missing files or mismatched quotes become broken. The parser can also retire a fill that it has superseded. Source snippets in the saved scan are for display. They do not substitute for reading citation files. A cached GitHub project lacks its temporary checkout and does not take the self-sample path.
 
-37 AI-read facts, cited and checked for existence, not reviewed. See [the owner review sheet](sample-ai-facts-review.md).
+36 AI-read facts, cited and checked for existence, not reviewed. See [the owner review sheet](sample-ai-facts-review.md).
