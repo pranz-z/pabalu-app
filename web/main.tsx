@@ -7,10 +7,11 @@ import './workbench.css'
 import type { LocalState, ProjectResume, ProjectView, ScanStatus } from '../src/shared/local.js'
 import { visiblePartial } from './scanProgress.js'
 import { ScanScreen } from './ScanScreen.js'
-import { defaults, type Settings } from '../src/shared/preferences.js'
+import { defaults, preset, type PresetName, type Settings } from '../src/shared/preferences.js'
 import { api, ApiError, bootstrap, downloadExport, stayConnected } from './api.js'
-import { ProjectLibrary, ProjectPicker, type ProjectChoice } from './Onboarding.js'
-import { defaultAppearance } from '../src/shared/appearance.js'
+import { LevelChoice, ProjectLibrary, ProjectPicker, type ProjectChoice } from './Onboarding.js'
+import { chromeInk, defaultAppearance, safeColors } from '../src/shared/appearance.js'
+import { libraryDay } from './libraryDay.js'
 import { AppearanceProvider, useAppearance } from './appearance.js'
 import { WorkspaceBrand } from './WorkspaceBrand.js'
 import { ConnectAgent } from './ConnectAgent.js'
@@ -125,6 +126,15 @@ function LocalApp() {
     return { ...readyProject, library: { ...readyProject.library, resume: { ...readyProject.library.resume, ...carried } } }
   }, [readyProject])
   const library = !!state && (picking || state.scan.phase === 'idle' || state.scan.phase === 'error')
+  const day = library ? libraryDay(appearance.theme) : undefined
+  // The title bar's buttons follow the bar they sit on: ink on the day paper here, the theme's own ink elsewhere.
+  useEffect(() => {
+    if (!desktop?.integratedTitleBar || !day) return
+    desktop.setCaptionInk(day.ink)
+    const colors = safeColors(appearance.theme.colors)
+    const dark = parseInt(colors.surface.slice(1, 3), 16) + parseInt(colors.surface.slice(3, 5), 16) + parseInt(colors.surface.slice(5, 7), 16) < 384
+    return () => desktop?.setCaptionInk(chromeInk(appearance.theme.material, colors, dark ? 'dark' : 'light'))
+  }, [day?.ink, appearance.theme])
   const workspace = !library && (state?.scan.phase === 'scanning' && !!partial) || !library && state?.scan.phase === 'ready' && (state.scan.project.folder?.supported !== false || !!state.scan.project.sampleEdition)
   const notices = <>
     {error && <p className="app-message warning" role="alert">{error}</p>}
@@ -134,18 +144,22 @@ function LocalApp() {
   if (!state) content = <main className="setup"><h1>Pabalu</h1>
     {!error ? <p role="status">Connecting to the local server…</p> : <button onClick={() => setRefresh(refresh + 1)}>Try again</button>}
   </main>
-  else if (picking || state.scan.phase === 'idle' || state.scan.phase === 'error') content = <div className="library-shell">
+  else if (picking || state.scan.phase === 'idle' || state.scan.phase === 'error') content = <div className="library-shell" data-day={day ? '' : undefined} style={day?.style}>
     <header className="library-chrome"><WorkspaceBrand /><span><Folder aria-hidden /> Projects</span>
       {(state.scan.phase === 'ready' || state.scan.phase === 'scanning') && <button onClick={() => setPicking(false)}>Back to project</button>}
       <button onClick={() => setConnecting(true)}><Plug aria-hidden /> Connect AI agent</button>
       <button onClick={() => appearance.setOpen(true)}><SlidersHorizontal aria-hidden /> Settings</button>
     </header>
     {notices}
-    <main className="projects-page">
-    <div className="projects-heading">{state.projects?.length ? <div><h1>Projects</h1><p>Open a saved workspace or scan a new project.</p></div>
-      : <div><h1>See how your code fits together.</h1><p>Open a project and Pabalu draws its features, routes and database as diagrams, with a plain explanation for every step.</p></div>}
+    <main className="projects-page library-board">
+    <section className="library-intro">
+      <h1>See how your code fits together.</h1>
+      <p className="lead">Open a project and Pabalu draws its features, routes and database as diagrams, with a plain explanation for every step.</p>
       <ProjectPicker folder={state.folder} githubConfigured={state.githubConfigured} busy={busy} onChoose={choice => void perform(() => choose(choice))} />
-    </div>
+      <LevelChoice value={state.settings.preferences.preset} disabled={busy}
+        onChange={(level: PresetName) => void perform(() => save({ ...state.settings, preferences: preset(level) }), 'Settings saved.')} />
+    </section>
+    <div className="library-recent">
     {state.scan.phase === 'error' && <p className="warning" role="alert">{state.scan.message}</p>}
     {state.libraryUnavailable && <p className="warning" role="status">Saved projects are unavailable. Check the per-user preferences folder.</p>}
     <ProjectLibrary projects={state.projects ?? []} active={state.scan.phase === 'ready' ? state.scan.project.library?.id : undefined} busy={busy}
@@ -165,6 +179,7 @@ function LocalApp() {
     <p className="muted library-note">No AI needed to read your diagrams. Use Connect AI agent in the top bar if you want an agent to see the changes you plan.</p>
     <button className="sample-link text-button" disabled={busy} onClick={() => void perform(() => choose({ choice: 'sample' }))}>Explore Pabalu itself <ArrowRight aria-hidden /></button>
     <p className="muted">37 AI-read facts, cited and checked for existence, not reviewed.</p>
+    </div>
   </main><footer className="workspace-status"><Folder aria-hidden /> Local project library</footer></div>
   else if (state.scan.phase === 'scanning' && partial) {
     carryFor.current = partial.project.name
