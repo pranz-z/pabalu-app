@@ -668,6 +668,7 @@
 /* ===== Library board: two columns on paper, recent projects as cards. ===== */
 .library-shell[data-day] { background-color: var(--canvas); background-image: radial-gradient(color-mix(in srgb, var(--grid) 100%, var(--ink) 6%) 1.2px, transparent 1.6px); background-size: 28px 28px; color: var(--ink);
   --chrome: var(--panel); --chrome-ink: var(--ink); --chrome-control: var(--panel); --chrome-border: var(--grid); --chrome-muted: var(--muted); --chrome-active: var(--accent); --chrome-on-active: var(--on-accent); }
+.library-shell[data-day] .mini-sky { --sky-line: #7fa0ff; }
 .library-shell[data-day] .library-chrome { border-bottom: 1px solid var(--grid); }
 .library-shell[data-day] .workspace-status { background: var(--panel); color: var(--muted); border-top: 1px solid var(--grid); }
 .library-shell .projects-page.library-board { width: min(100%, 1200px); box-sizing: border-box; margin: 0 auto; flex: 1; padding: clamp(32px, 8vh, 72px) 32px 48px;
