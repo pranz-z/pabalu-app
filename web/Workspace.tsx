@@ -877,14 +877,14 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
           {appearance.update && <section className="full-panel"><h2>Appearance</h2><button onClick={() => appearance.setOpen(true)}><Palette aria-hidden /> Customize</button></section>}
           {onExport && <section className="full-panel"><h2>Export</h2><p>The HTML file contains code from this project and works offline.{project.aiFacts?.length ? ' This export also contains AI-read claims, labelled as such.' : ''}</p>
             <button disabled={saving} onClick={onExport}>Download HTML</button></section>}</> :
-        view === 'review' ? <div className="workspace-document-area"><div className="diagram-column">{documentHeader}<ReviewDocument state={review} open={e=>{
+        view === 'review' ? <div className="workspace-document-area"><div className="diagram-column">{documentHeader}<div className="document-surface"><ReviewDocument state={review} open={e=>{
           if (e.feature) { navigate('feature',e.feature); setFeatureMode('steps'); if(e.node) { setSelection({kind:'step',ids:[e.node]}); setSupportingId(e.node) } }
           else if(e.model) { navigate('database'); setModelFocus(e.model); setSelection({kind:'model',id:e.model}) }
           else if(e.variable) { navigate('infrastructure'); const service=facts.infrastructure?.variables.find(v=>v.name===e.variable)?.service
             setSelection({kind:'infra',id:service==='database'?'database:'+(facts.infrastructure?.database[0]?.id??'none'):service?'service:'+service:'app'}) }
           else { navigate('pipeline'); setSelection({kind:'pipeline',id:'script:test'}) }
           setDiagnostic(e); showInspector()
-        }}/></div></div> :
+        }}/></div></div></div> :
         view === 'unknowns' ? findingsPanel :
           <div className={'workspace-document-area' + (split ? ' has-comparison' : '')}>
           <CanvasSession.Provider value={modular ? canvasSession(viewportKey) : undefined}><div className="diagram-layout">
