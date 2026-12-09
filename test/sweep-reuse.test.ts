@@ -43,4 +43,5 @@ test('reuse gives the same capability answers as a fresh search, including at th
   }
   expect(answers(chain, 30_000, true).stats.skipped).toBeGreaterThan(0)
   expect(answers(chain, 200, true).stats.reruns).toBeGreaterThan(0)
-})
+// Twelve full searches over a large project take about 16 s alone (14 s when this test was added) and more when the whole suite runs in parallel.
+}, 90_000)
