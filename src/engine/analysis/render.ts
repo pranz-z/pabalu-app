@@ -80,7 +80,7 @@ export function renderResult(walk: Walker, frame: Frame, site: Node, active: Rea
     if (target.kind === 'external' && target.name === 'default' && /^next\/(?:link|image)(?:\.js)?$/.test(target.module ?? '')) {
       const prop = element.props.get('children')
       if (element.open && !element.children.length) {
-        walk.report(element.site, 'Presentation wrapper may receive unresolved server children', path)
+        walk.report(element.site, 'render.server-component', 'Presentation wrapper may receive unresolved server children', path)
       }
       return children(element.children.length ? element.children : prop ? [prop] : [], path)
     }
@@ -90,7 +90,7 @@ export function renderResult(walk: Walker, frame: Frame, site: Node, active: Rea
       return branches.flatMap(next => children(element.children, next))
     }
     if (target.kind !== 'fn') {
-      walk.report(element.site, 'Unresolved server component may reach additional database effects', path)
+      walk.report(element.site, 'render.server-component', 'Unresolved server component may reach additional database effects', path)
       return [settle(path, external)]
     }
     const props = new Map(element.props)
@@ -100,11 +100,11 @@ export function renderResult(walk: Walker, frame: Frame, site: Node, active: Rea
     }
     if (directive(target.node.getSourceFile(), 'use client')) return children([...props.values()], path)
     if (active.has(target.node) || active.size >= 25) {
-      walk.report(element.site, 'Server component render reached its recursion limit', path)
+      walk.report(element.site, 'render.server-component', 'Server component render reached its recursion limit', path)
       return [settle(path, external)]
     }
     if (element.open) {
-      walk.report(element.site, 'Server component receives unresolved spread props', path)
+      walk.report(element.site, 'render.server-component', 'Server component receives unresolved spread props', path)
       return [settle(path, external)]
     }
     const nested = new Set([...active, target.node])

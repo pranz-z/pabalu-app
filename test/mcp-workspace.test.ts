@@ -169,6 +169,9 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
     const parserView = (await call('get_feature',{id:parserId})).structuredContent as {feature:{unknowns:{file:string;line:number;reason:string}[]}}
     const unknown = parserView.feature.unknowns.find(u => u.file === routeFile && u.line === 5)!
     expect(unknown).toBeDefined()
+    const byCause = (await call('get_map')).structuredContent as {unknowns:{cause:string}[];causes:{cause:string;title:string;unknowns:number;places:number}[]}
+    expect(byCause.causes.reduce((total, item) => total + item.unknowns, 0)).toBe(byCause.unknowns.length)
+    expect(byCause.causes[0]).toMatchObject({ cause: byCause.unknowns[0]!.cause, title: expect.any(String), places: expect.any(Number) })
     const added = (await call('add_ai_facts',{facts:[
       {kind:'fill',unknown,text:'Calls the notification provider',citations:[{file:routeFile,line:5,quote:'await notify()'}]},
       {kind:'feature',name:'archive',method:'POST',route:'/archive',citations:[{file:aiFile,line:1,quote:'def archive():'}],

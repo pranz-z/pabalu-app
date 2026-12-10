@@ -1,3 +1,4 @@
+import type { CauseCode } from '../../shared/causes.js'
 import { createHash } from 'node:crypto'
 import type { Diagnostic, Feature, FlowNode, Location, Model, Write } from '../../shared/index.js'
 import { classBody, identifier, inert, literal, method, moduleInfo, resolveClass, split, text, tokenize, type PhpFile, type Token } from './php.js'
@@ -82,8 +83,8 @@ export function scanLaravel(files: ReadonlyMap<string, string>, diagnostics: Dia
         if (predecessor !== undefined) feature.edges.push({ from:predecessor, to:id })
         predecessor = id
       }
-      function unknown(site: Location, reason: string, dataReach?: true) {
-        feature.unknowns.push({ ...site, reason, ...(dataReach && {dataReach}) })
+      function unknown(site: Location, cause: CauseCode, reason: string, dataReach?: true) {
+        feature.unknowns.push({ ...site, reason, ...(dataReach && {dataReach}), cause })
         add('unknown', reason, site)
       }
       add('entry', verb + ' ' + path, at)
@@ -92,17 +93,17 @@ export function scanLaravel(files: ReadonlyMap<string, string>, diagnostics: Dia
       symbolHashes[id] = digest([files.get(file.path), origin && files.get(origin.file.path), schemaDigest,
         modelDigest])
       if (!origin || !body) {
-        unknown(at, 'Pabalu could not resolve the Laravel controller method')
+        unknown(at, 'laravel.controller', 'Pabalu could not resolve the Laravel controller method')
         continue
       }
-      if (route.hasMiddleware) unknown(at, 'Laravel route middleware may add backend effects')
+      if (route.hasMiddleware) unknown(at, 'laravel.framework', 'Laravel route middleware may add backend effects')
       if (method(origin.members, '__construct')) {
-        unknown({ file:origin.file.path, line:body.line }, 'Laravel controller construction may add backend effects')
+        unknown({ file:origin.file.path, line:body.line }, 'laravel.framework', 'Laravel controller construction may add backend effects')
       }
       if (body.params.some(token => {
         const name = resolveClass(origin.file, token.text)
         return name !== undefined && (byClass.has(name) || name.startsWith('App\\Models\\'))
-      })) unknown({ file:origin.file.path, line:body.line }, 'Laravel model binding or dependency injection may add backend effects')
+      })) unknown({ file:origin.file.path, line:body.line }, 'laravel.framework', 'Laravel model binding or dependency injection may add backend effects')
       for (const statement of split(body.body, ';').filter(item => item.length)) {
         const site = { file:origin.file.path, line:statement[0].line }
         const returns = statement[0].text === 'return'
@@ -110,11 +111,11 @@ export function scanLaravel(files: ReadonlyMap<string, string>, diagnostics: Dia
           /^\$\w+$/.test(statement[0].text) && statement[1]?.text === '=' ? statement.slice(2) : statement
         const query = readQuery(origin.file, expression, eloquent)
         if (!query) {
-          if (!inert(expression)) unknown(site, 'Pabalu could not resolve this Laravel controller statement')
+          if (!inert(expression)) unknown(site, 'laravel.controller', 'Pabalu could not resolve this Laravel controller statement')
         } else {
           const model = labels.get(query.table)
           if (!model || incomplete || unreadableMigration) {
-            unknown(site, 'Pabalu could not verify this Laravel table in the migration catalog', true)
+            unknown(site, 'laravel.table', 'Pabalu could not verify this Laravel table in the migration catalog', true)
           } else if (query.op === 'select') {
             if (!feature.reads.includes(model)) feature.reads.push(model)
             add('read', model + '.select', site, { model, op:query.op })

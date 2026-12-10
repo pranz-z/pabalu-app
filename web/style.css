@@ -167,9 +167,10 @@ input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; m
 .learn-mobile-story { display: none; }
 .first-mode { padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--panel); }
 .first-mode p { margin: 0 0 8px; }
-.feature-findings { margin: 16px 0; }
-.feature-findings h3 { margin: 0; }
-.feature-findings h3 .count { margin-inline-start: 6px; color: var(--muted); }
+.cause { border-bottom: 1px solid var(--border); padding: 8px 0; }
+.cause summary { cursor: pointer; }
+.cause-title { font-weight: 600; margin-inline-end: 8px; }
+.cause:last-of-type { margin-bottom: 16px; }
 .setup.projects-page { max-width: 720px; }
 .projects-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .projects-library { margin: 24px 0; }

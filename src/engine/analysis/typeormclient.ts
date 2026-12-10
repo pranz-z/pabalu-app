@@ -1,3 +1,4 @@
+import type { CauseCode } from '../../shared/causes.js'
 import type { Node } from 'ts-morph'
 import { location } from '../project/compiler.js'
 import { typeormFactory, typeormHelper } from '../project/stack.js'
@@ -35,7 +36,7 @@ export function typeormConstruct(walk: Walker, target: Extract<Value, { kind: 'e
   const factory = typeormFactory(target.module, target.name, construct)
   if (!factory) return
   walk.covered.add(site)
-  if (args.some(arg => capabilities(arg, frame))) walk.reportData(site, 'TypeORM options may use another data capability', frame)
+  if (args.some(arg => capabilities(arg, frame))) walk.reportData(site, 'client.escapes', 'TypeORM options may use another data capability', frame)
   const source: Orm = { kind: 'typeorm', role: factory === 'source' ? 'source' : 'manager' }
   return [factory === 'connection' ? asPromise(frame, { ...source, role: 'source' }) : settle(frame, source)]
 }
@@ -120,15 +121,15 @@ function extraReads(walk: Walker, entity: string, options: Value | undefined, si
   const [one] = options ? alternatives(options) : []
   if (one?.kind === 'object') {
     const given = properties(one, frame)
-    if (given.has('join')) walk.reportData(site, "Pabalu doesn't follow the TypeORM join option", frame)
+    if (given.has('join')) walk.reportData(site, 'typeorm.call', "Pabalu doesn't follow the TypeORM join option", frame)
     const wanted = given.get('relations')
     if (wanted) {
       const paths = relationPaths(wanted, frame)
-      if (!paths) walk.reportData(site, "Pabalu couldn't resolve the TypeORM relations", frame)
+      if (!paths) walk.reportData(site, 'typeorm.call', "Pabalu couldn't resolve the TypeORM relations", frame)
       else for (const path of paths) {
         const reached = reachedBy(walk, entity, path)
         if (reached) reached.forEach(model => models.add(model))
-        else walk.reportData(site, 'TypeORM relation ' + path + " isn't on " + entity, frame)
+        else walk.reportData(site, 'typeorm.entity', 'TypeORM relation ' + path + " isn't on " + entity, frame)
       }
     }
     for (const key of whereKeys(given.get('where'), frame)) {
@@ -136,7 +137,7 @@ function extraReads(walk: Walker, entity: string, options: Value | undefined, si
       if (link) models.add(link.to)
     }
   } else if (options && !(one?.kind === 'primitive' || one?.kind === 'external' || !one)) {
-    walk.reportData(site, "Pabalu couldn't resolve the TypeORM find options", frame)
+    walk.reportData(site, 'typeorm.call', "Pabalu couldn't resolve the TypeORM find options", frame)
   }
   // Eager relations load for every entity a find brings in, not just the first.
   for (const model of [...models]) eager(model)
@@ -161,8 +162,8 @@ function record(walk: Walker, models: { read?: string[]; write?: { model: string
   return returned === 'promise' ? paths.map(path => settle({ ...path, kind: 'next' }, promise(path, external, path.kind === 'throw'))) : paths
 }
 
-function unknown(walk: Walker, reason: string, site: Node, frame: Frame): Frame[] {
-  walk.reportData(site, reason, frame)
+function unknown(walk: Walker, cause: CauseCode, reason: string, site: Node, frame: Frame): Frame[] {
+  walk.reportData(site, cause, reason, frame)
   return [asPromise(frame, external)]
 }
 
@@ -170,7 +171,7 @@ function effects(walk: Walker, entity: string, method: string, site: Node, frame
   const byWhere = /By$/.test(method)
   const catalog = walk.context.typeorm!
   const cascade = catalog.links.some(link => link.from === entity && link.cascade)
-  if (cascade && (method in writes) && method !== 'delete' && method !== 'update') walk.reportData(site, cascadeReason, frame)
+  if (cascade && (method in writes) && method !== 'delete' && method !== 'update') walk.reportData(site, 'typeorm.cascade', cascadeReason, frame)
   if (reads.has(method)) return record(walk, { read: [entity, ...extraReads(walk, entity, options, site, frame, byWhere)] }, site, frame, 'promise')
   const op = writes[method]
   const removes = op === 'delete'
@@ -181,33 +182,33 @@ function effects(walk: Walker, entity: string, method: string, site: Node, frame
 export function typeormCall(walk: Walker, base: Orm, method: string, args: Value[], site: Node, frame: Frame, observe: boolean): Frame[] {
   walk.covered.add(site)
   walk.usedTypeorm = true
-  if (!walk.context.typeorm) return unknown(walk, 'No TypeORM entities were found, so Pabalu cannot check table effects', site, frame)
+  if (!walk.context.typeorm) return unknown(walk, 'typeorm.no-entities', 'No TypeORM entities were found, so Pabalu cannot check table effects', site, frame)
   if (base.role === 'qb') return builderCall(walk, base, method, args, site, frame)
-  if (method === 'query') { walk.rawSqlCovered.add(site); return unknown(walk, "Pabalu doesn't follow TypeORM raw SQL", site, frame) }
+  if (method === 'query') { walk.rawSqlCovered.add(site); return unknown(walk, 'typeorm.raw-sql', "Pabalu doesn't follow TypeORM raw SQL", site, frame) }
   if (method === 'createQueryBuilder') return createBuilder(walk, base, args, site, frame)
   if (method === 'getRepository' || method === 'getCustomRepository') {
     return walk.dispatch(site, args[0] ?? external, frame, (item, path) => {
       const entity = entityOf(walk, item)
-      if (!entity) return unknown(walk, "Pabalu couldn't resolve the TypeORM entity", site, path)
+      if (!entity) return unknown(walk, 'typeorm.entity', "Pabalu couldn't resolve the TypeORM entity", site, path)
       return [settle(path, { kind: 'typeorm', role: 'repo', entity })]
     })
   }
   if (method === 'transaction') {
     const body = args.find(arg => alternatives(arg).every(item => item.kind === 'fn'))
-    if (!body) return unknown(walk, "Pabalu couldn't resolve the TypeORM transaction body", site, frame)
+    if (!body) return unknown(walk, 'typeorm.call', "Pabalu couldn't resolve the TypeORM transaction body", site, frame)
     return walk.invoke(body, [{ kind: 'typeorm', role: 'manager' }], site, frame, observe).map(path => settle({ ...path, kind: path.kind === 'throw' ? 'throw' : 'next' }, promise(path, path.value, path.kind === 'throw')))
   }
   if (method === 'initialize') return [asPromise(frame, base)]
   if (harmless.has(method)) return [settle(frame, method === 'create' || method === 'merge' || method === 'preload' ? data : external)]
   if (!(method in writes) && !reads.has(method)) {
-    return unknown(walk, 'Unresolved TypeORM method may read or write data', site, frame)
+    return unknown(walk, 'typeorm.call', 'Unresolved TypeORM method may read or write data', site, frame)
   }
-  if (hasFunction(args)) walk.reportData(site, callbackReason, frame)
+  if (hasFunction(args)) walk.reportData(site, 'typeorm.callbacks', callbackReason, frame)
   if (base.role === 'repo') return effects(walk, base.entity!, method, site, frame, optionsArg(args, method))
   // A manager (or data source) names the entity in its first argument.
   return walk.dispatch(site, args[0] ?? external, frame, (item, path) => {
     const entity = entityOf(walk, item)
-    if (!entity) return unknown(walk, "Pabalu couldn't resolve the TypeORM entity", site, path)
+    if (!entity) return unknown(walk, 'typeorm.entity', "Pabalu couldn't resolve the TypeORM entity", site, path)
     return effects(walk, entity, method, site, path, optionsArg(args.slice(1), method))
   })
 }
@@ -226,7 +227,7 @@ function createBuilder(walk: Walker, base: Orm, args: Value[], site: Node, frame
   if (!args.length) return [settle(frame, builder(undefined, {}, 'unset'))]
   return walk.dispatch(site, args[0], frame, (item, path) => {
     const entity = entityOf(walk, item)
-    if (!entity) return unknown(walk, "Pabalu couldn't resolve the TypeORM entity", site, path)
+    if (!entity) return unknown(walk, 'typeorm.entity', "Pabalu couldn't resolve the TypeORM entity", site, path)
     const alias = aliasOf(args[1])
     return [settle(path, builder(entity, alias ? { [alias]: entity } : {}, 'select'))]
   })
@@ -240,10 +241,10 @@ function aliasOf(value: Value | undefined): string | undefined {
 function builderCall(walk: Walker, base: Orm, method: string, args: Value[], site: Node, frame: Frame): Frame[] {
   const qb = base.qb!
   const next = (change: Partial<Builder>): Frame[] => [settle(frame, { ...base, qb: { ...qb, ...change } })]
-  if (hasFunction(args)) { walk.reportData(site, callbackReason, frame) }
+  if (hasFunction(args)) { walk.reportData(site, 'typeorm.callbacks', callbackReason, frame) }
   if (executors.has(method)) {
     const main = qb.main
-    if (!main || qb.mode === 'unset') return unknown(walk, "Pabalu couldn't resolve the TypeORM query builder's entity", site, frame)
+    if (!main || qb.mode === 'unset') return unknown(walk, 'typeorm.entity', "Pabalu couldn't resolve the TypeORM query builder's entity", site, frame)
     if (qb.mode === 'select') return record(walk, { read: [main, ...qb.joined] }, site, frame, 'promise')
     if (qb.mode === 'insert') return record(walk, { write: [{ model: main, op: qb.upsert ? 'upsert' : 'create' }] }, site, frame, 'promise')
     if (qb.mode === 'update') return record(walk, { write: [{ model: main, op: 'update' }] }, site, frame, 'promise')
@@ -253,7 +254,7 @@ function builderCall(walk: Walker, base: Orm, method: string, args: Value[], sit
     if (method === 'from') {
       return walk.dispatch(site, args[0] ?? external, frame, (item, path) => {
         const entity = entityOf(walk, item)
-        if (!entity) return unknown(walk, "Pabalu couldn't resolve the TypeORM entity", site, path)
+        if (!entity) return unknown(walk, 'typeorm.entity', "Pabalu couldn't resolve the TypeORM entity", site, path)
         const alias = aliasOf(args[1])
         return [settle(path, { ...base, qb: { ...qb, main: entity, aliases: { ...qb.aliases, ...(alias && { [alias]: entity }) }, mode: qb.mode === 'unset' ? 'select' : qb.mode } })]
       })
@@ -273,14 +274,14 @@ function builderCall(walk: Walker, base: Orm, method: string, args: Value[], sit
   if (method === 'into') {
     return walk.dispatch(site, args[0] ?? external, frame, (item, path) => {
       const entity = entityOf(walk, item)
-      return entity ? [settle(path, { ...base, qb: { ...qb, main: entity } })] : unknown(walk, "Pabalu couldn't resolve the TypeORM entity", site, path)
+      return entity ? [settle(path, { ...base, qb: { ...qb, main: entity } })] : unknown(walk, 'typeorm.entity', "Pabalu couldn't resolve the TypeORM entity", site, path)
     })
   }
   if (method === 'orUpdate') return next({ upsert: true })
   if (joins.has(method)) return joinOf(walk, base, args, site, frame)
   if (chain.has(method)) return next({})
   if (quiet.has(method)) return [settle(frame, method === 'clone' ? base : data)]
-  return unknown(walk, 'Unresolved TypeORM query builder method may read or write data', site, frame)
+  return unknown(walk, 'typeorm.call', 'Unresolved TypeORM query builder method may read or write data', site, frame)
 }
 
 /** `leftJoin('u.posts', 'p')` follows the relation from an alias; `leftJoin(Post, 'p', 'condition')` names the entity. */
@@ -294,6 +295,6 @@ function joinOf(walk: Walker, base: Orm, args: Value[], site: Node, frame: Frame
     const origin = qb.aliases[from]
     entity = origin ? walk.context.typeorm?.links.find(link => link.from === origin && link.field === field)?.to : undefined
   } else entity = entityOf(walk, args[0])
-  if (!entity) return unknown(walk, "Pabalu couldn't resolve the TypeORM join", site, frame)
+  if (!entity) return unknown(walk, 'typeorm.entity', "Pabalu couldn't resolve the TypeORM join", site, frame)
   return [settle(frame, { ...base, qb: { ...qb, aliases: { ...qb.aliases, ...(alias && { [alias]: entity }) }, joined: [...qb.joined, entity] } })]
 }

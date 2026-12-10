@@ -91,7 +91,7 @@ export function resolveDeclaration(walk: Walker, node: Node, frame: Frame): Fram
   if (Node.isSourceFile(node)) return [settle(frame, { kind: 'namespace', node })]
   if (Node.isExportAssignment(node)) return walk.eval(node.getExpression(), frame)
   if (walk.active.has(node) || walk.active.size >= 45) {
-    walk.report(node, 'Recursive binding may reach additional effects', frame)
+    walk.report(node, 'code.unsupported', 'Recursive binding may reach additional effects', frame)
     return [settle(frame, unknown)]
   }
   const init = Node.isVariableDeclaration(node) || Node.isParameterDeclaration(node) || Node.isPropertyDeclaration(node)
@@ -207,11 +207,11 @@ export function assign(walk: Walker, target: Node, value: Value, frame: Frame, r
   if (Node.isIdentifier(target)) {
     const decl = references(target)[0]
     if (decl) frame.env.set(decl, value)
-    else walk.report(target, 'Assignment to an unresolved binding may escape a Prisma effect', frame)
+    else walk.report(target, 'assign.dynamic', 'Assignment to an unresolved binding may escape a Prisma effect', frame)
     return [settle(frame, value)]
   }
   if (!Node.isPropertyAccessExpression(target) && !Node.isElementAccessExpression(target)) {
-    walk.report(target, 'Unresolved assignment target', frame)
+    walk.report(target, 'assign.dynamic', 'Unresolved assignment target', frame)
     return [settle(frame, value)]
   }
   const keyNode = Node.isElementAccessExpression(target) ? target.getArgumentExpression() : undefined
@@ -245,9 +245,9 @@ function writeProperty(walk: Walker, site: Node, receiver: Value, key: string | 
     const setters = remove ? [] : [...(receiver.setters ?? [])]
       .filter(([name]) => frame.objects.get(receiver)?.get(name) !== empty).flatMap(([, setter]) => setterCall(setter,clone(frame)))
     for (const [name, previous] of fields) fields.set(name,joinValues([previous,value],() =>
-      walk.report(site,'Dynamic assignment may hide additional values',frame)))
+      walk.report(site, 'assign.dynamic', 'Dynamic assignment may hide additional values',frame)))
     frame.objects.set(receiver,fields)
-    if (capabilities(value,frame)) walk.report(site,'Dynamic assignment may store a Prisma client',frame)
+    if (capabilities(value,frame)) walk.report(site, 'assign.dynamic', 'Dynamic assignment may store a Prisma client',frame)
     walk.escapedAssignments.add(site)
     return [settle(frame,value), ...setters]
   }
@@ -257,9 +257,9 @@ function writeProperty(walk: Walker, site: Node, receiver: Value, key: string | 
     const name = key ?? '[dynamic]'
     const previous = fields.get(name)
     fields.set(name, key === undefined && previous ? joinValues([previous,value],() =>
-      walk.report(site,'Dynamic array assignment may hide additional effects',frame),frame) : value)
+      walk.report(site, 'assign.dynamic', 'Dynamic array assignment may hide additional effects',frame),frame) : value)
     frame.objects.set(receiver,fields)
-    if (capabilities(value,frame)) walk.report(site,'Array assignment may store a Prisma client',frame)
+    if (capabilities(value,frame)) walk.report(site, 'assign.dynamic', 'Array assignment may store a Prisma client',frame)
     walk.escapedAssignments.add(site)
     return [settle(frame,value)]
   }
@@ -281,7 +281,7 @@ function writeProperty(walk: Walker, site: Node, receiver: Value, key: string | 
     return [settle(frame,value)]
   }
   if (capabilities(receiver,frame) || capabilities(value,frame)) {
-    walk.report(site,'Unresolved property assignment may reach a Prisma client or setter',frame)
+    walk.report(site, 'assign.property', 'Unresolved property assignment may reach a Prisma client or setter',frame)
   }
   walk.escapedAssignments.add(site)
   return [settle(frame,value)]

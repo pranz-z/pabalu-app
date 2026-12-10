@@ -86,7 +86,7 @@ function expression(walk: Walker, input: AstNode, frame: Frame, observe: boolean
     const tag = Node.isTaggedTemplateExpression(node)
     const target = tag ? node.getTag() : node.getExpression()
     if (target.getKind() === SyntaxKind.ImportKeyword) {
-      walk.report(node, 'Dynamic import may reach module initialization or exported effects', frame)
+      walk.report(node, 'code.unsupported', 'Dynamic import may reach module initialization or exported effects', frame)
       return [settle(frame, promise(frame,external))]
     }
     const args = tag ? [node.getTemplate()] : node.getArguments()
@@ -95,7 +95,7 @@ function expression(walk: Walker, input: AstNode, frame: Frame, observe: boolean
       const optional = Node.isCallExpression(node) && ts.isOptionalChain(node.compilerNode)
       const run = (callee: Value, start: Frame) => walk.list(args,start).flatMap(item => {
         if (item.frame.kind !== 'next') return [item.frame]
-        if (item.open) walk.report(node,'Unresolved spread arguments may reach additional effects',item.frame)
+        if (item.open) walk.report(node, 'value.hidden', 'Unresolved spread arguments may reach additional effects',item.frame)
         return walk.invoke(callee, item.values, node, item.frame, observe, undefined, Node.isNewExpression(node))
       })
       if (!optional) return run(path.value, path)
@@ -150,7 +150,7 @@ function expression(walk: Walker, input: AstNode, frame: Frame, observe: boolean
     })
     return paths.map(path => path.kind === 'next' ? settle(path,external) : path)
   }
-  walk.report(node,'Unsupported expression may reach a Prisma effect',frame)
+  walk.report(node, 'code.unsupported', 'Unsupported expression may reach a Prisma effect',frame)
   return [settle(frame,unknown)]
 }
 
@@ -227,7 +227,7 @@ function object(walk: Walker, node: import('ts-morph').ObjectLiteralExpression, 
             const combined = new Map<string,Value>()
             for (const field of fields) {
               const candidates = sources.map(source => source ? source.get(field) ?? inherited.get(field) ?? empty : unknown)
-              combined.set(field,joinValues(candidates,() => walk.report(prop,'Spread values may hide additional effects',result)))
+              combined.set(field,joinValues(candidates,() => walk.report(prop, 'value.hidden', 'Spread values may hide additional effects',result)))
             }
             return [settle(result,{ ...receiver, open:receiver.open || sources.includes(undefined), props:combined })]
           })

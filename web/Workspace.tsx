@@ -10,6 +10,7 @@ import { scanBarText } from './scanProgress.js'
 import { ScanConstellation } from './ScanConstellation.js'
 import type { DocumentMemory, InspectorDock, ProjectDocument, ProjectResume, ProjectView, ProjectViewId, SavedViewport } from '../src/shared/local.js'
 import { preset, type Settings } from '../src/shared/preferences.js'
+import { UnknownCauses } from './UnknownCauses.js'
 import { defaultToolsDock, maxNamedLayouts, toolDockWidths, workspaceTools, type PanelPlace, type SectionKey, type ToolsDock, type WorkspaceTool } from '../src/shared/appearance.js'
 import { useAppearance } from './appearance.js'
 import type { NoteTarget } from '../src/changes/operations.js'
@@ -542,15 +543,8 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
   const findingsPanel = <section className="full-panel" aria-label="Scan findings">
     <h2>Unknown effects</h2>
     {!unknownCount && <p>No unknown effects were reported in this scan. {scanCoverage}</p>}
-    {findings.map(feature => <section className="feature-findings" key={feature.id}>
-      <h3>{featureName(feature)} <span className="count">{feature.unknowns.length}</span></h3>
-      <ul className="findings">{feature.unknowns.map((unknown, index) => <li key={index}>
-        <p>{unknown.reason}</p>
-        {unknown.fill && <p className="ai-fill"><span className="ai-chip">AI-read{unknown.fill.state === 'outdated' ? ' · outdated' : ''}</span> Your agent says: {unknown.fill.text}</p>}
-        <button className="text-button location" onClick={() => setDiagnostic(unknown)}>{unknown.file}:{unknown.line}</button>
-        <button className="text-button" onClick={() => { openFinding(feature, unknown); setTool(undefined) }}>Open step in {featureName(feature)}</button>
-      </li>)}</ul>
-    </section>)}
+    {!!unknownCount && <UnknownCauses features={findings} level={settings.preferences.preset} onPlace={setDiagnostic}
+      onOpen={(feature, unknown) => { openFinding(feature, unknown); setTool(undefined) }} />}
     {aiFound && (aiFound.broken.length > 0 || aiFound.retired > 0 || aiFound.failures.length > 0 || aiFound.outdated > 0) && <section aria-label="AI-read facts">
       <h2><span className="ai-chip">AI-read</span> Facts from your agent that need attention</h2>
       {aiFound.outdated > 0 && <p>{countOf(aiFound.outdated, 'fact')} cite code that changed since your agent read it. They are drawn faded. Ask your agent to read them again.</p>}

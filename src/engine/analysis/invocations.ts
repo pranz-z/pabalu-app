@@ -71,7 +71,7 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
     }
     if (receiver.kind === 'data') return [settle(frame,data)]
     if (receiver.kind === 'object' || receiver.kind === 'array') {
-      walk.report(site, 'Dynamic dispatch may reach a local function, client, or getter', frame)
+      walk.report(site, 'call.unresolved', 'Dynamic dispatch may reach a local function, client, or getter', frame)
       return [settle(frame, unknown)]
     }
     return [settle(frame, { kind:'method', receiver, name:'[dynamic]' })]
@@ -92,7 +92,7 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
       const item = changes?.get(key) ?? receiver.entries[Number(key)] ?? (receiver.open ? receiver.entries[0] ?? unknown : empty)
       const dynamic = changes?.get('[dynamic]')
       if (/^\d+$/.test(key) || changes?.has(key)) return [settle(frame,dynamic
-        ? joinValues([item,dynamic],() => walk.report(site,'Array values may hide additional effects',frame),frame) : item)]
+        ? joinValues([item,dynamic],() => walk.report(site, 'value.hidden', 'Array values may hide additional effects',frame),frame) : item)]
       if (key === 'length' && !receiver.open && !changes) return [settle(frame, primitive(receiver.entries.length))]
       break
     }
@@ -165,7 +165,7 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
   if (target.kind === 'external' && target.module === 'drizzle-orm' && target.name === 'sql') {
     walk.covered.add(site)
     walk.rawSqlCovered.add(site)
-    walk.reportData(site,"Pabalu doesn't follow Drizzle raw SQL",frame)
+    walk.reportData(site,'drizzle.raw-sql',"Pabalu doesn't follow Drizzle raw SQL",frame)
     return [settle(frame,{kind:'drizzle-sql'})]
   }
   if (target.kind === 'external' && expressionHelper(target.module,target.name)) {
@@ -194,7 +194,7 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
     const factory = postgresFactory(target.module, target.name, construct)
     if (factory) {
       walk.covered.add(site)
-      if (args.some(arg => capabilities(arg, frame))) walk.reportData(site, 'PostgreSQL client options may use another data capability', frame)
+      if (args.some(arg => capabilities(arg, frame))) walk.reportData(site, 'client.escapes', 'PostgreSQL client options may use another data capability', frame)
       return [settle(frame, { kind:'postgres', mode:factory === 'Pool' ? 'pool' : factory === 'Client' ? 'client' : 'http' })]
     }
   }
@@ -217,7 +217,7 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
   }
   if (target.kind === 'builtin' && target.name === 'Error.super') {
     walk.externalCalls.add(site)
-    if (args.some(arg => capabilities(arg,frame))) walk.reportData(site,'Error constructor receives a Prisma capability',frame)
+    if (args.some(arg => capabilities(arg,frame))) walk.reportData(site, 'client.escapes', 'Error constructor receives a Prisma capability',frame)
     return [settle(frame,frame.receiver ?? data)]
   }
   if (target.kind === 'operation' && !['call','bind','apply'].includes(target.name)) return prismaCall(walk, target, args, site, frame, observe)
@@ -242,13 +242,13 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
         const fallback = fields.get('*')
         const candidates = index === undefined ? [empty, ...fields.values()] : [fields.get(index) ?? empty, ...(fallback ? [fallback] : [])]
         walk.covered.add(site)
-        return [settle(frame, joinValues(candidates, () => walk.report(site, 'Map keys may hide additional effects', frame), frame))]
+        return [settle(frame, joinValues(candidates, () => walk.report(site, 'value.hidden', 'Map keys may hide additional effects', frame), frame))]
       }
       if (name === 'set' && args.length === 2 && alternatives(stored).every(item => item.kind === 'postgres')) {
         const slot = index ?? '*'
         const previous = fields.get(slot)
         const value = index === undefined && previous ? joinValues([previous, stored],
-          () => walk.report(site, 'Map keys may hide additional effects', frame), frame) : stored
+          () => walk.report(site, 'value.hidden', 'Map keys may hide additional effects', frame), frame) : stored
         frame.objects.set(base, new Map(fields).set(slot, value))
         walk.covered.add(site)
         return [settle(frame, base)]
@@ -275,7 +275,7 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
       if (items.length) {
         const fields = new Map(frame.objects.get(base))
         fields.set('[dynamic]',joinValues([fields.get('[dynamic]') ?? empty,...items],() =>
-          walk.report(site,'Array mutation may hide additional effects',frame),frame))
+          walk.report(site, 'value.hidden', 'Array mutation may hide additional effects',frame),frame))
         frame.objects.set(base,fields)
       }
     }
@@ -320,18 +320,18 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
   if (construct && target.kind === 'builtin' && target.name === 'Promise') {
     const executor = args[0]
     if (!executor || !alternatives(executor).every(item => item.kind === 'fn')) {
-      walk.report(site, 'Unresolved Promise executor', frame)
+      walk.report(site, 'call.unresolved', 'Unresolved Promise executor', frame)
       return [settle(frame, promise(frame,unknown))]
     }
     return walk.invoke(executor, [external, external], site, frame, false).map(path => ({
       ...path, kind:'next', label:undefined, value:promise(path,external,path.kind === 'throw' || path.kind === 'terminate',path.label),
     }))
   }
-  if (walk.context.drizzle && args.some(arg => embedded(arg,frame).length)) walk.reportData(site,'Drizzle query may run elsewhere',frame)
+  if (walk.context.drizzle && args.some(arg => embedded(arg,frame).length)) walk.reportData(site, 'query.sent', 'Drizzle query may run elsewhere',frame)
   if (target.kind === 'external' || target.kind === 'builtin' || (target.kind === 'method' && externalReceiver(target.receiver))) {
     return externalCall(walk, target, args, site, frame)
   }
-  walk.report(site, 'Unresolved invocation may reach a Prisma effect', frame)
+  walk.report(site, 'call.unresolved', 'Unresolved invocation may reach a Prisma effect', frame)
   return [settle(frame, unknown)]
 }
 
@@ -356,12 +356,12 @@ function local(walk: Walker, target: Extract<Value,{ kind:'fn' }>, args: Value[]
   const { node } = target
   const body = node.getBody()
   if (!body || walk.active.has(node) || walk.active.size >= 45) {
-    walk.report(site, 'Unavailable or recursive local call may reach additional effects', frame)
+    walk.report(site, 'call.unresolved', 'Unavailable or recursive local call may reach additional effects', frame)
     return [settle(frame, unknown)]
   }
   walk.covered.add(site)
   if (walk.nextEntry && directive(node.getSourceFile(), 'use client')) {
-    walk.report(site, 'A server render calls a function across a client component boundary', frame)
+    walk.report(site, 'call.client-boundary', 'A server render calls a function across a client component boundary', frame)
     return [settle(frame, unknown)]
   }
   if (walk.nextEntry) walk.renderRoots.add(node)
@@ -425,7 +425,7 @@ function local(walk: Walker, target: Extract<Value,{ kind:'fn' }>, args: Value[]
       if (path.kind !== 'return' && path.kind !== 'next') return out
       const value = instance && (path.kind !== 'return' || path.value.kind === 'primitive') ? instance : path.kind === 'return' ? path.value : empty
       return { ...out, kind:'next', value: async ? joinValues(alternatives(value).map(item => item.kind === 'promise' ? item : promise(path,item)),
-        () => walk.report(site,'Promise alternatives may hide additional effects',path)) : value }
+        () => walk.report(site, 'value.hidden', 'Promise alternatives may hide additional effects',path)) : value }
     })
   } finally {
     walk.active.delete(node)
@@ -446,7 +446,7 @@ function instantiate(walk: Walker, target: Extract<Value,{ kind:'class' }>, args
   const setters = new Map<string,Value>()
   const inherited = !!node.getExtends() && !hasBuiltinErrorBase(node)
   const instance: Value = { kind:'object', props, setters, open:inherited }
-  if (inherited) walk.report(site, 'Class inheritance may reach additional constructors or members', frame)
+  if (inherited) walk.report(site, 'code.unsupported', 'Class inheritance may reach additional constructors or members', frame)
   for (const item of node.getMembers()) {
     if (!('getNameNode' in item) || ('isStatic' in item && item.isStatic())) continue
     const name = staticKey(item.getNameNode())
@@ -456,7 +456,7 @@ function instantiate(walk: Walker, target: Extract<Value,{ kind:'class' }>, args
   let paths = [clone(frame, { receiver: instance })]
   for (const item of node.getProperties().filter(item => !item.isStatic())) {
     const name = staticKey(item.getNameNode()), init = item.getInitializer()
-    if (!name) { walk.report(item, 'Dynamic class field may reach a Prisma effect', frame); continue }
+    if (!name) { walk.report(item, 'code.unsupported', 'Dynamic class field may reach a Prisma effect', frame); continue }
     paths = walk.merge(item,paths.flatMap(path => {
       if (path.kind !== 'next') return [path]
       const values = init ? walk.eval(init, path) : [settle(path, empty)]
@@ -485,7 +485,7 @@ function collection(walk: Walker, base: Value, name: string, args: Value[], site
   if (exact && (items.length === 0 || (name.startsWith('reduce') && items.length === 1 && args.length === 1) || (['sort','toSorted'].includes(name) && items.length < 2))) {
     return [settle(frame, external)]
   }
-  const item = items.length ? joinValues(items,() => walk.report(site,'Collection values may hide additional effects',frame)) : unknown
+  const item = items.length ? joinValues(items,() => walk.report(site, 'value.hidden', 'Collection values may hide additional effects',frame)) : unknown
   const index = exact && items.length === 1 ? primitive(0) : unknown
   const input = name.startsWith('reduce') || ['sort','toSorted'].includes(name) ? [unknown,item] : [item,index,base]
   const results = walk.invoke(callback, input, site, clone(frame, { edge:'item' }), false)
@@ -501,7 +501,7 @@ function externalCall(walk: Walker, target: Value, args: Value[], site: AstNode,
   if (risk) {
     const enumeration = target.kind === 'method' && target.receiver.kind === 'builtin' &&
       target.receiver.name === 'Object' && target.name === 'entries'
-    walk.reportData(site, enumeration ? enumerationRisk : 'External call may reach Prisma effects through a passed or retained client', frame)
+    walk.reportData(site, 'call.passed-client', enumeration ? enumerationRisk : 'External call may reach Prisma effects through a passed or retained client', frame)
   }
   const call = describe(() => externalDetail(site, target, args, risk))
   walk.flow.step(site, 'external', site.getText().slice(0,180), frame, { call })
@@ -542,13 +542,13 @@ function dataResult(target: Value, site: AstNode): Value {
 }
 
 function auth(walk: Walker, boundary: NonNullable<Extract<Value,{kind:'external'}>['auth']>, args: Value[], site: AstNode, frame: Frame): Frame[] {
-  if (args.some(arg => capabilities(arg,frame))) walk.reportData(site,'NextAuth call receives a Prisma client',frame)
+  if (args.some(arg => capabilities(arg,frame))) walk.reportData(site, 'client.escapes', 'NextAuth call receives a Prisma client',frame)
   if (boundary.key === 'auth') walk.flow.sessions.reads.set(site,'session')
   const display = callFrame(site, site, boundary.key, frame, 'auth')
   walk.flow.step(site,'external','NextAuth.' + boundary.key,frame, { call: { module: 'next-auth', name: boundary.key, boundaryKey: display.key } })
   const config = shape(boundary.config,frame)
   if (!config) {
-    walk.report(site,'Unresolved NextAuth callbacks or events',frame)
+    walk.report(site, 'auth.nextauth', 'Unresolved NextAuth callbacks or events',frame)
     return [settle(frame,external)]
   }
   let paths = [frame]
@@ -556,7 +556,7 @@ function auth(walk: Walker, boundary: NonNullable<Extract<Value,{kind:'external'
     const section = config.get(key)
     if (!section) continue
     const fields = shape(section,frame)
-    if (!fields) { walk.report(site,'Unresolved NextAuth ' + key,frame); continue }
+    if (!fields) { walk.report(site, 'auth.nextauth', 'Unresolved NextAuth ' + key,frame); continue }
     for (const [name, fn] of fields) {
       // Reading the session fires only the session event. Sign-in, sign-out and account events need a sign-in flow.
       if (key === 'events' && boundary.key === 'auth' && name !== 'session') continue

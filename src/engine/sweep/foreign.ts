@@ -1,3 +1,4 @@
+import type { Cause } from '../../shared/causes.js'
 import { Node, SyntaxKind, type Project, type SourceFile } from 'ts-morph'
 import { modulePaths } from '../project/compiler.js'
 import { prismaModule } from '../project/prisma.js'
@@ -38,8 +39,8 @@ const sql = /^\s*(?:(?:select|SELECT)\s+[\w*"'([][\s\S]*?\s(?:from|FROM)\s|(?:in
 
 export const noSchemaReason = "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
 
-interface Verdict { key: string; reason: string; outside?: boolean }
-const opaque = (name: string): Verdict => ({ key: name, reason: `Uses ${name}, which Pabalu can't see inside. It may read or write data` })
+interface Verdict { key: string; reason: string; cause: Cause; outside?: boolean }
+const opaque = (name: string): Verdict => ({ key: name, cause: `sweep.package:${name}`, reason: `Uses ${name}, which Pabalu can't see inside. It may read or write data` })
 
 interface Binding { specifier: string; name: string; target?: SourceFile }
 
@@ -154,7 +155,7 @@ export function foreignData(generated: ReadonlySet<string>, firestore = false, m
     const required = mongodb && name === undefined ? requiredNames(site) : undefined
     if (required?.length && required.every(item => mongoDataFree(specifier, item))) return []
     if (dataFree.test(specifier) || readableExport(specifier, name) || postgresFactory(specifier, name) || (typeorm && specifier === 'typeorm' && typeormDataFree(name)) || (sql && sqlModule(specifier) && (name === undefined || name === 'default' || name === '*' || !!sqlFactory(specifier, name))) || prismaModule(site, specifier, generated) || asset.test(specifier)) return []
-    if (fileModule.test(specifier)) return [{ key: 'files', outside: true, reason: "Uses the file system, which Pabalu doesn't follow" }]
+    if (fileModule.test(specifier)) return [{ key: 'files', cause: 'sweep.outside', outside: true, reason: "Uses the file system, which Pabalu doesn't follow" }]
     return [opaque(specifier)]
   }
 
@@ -220,7 +221,7 @@ export function foreignData(generated: ReadonlySet<string>, firestore = false, m
     if (!global || (member && text !== 'fetch')) return []
     if (references(node).some(item => !item.getSourceFile().isDeclarationFile())) return []
     return text === 'fetch'
-      ? [{ key: 'fetch', outside: true, reason: "Uses fetch, which Pabalu doesn't follow" }]
+      ? [{ key: 'fetch', cause: 'sweep.outside', outside: true, reason: "Uses fetch, which Pabalu doesn't follow" }]
       : [opaque(text)]
   }
 
@@ -236,7 +237,7 @@ export function foreignData(generated: ReadonlySet<string>, firestore = false, m
     if (target === 'require' && references(callee).some(item => !item.getSourceFile().isDeclarationFile())) return []
     const first = node.getArguments()[0]
     if (!first || !(Node.isStringLiteral(first) || Node.isNoSubstitutionTemplateLiteral(first))) {
-      return [{ key: 'dynamic import', reason: "Loads code by a name Pabalu can't resolve. It may read or write data" }]
+      return [{ key: 'dynamic import', cause: 'code.unsupported', reason: "Loads code by a name Pabalu can't resolve. It may read or write data" }]
     }
     const specifier = first.getLiteralText()
     const project = node.getProject()
@@ -252,18 +253,18 @@ export function foreignData(generated: ReadonlySet<string>, firestore = false, m
   function judge(node: Node): Verdict[] {
     if (Node.isIdentifier(node)) return identifierVerdicts(node)
     const found = callVerdicts(node)
-    return rawSql(node) ? [...found, { key: 'sql', reason: "Runs SQL directly, which Pabalu can't read. It may read or write data" }] : found
+    return rawSql(node) ? [...found, { key: 'sql', cause: 'sweep.raw-sql', reason: "Runs SQL directly, which Pabalu can't read. It may read or write data" }] : found
   }
 
   return () => {
-    const found = new Map<string, { node: Node; reason: string; outside: boolean }>()
+    const found = new Map<string, { node: Node; reason: string; cause: Cause; outside: boolean }>()
     return {
       inspect(node: Node, sqlHandled = false) {
         if (!Node.isIdentifier(node) && !Node.isCallExpression(node) && !Node.isNewExpression(node)
           && !Node.isTaggedTemplateExpression(node)) return
         let verdicts = judged.get(node)
         if (!verdicts) judged.set(node, verdicts = judge(node))
-        for (const { key, reason, outside = false } of verdicts) if ((!sqlHandled || key !== 'sql') && !found.has(key)) found.set(key, { node, reason, outside })
+        for (const { key, reason, cause, outside = false } of verdicts) if ((!sqlHandled || key !== 'sql') && !found.has(key)) found.set(key, { node, reason, cause, outside })
       },
       found: () => found.values(),
     }
