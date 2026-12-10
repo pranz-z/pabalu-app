@@ -243,20 +243,20 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
     try {
       walker.walk(entry)
     } catch {
-      walker.report(entry.site,'Unable to complete precise analysis. Additional effects may be reachable.')
+      walker.report(entry.site, 'scan.limit', 'Unable to complete precise analysis. Additional effects may be reachable.')
     }
     try {
-      sweep.scan(entry,{covered:walker.covered,unreachable:walker.unreachable,externalCalls:walker.externalCalls,queryResults:walker.queryResults,escapedAssignments:walker.escapedAssignments, renderRoots:walker.renderRoots}, (node,reason,dataReach) => dataReach ? walker.reportData(node,reason) : walker.report(node,reason),
+      sweep.scan(entry,{covered:walker.covered,unreachable:walker.unreachable,externalCalls:walker.externalCalls,queryResults:walker.queryResults,escapedAssignments:walker.escapedAssignments, renderRoots:walker.renderRoots}, (node,cause,reason,dataReach) => dataReach ? walker.reportData(node,cause,reason) : walker.report(node,cause,reason),
         node => {
           walker.dependencySources.add(node.getSourceFile())
           foreign.inspect(node, walker.rawSqlCovered.has(node))
         })
     } catch {
-      walker.report(entry.site,'Unable to complete the reference sweep. Additional effects may be reachable.')
+      walker.report(entry.site, 'scan.limit', 'Unable to complete the reference sweep. Additional effects may be reachable.')
     }
     const outside: NonNullable<ProjectFacts['features'][number]['outside']> = []
     for (const found of foreign.found()) {
-      if (found.outside) outside.push({ ...location(found.node), reason: found.reason })
+      if (found.outside) outside.push({ ...location(found.node), reason: found.reason, cause: found.cause })
       else {
         const { file, line } = location(found.node)
         // The walk may already have reported this very call.
@@ -264,10 +264,10 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
         if (previous) {
           if (previous.reason === found.reason) previous.dataReach = true
         }
-        else walker.reportData(found.node, found.reason)
+        else walker.reportData(found.node, found.cause, found.reason)
       }
     }
-    if (!entry.kind && !models.length && !supabase.schemaFiles.length && !postgres?.schemaFiles.length && !firestore && !mongo && !sqlDialects.length && !typeorm) walker.report(entry.site, noSchemaReason)
+    if (!entry.kind && !models.length && !supabase.schemaFiles.length && !postgres?.schemaFiles.length && !firestore && !mongo && !sqlDialects.length && !typeorm) walker.report(entry.site, 'schema.none', noSchemaReason)
     const { reads, writes, nodes, edges, unknowns, exits, frameTable } = walker.flow
     const mayRead = [...walker.flow.mayRead].sort()
     const { id, name, file, line, triggers, route, method } = entry

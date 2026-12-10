@@ -46,25 +46,25 @@ export function drizzleCall(walk: Walker, client: Client, method: string, args: 
     const display = transactionDisplay(walk,site,'transaction',frame)
     if (args[0]?.kind === 'fn') return withDisplayFrame(frame,display,displayFrames =>
       walk.invoke(args[0],[{...client,transaction:true}],site,{...frame,displayFrames},observe).map(path => ({...path,displayFrames:frame.displayFrames})))
-    walk.reportData(site,'Cannot resolve the Drizzle transaction callback',frame)
+    walk.reportData(site, 'drizzle.query', 'Cannot resolve the Drizzle transaction callback',frame)
     return [settle(frame,unknown)]
   }
   if (method === 'batch') {
     const batch = args[0]
     if (batch?.kind !== 'array' || batch.open || frame.objects.has(batch)) {
-      walk.reportData(site,'Cannot resolve the Drizzle batch',frame)
+      walk.reportData(site, 'drizzle.query', 'Cannot resolve the Drizzle batch',frame)
       return [settle(frame,unknown)]
     }
     let paths = [frame]
     for (const q of batch.entries) {
-      if (q.kind !== 'drizzle-query') { walk.reportData(site,'Cannot resolve a Drizzle batch query',frame); continue }
+      if (q.kind !== 'drizzle-query') { walk.reportData(site, 'drizzle.query', 'Cannot resolve a Drizzle batch query',frame); continue }
       paths = paths.flatMap(path => path.kind === 'next' ? executeDrizzle(walk,q,path) : [path])
     }
     return paths.map(path => settle({...path,kind:'next'},promise(path,data,path.kind === 'throw')))
   }
   if (['execute','run','all','get'].includes(method)) {
     walk.rawSqlCovered.add(site)
-    if (!args.some(arg => arg.kind === 'drizzle-sql')) walk.reportData(site,"Pabalu doesn't follow Drizzle raw SQL",frame)
+    if (!args.some(arg => arg.kind === 'drizzle-sql')) walk.reportData(site, 'drizzle.raw-sql', "Pabalu doesn't follow Drizzle raw SQL",frame)
     return [settle(frame,unknown)]
   }
   if (method === '$with' && args[0]?.kind === 'primitive' && typeof args[0].value === 'string') return [settle(frame,{kind:'drizzle-cte-name'})]
@@ -72,7 +72,7 @@ export function drizzleCall(walk: Walker, client: Client, method: string, args: 
   const select = ['select','selectDistinct','selectDistinctOn'].includes(method)
   const op = select ? 'select' : method === 'insert' ? 'create' : method === 'update' || method === 'delete' ? method : undefined
   if (!op) {
-    walk.reportData(site,'Unknown Drizzle client method ' + method,frame)
+    walk.reportData(site, 'drizzle.query', 'Unknown Drizzle client method ' + method,frame)
     return [settle(frame,unknown)]
   }
   const table = !select && args[0]?.kind === 'drizzle-table' ? args[0].model : undefined
@@ -80,8 +80,8 @@ export function drizzleCall(walk: Walker, client: Client, method: string, args: 
 }
 export function executeDrizzle(walk: Walker, q: Builder, frame: Frame, site: Node = q.site): Frame[] {
   const failure = frame.capture && clone(frame,{kind:'throw',value:external,edge:'query failed'})
-  if (!q.table) walk.reportData(site,'Cannot resolve the Drizzle table',frame)
-  else if (!q.ready) walk.reportData(site,'Incomplete Drizzle query',frame)
+  if (!q.table) walk.reportData(site, 'drizzle.query', 'Cannot resolve the Drizzle table',frame)
+  else if (!q.ready) walk.reportData(site, 'drizzle.query', 'Incomplete Drizzle query',frame)
   else {
     if (q.op === 'select') walk.flow.read(site,q.table,'select',frame)
     else {
@@ -90,7 +90,7 @@ export function executeDrizzle(walk: Walker, q: Builder, frame: Frame, site: Nod
     }
     for (const model of new Set(q.reads)) walk.flow.read(site,model,'select',frame)
   }
-  for (const reason of new Set(q.problems)) walk.reportData(site,reason,frame)
+  for (const reason of new Set(q.problems)) walk.reportData(site,'drizzle.query',reason,frame)
   return failure ? [settle(frame,data),failure] : [settle(frame,data)]
 }
 export function drizzleQueryCall(walk: Walker, q: Builder, name: string, args: Value[], site: Node, frame: Frame, observe: boolean): Frame[] {
@@ -114,7 +114,7 @@ export function drizzleQueryCall(walk: Walker, q: Builder, name: string, args: V
   else if (q.op === 'create' && ['onConflictDoUpdate','onDuplicateKeyUpdate'].includes(name)) next.op = 'upsert'
   else if (q.op === 'create' && name === 'onConflictDoNothing') next.attempt = true
   else if (!['returning','where','orderBy','limit','offset','groupBy','having','$dynamic'].includes(name)) {
-    walk.reportData(site,'Unknown Drizzle query method ' + name,frame)
+    walk.reportData(site, 'drizzle.query', 'Unknown Drizzle query method ' + name,frame)
     return [settle(frame,unknown)]
   }
   return [settle(frame,combine(next,args,frame))]
@@ -123,7 +123,7 @@ export function drizzleQueryCall(walk: Walker, q: Builder, name: string, args: V
 export function relationalQuery(walk: Walker, receiver: Extract<Value,{kind:'drizzle-relational'}>, name: string, args: Value[], site: Node, frame: Frame): Frame[] {
   walk.covered.add(site)
   if (!['findFirst','findMany'].includes(name)) {
-    walk.reportData(site,'Unknown Drizzle relational method ' + name,frame)
+    walk.reportData(site, 'drizzle.query', 'Unknown Drizzle relational method ' + name,frame)
     return [settle(frame,unknown)]
   }
   const q: Builder = {kind:'drizzle-query',site,op:'select',table:receiver.model,sqlite:receiver.sqlite,reads:[],problems:[],ready:true}

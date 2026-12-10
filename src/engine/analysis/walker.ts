@@ -1,3 +1,4 @@
+import type { Cause } from '../../shared/causes.js'
 import { conditionText } from './teaching.js'
 import { Node, SyntaxKind, type Project } from 'ts-morph'
 import type { Model, NextEntryKind } from '../../shared/index.js'
@@ -123,7 +124,7 @@ export class Walker {
     const frame: Frame = { kind: 'next', value: empty, env: new Map(), globals: new Map(), objects: new Map(), writes: new Set(), mayWrites: new Set(), predecessors: new Map([[id, {from:id}]]), capture: false, stack: [] }
     const roots = entry.roots.filter(root => !functionNode(root) || !!functionNode(root)?.getBody())
     if (!roots.length) {
-      this.report(entry.site, 'Unresolved entry ' + entry.name, frame)
+      this.report(entry.site, 'call.unresolved', 'Unresolved entry ' + entry.name, frame)
       return
     }
     const paths = this.merge(entry.site, roots.flatMap(root => {
@@ -133,7 +134,7 @@ export class Walker {
         if (path.kind !== 'next') return [path]
         return this.dispatch(entry.site,path.value,path,(target,start) => {
           if (target.kind !== 'fn' && !(target.kind === 'external' && target.auth?.key === 'handlers')) {
-            this.report(entry.site,'Unresolved entry callable ' + entry.name,start)
+            this.report(entry.site, 'call.unresolved', 'Unresolved entry callable ' + entry.name,start)
             return [start]
           }
           if (this.nextEntry && target.kind === 'fn' && directive(target.node.getSourceFile(), 'use client')) return [start]
@@ -154,12 +155,12 @@ export class Walker {
       })
     }))
     for (const path of paths) {
-      if (this.context.drizzle && embedded(path.value,path).length) this.report(entry.site,'Drizzle query may run elsewhere',path)
-      if (path.kind === 'next' && capabilities(path.value,path)) this.report(entry.site,'Entry result may expose a Prisma client or capability',path)
+      if (this.context.drizzle && embedded(path.value,path).length) this.report(entry.site, 'query.sent', 'Drizzle query may run elsewhere',path)
+      if (path.kind === 'next' && capabilities(path.value,path)) this.report(entry.site, 'client.escapes', 'Entry result may expose a Prisma client or capability',path)
     }
     reportUnsent(this)
     for (const [site, observed] of this.deferredPostgres) {
-      if (!observed) this.report(site, "Pabalu couldn't verify that this Neon HTTP query was sent")
+      if (!observed) this.report(site, 'query.sent', "Pabalu couldn't verify that this Neon HTTP query was sent")
     }
     this.flow.finish(paths,this.tails)
   }
@@ -196,7 +197,7 @@ export class Walker {
     this.dependencySources.add(site.getSourceFile())
     this.reached.add(site)
     if (this.budget-- <= 0 || this.depth >= 110) {
-      this.report(site, 'Precise analysis limit may reach additional effects', frame)
+      this.report(site, 'scan.limit', 'Precise analysis limit may reach additional effects', frame)
       return [{ ...frame, value: unknown }]
     }
     this.depth++
@@ -208,7 +209,7 @@ export class Walker {
   }
 
   merge(site: Node, paths: Frame[]): Frame[] {
-    return mergeFrames(paths, path => this.report(site, 'Value alternatives may hide additional effects', path))
+    return mergeFrames(paths, path => this.report(site, 'value.hidden', 'Value alternatives may hide additional effects', path))
   }
 
   markDead(node: Node) {
@@ -232,14 +233,18 @@ export class Walker {
     return unreachable
   }
 
-  report(node: Node, reason: string, frame?: Frame) {
+  report(node: Node, cause: Cause, reason: string, frame?: Frame) {
     // Use database-neutral wording for projects with non-Prisma clients.
     const text = (this.context.usesSupabase || this.context.postgres || this.context.drizzle || this.context.firestore || this.context.mongodb || this.context.sql || this.context.typeorm) && !this.models.size ? reason.replace(/\bPrisma\b/g, 'database') : reason
-    return this.flow.step(node, 'unknown', text, frame)
+    const id = this.flow.step(node, 'unknown', text, frame)
+    const unknown = this.flow.unknownByNodeId.get(id)
+    // The first reason at a call is the one shown, so its cause is the one kept.
+    if (unknown) unknown.cause ??= cause
+    return id
   }
 
-  reportData(node: Node, reason: string, frame?: Frame) {
-    const id = this.report(node, reason, frame)
+  reportData(node: Node, cause: Cause, reason: string, frame?: Frame) {
+    const id = this.report(node, cause, reason, frame)
     const unknown = this.flow.unknownByNodeId.get(id)
     if (unknown) unknown.dataReach = true
   }
@@ -281,7 +286,7 @@ export class Walker {
         if (first.kind === 'array' && variants.every((value): value is Extract<Value,{kind:'array'}> =>
           value.kind === 'array' && !value.open && value.entries.length === first.entries.length)) {
           const entries = first.entries.map((_,index) => joinValues(variants.map(value => value.entries[index]),
-            () => this.report(node,'Spread arguments may hide additional values',path)))
+            () => this.report(node, 'value.hidden', 'Spread arguments may hide additional values',path)))
           return { ...item, frame:path, values:[...item.values,...entries] }
         }
         const known = first.kind === 'array' && variants.length === 1 ? first.entries : [path.value]

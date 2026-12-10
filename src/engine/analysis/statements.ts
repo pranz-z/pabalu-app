@@ -79,11 +79,11 @@ function statement(walk: Walker, node: AstNode, frame: Frame): Frame[] {
       Node.isEmptyStatement(node) || Node.isDebuggerStatement(node)) return [frame]
   if (Node.isClassDeclaration(node)) {
     if (node.getProperties().some(item => item.isStatic() && item.getInitializer()) || node.getStaticBlocks().length) {
-      walk.report(node,'Class initialization may reach static effects',frame)
+      walk.report(node, 'code.unsupported', 'Class initialization may reach static effects',frame)
     }
     return [frame]
   }
-  walk.report(node,'Unsupported statement may reach a Prisma effect',frame)
+  walk.report(node, 'code.unsupported', 'Unsupported statement may reach a Prisma effect',frame)
   return [frame]
 }
 
@@ -275,7 +275,7 @@ function loopDataflow(
     header = joined
   }
   if (header) {
-    walk.report(site,'Loop state did not stabilize and may reach additional effects',header)
+    walk.report(site, 'scan.limit', 'Loop state did not stabilize and may reach additional effects',header)
     return [...exits, { ...header, kind:'diverge' as const }]
   }
   return exits
@@ -358,7 +358,7 @@ function iterator(walk: Walker, node: import('ts-morph').ForOfStatement | import
       const element = Node.isForOfStatement(node) ? expression.getType().getArrayElementType() : undefined
       const typed: Value = element && !element.isAny() && !element.isUnknown() ? {kind:'typed',node:expression,type:element} : unknown
       const value = entries.length ? joinValues(entries,() =>
-        walk.report(node,'Iterable values may hide additional effects',start),start) : typed
+        walk.report(node, 'value.hidden', 'Iterable values may hide additional effects',start),start) : typed
       const outcomes = loopDataflow(walk,node,first,path => {
         const step = item(path,value)
         if (step.back) step.exits.push(clone(step.back,{edge:'done'}))

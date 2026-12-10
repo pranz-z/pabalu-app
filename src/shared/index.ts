@@ -17,6 +17,8 @@ export interface Unknown extends Location {
   /** The reader found a data-client path or an opaque external data boundary here. */
   dataReach?: true
   reason: string
+  /** Which blind spot this is, as `reader.code` or `reader.code:subject`. Unknowns with the same one share a cause. */
+  cause?: string
   /** What the user's agent says happens here. The unknown itself stays. */
   fill?: AiMark & { text: string }
 }

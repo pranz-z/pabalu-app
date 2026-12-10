@@ -29,7 +29,7 @@ export const aiFactKinds = ['feature', 'node', 'fill', 'model', 'field', 'relati
 const shapes = {
   feature: { name, route: name.optional(), method: text(10).optional(), citations, nodes, edges, note },
   node: { feature: text(1024), nodes: nodes.min(1), edges, note },
-  fill: { unknown: z.strictObject({ file: text(200), line, reason: text(500), dataReach: z.literal(true).optional() }).transform(({file,line,reason})=>({file,line,reason})), text: text(200), citations,
+  fill: { unknown: z.strictObject({ file: text(200), line, reason: text(500), dataReach: z.literal(true).optional(), cause: text(1100).optional() }).transform(({file,line,reason})=>({file,line,reason})), text: text(200), citations,
     nodes: nodes.optional(), edges: edges.optional(), note },
   model: { name, fields: z.array(field).max(200), citations, note },
   field: { model: name, name, type: text(80), optional: z.boolean().optional(), list: z.boolean().optional(), citations, note },

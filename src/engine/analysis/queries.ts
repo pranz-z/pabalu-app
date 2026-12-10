@@ -25,7 +25,7 @@ export function prismaCall(walk: Walker, op: Extract<Value,{ kind:'operation' }>
   if (op.client) {
     if (op.name === '$extends') {
       const config = args[0] && shape(args[0], frame)
-      if (!config || config.has('query') || config.has('client') || config.has('model')) walk.reportData(site, 'Prisma extension may reach custom client or query effects', frame)
+      if (!config || config.has('query') || config.has('client') || config.has('model')) walk.reportData(site, 'prisma.query', 'Prisma extension may reach custom client or query effects', frame)
       return [{ ...frame, value: { kind: 'client' } }]
     }
     if (op.name === '$transaction') {
@@ -36,15 +36,15 @@ export function prismaCall(walk: Walker, op: Extract<Value,{ kind:'operation' }>
           .map(result => ({ ...result, displayFrames: frame.displayFrames })))
       }
       if (callback?.kind === 'array' && !callback.open) return [{ ...frame, value: promise(frame,external) }]
-      walk.reportData(site, 'Unresolved Prisma transaction body or batch', frame)
+      walk.reportData(site, 'prisma.query', 'Unresolved Prisma transaction body or batch', frame)
       return [{ ...frame, value: external }]
     }
-    walk.reportData(site, 'Unknown Prisma client operation ' + op.name, frame)
+    walk.reportData(site, 'prisma.query', 'Unknown Prisma client operation ' + op.name, frame)
     return [{ ...frame, value: external }]
   }
   const model = walk.byAccessor.get(op.model ?? '')
   if (!model || (!reads.has(op.name) && !writes.has(op.name))) {
-    walk.reportData(site, 'Cannot resolve Prisma model operation ' + (op.model ?? '[dynamic]') + '.' + op.name, frame)
+    walk.reportData(site, 'prisma.query', 'Cannot resolve Prisma model operation ' + (op.model ?? '[dynamic]') + '.' + op.name, frame)
     return [{ ...frame, value: external }]
   }
   walk.queryCalls.add(site)
@@ -54,7 +54,7 @@ export function prismaCall(walk: Walker, op: Extract<Value,{ kind:'operation' }>
     : walk.flow.write(site, model.name, op.name, frame, query)
   for (const argument of args[0] ? alternatives(args[0]) : []) {
     const options = shape(argument, frame)
-    if (!options) walk.reportData(site, 'Cannot determine Prisma query options', frame)
+    if (!options) walk.reportData(site, 'prisma.query', 'Cannot determine Prisma query options', frame)
     else {
       for (const [key,value] of options) {
         if (relations.has(key)) relationReads(walk, model, value, key, site, frame, queryId)
@@ -80,7 +80,7 @@ function relationReads(walk: Walker, model: Model, value: Value, mode: string, s
   }
   if (isAbsent(value) || (value.kind === 'primitive' && value.value === true)) return
   if (depth >= 30) {
-    walk.reportData(site, 'Prisma relation options exceed the analysis limit', frame)
+    walk.reportData(site, 'prisma.query', 'Prisma relation options exceed the analysis limit', frame)
     return
   }
   if (value.kind === 'array') {
@@ -89,7 +89,7 @@ function relationReads(walk: Walker, model: Model, value: Value, mode: string, s
   }
   const fields = shape(value, frame)
   if (!fields) {
-    walk.reportData(site, 'Cannot determine ' + mode + ' relation fields', frame)
+    walk.reportData(site, 'prisma.query', 'Cannot determine ' + mode + ' relation fields', frame)
     return
   }
   for (const [key, child] of fields) {
@@ -103,7 +103,7 @@ function relationReads(walk: Walker, model: Model, value: Value, mode: string, s
     for (const option of alternatives(child)) {
       if (isAbsent(option) && !(mode === 'where' && option.kind === 'primitive' && option.value === null)) continue
       if (option.kind === 'unknown' || option.kind === 'external') {
-        walk.reportData(site,'Cannot determine whether relation ' + key + ' is queried',frame)
+        walk.reportData(site, 'prisma.query', 'Cannot determine whether relation ' + key + ' is queried',frame)
         continue
       }
       if (target.kind !== 'type') walk.flow.read(site,target.name,mode,frame,{ relatedTo: queryId })
@@ -124,12 +124,12 @@ function writeData(walk: Walker, model: Model, value: Value, site: Node, frame: 
   }
   const fields = shape(value, frame)
   if (!fields) {
-    walk.reportData(site, 'Cannot determine property names in Prisma write data', frame)
+    walk.reportData(site, 'prisma.query', 'Cannot determine property names in Prisma write data', frame)
     return
   }
   for (const field of model.fields) {
     if (!fields.has(field.name) || !walk.models.has(field.type)) continue
     const data = fields.get(field.name)!
-    if (alternatives(data).some(item => !isAbsent(item))) walk.reportData(site, 'Possible nested write through ' + model.name + '.' + field.name, frame)
+    if (alternatives(data).some(item => !isAbsent(item))) walk.reportData(site, 'prisma.query', 'Possible nested write through ' + model.name + '.' + field.name, frame)
   }
 }

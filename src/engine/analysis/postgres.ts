@@ -29,18 +29,18 @@ export function postgresCall(walk: Walker, client: Client, method: string, args:
   }
   const catalog = walk.context.postgres
   if (method !== 'query' || !catalog) {
-    walk.reportData(site, 'Unresolved PostgreSQL client method may read or write data', frame)
+    walk.reportData(site, 'postgres.query', 'Unresolved PostgreSQL client method may read or write data', frame)
     return [settle(frame, external)]
   }
   walk.usedPostgres = true
   walk.rawSqlCovered.add(site)
   if (args.slice(1).some(arg => alternatives(arg).some(item => item.kind === 'fn'))) {
-    walk.reportData(site, "Pabalu doesn't follow PostgreSQL query callbacks", frame)
+    walk.reportData(site, 'postgres.query', "Pabalu doesn't follow PostgreSQL query callbacks", frame)
     return [settle(frame, external)]
   }
   return walk.dispatch(site, args[0] ?? external, frame, (text, path) => {
     if (text.kind !== 'primitive' || typeof text.value !== 'string') {
-      walk.reportData(site, "Pabalu couldn't resolve the PostgreSQL SQL text", path)
+      walk.reportData(site, 'postgres.query', "Pabalu couldn't resolve the PostgreSQL SQL text", path)
       return [settle(path, promise(path, external))]
     }
     if (text.sqlOrigin) walk.rawSqlCovered.add(text.sqlOrigin)
@@ -65,7 +65,7 @@ function execute(walk: Walker, site: Node, effects: QueryEffects, frame: Frame):
   for (const { table, op } of effects.directWrites) walk.flow.write(site, table, op, frame, undefined, { postgres: true })
   for (const model of effects.reads) walk.flow.mayRead.add(model)
   for (const { table, op, via } of effects.writes) walk.flow.write(site, table, op, frame, undefined, { via })
-  if (effects.problems.length) walk.reportData(site, effects.problems.map(problem =>
+  if (effects.problems.length) walk.reportData(site, 'postgres.query', effects.problems.map(problem =>
     problem.reason + (problem.file && (problem.file !== location(site).file || problem.line !== location(site).line) ? ` (${problem.file}:${problem.line})` : '')).join('. '), frame)
   return failure ? [settle(frame, external), failure] : [settle(frame, external)]
 }

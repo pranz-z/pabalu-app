@@ -24,7 +24,7 @@ export function sqlConstruct(walk: Walker, target: Extract<Value, { kind: 'exter
   walk.covered.add(site)
   if (factory === 'verbose') return [settle(frame, { kind: 'external', module: target.module!, name: '*' })]
   // `open({ driver: sqlite3.Database })` hands the driver class over; that is not a data capability.
-  if (target.module !== 'sqlite' && args.some(arg => capabilities(arg, frame))) walk.reportData(site, 'SQL client options may use another data capability', frame)
+  if (target.module !== 'sqlite' && args.some(arg => capabilities(arg, frame))) walk.reportData(site, 'sql.call', 'SQL client options may use another data capability', frame)
   const client: Client = { kind: 'sql', dialect: factory.dialect, style: factory.style, role: 'client' }
   return [settle(frame, factory.opens === 'promise' ? promise(frame, client) : client)]
 }
@@ -49,14 +49,14 @@ function finish(walk: Walker, client: Client, effects: QueryEffects, site: Node,
   for (const { table, op } of effects.directWrites) walk.flow.write(site, table, op, frame, undefined, { postgres: true })
   for (const { table, op, via } of effects.writes) walk.flow.write(site, table, op, frame, undefined, { via })
   const reasons = effects.problems.map(problem => problem.reason + (problem.file && (problem.file !== where.file || problem.line !== where.line) ? ` (${problem.file}:${problem.line})` : ''))
-  if (reasons.length) walk.reportData(site, reasons.join('. '), frame)
-  if (callbacks) walk.reportData(site, callbackReason, frame)
+  if (reasons.length) walk.reportData(site, 'sql.statement', reasons.join('. '), frame)
+  if (callbacks) walk.reportData(site, 'sql.call', callbackReason, frame)
   const paths = failure ? [settle(frame, external), failure] : [settle(frame, external)]
   return client.style === 'sync' ? paths : paths.map(path => settle({ ...path, kind: 'next' }, promise(path, external, path.kind === 'throw')))
 }
 
 function unresolved(walk: Walker, client: Client, site: Node, frame: Frame): Frame[] {
-  walk.reportData(site, "Pabalu couldn't resolve the SQL text", frame)
+  walk.reportData(site, 'sql.text', "Pabalu couldn't resolve the SQL text", frame)
   return client.style === 'sync' ? [settle(frame, external)] : [settle(frame, promise(frame, external))]
 }
 
@@ -77,11 +77,11 @@ export function sqlCall(walk: Walker, client: Client, method: string, args: Valu
     if (keeps.has(method)) return [settle(frame, client)]
     if (runs.has(method) && client.effects) return finish(walk, client, client.effects, site, frame, callbacks)
     if (method === 'finalize') return noOp(client, frame)
-    walk.reportData(site, 'Unresolved SQL statement method may read or write data', frame)
+    walk.reportData(site, 'sql.call', 'Unresolved SQL statement method may read or write data', frame)
     return [settle(frame, external)]
   }
   if (!catalog) {
-    walk.reportData(site, 'No SQL migrations were found, so Pabalu cannot check table effects', frame)
+    walk.reportData(site, 'sql.no-migrations', 'No SQL migrations were found, so Pabalu cannot check table effects', frame)
     return [settle(frame, external)]
   }
   if (sends.has(method) && args.length) {
@@ -110,7 +110,7 @@ export function sqlCall(walk: Walker, client: Client, method: string, args: Valu
     return body && alternatives(body).every(item => item.kind === 'fn') ? walk.invoke(body, [], site, frame, observe).map(path => settle({ ...path, kind: path.kind }, client)) : [settle(frame, client)]
   }
   if (callbacks) {
-    walk.reportData(site, callbackReason, frame)
+    walk.reportData(site, 'sql.call', callbackReason, frame)
     return [settle(frame, external)]
   }
   if (method === 'getConnection') return [settle(frame, client.style === 'promise' ? promise(frame, client) : external)]
@@ -124,7 +124,7 @@ export function sqlCall(walk: Walker, client: Client, method: string, args: Valu
 }
 
 function unsupported(walk: Walker, site: Node, frame: Frame): Frame[] {
-  walk.reportData(site, 'Unresolved SQL client method may read or write data', frame)
+  walk.reportData(site, 'sql.call', 'Unresolved SQL client method may read or write data', frame)
   return [settle(frame, external)]
 }
 

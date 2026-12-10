@@ -67,18 +67,18 @@ function merges(options: Value | undefined, frame: Frame) {
 /** The models a reference stands for: one collection, or every known collection a collection group names. */
 function targets(walk: Walker, ref: Value, site: Node, frame: Frame): string[] {
   if (ref.kind !== 'firestore-ref' || (!ref.path && !ref.group)) {
-    walk.reportData(site, 'Cannot resolve the Firestore collection', frame)
+    walk.reportData(site, 'firestore.target', 'Cannot resolve the Firestore collection', frame)
     return []
   }
   const paths = walk.context.firestore?.paths ?? new Map<string, string>()
   if (ref.group) {
     const found = [...paths].filter(([path]) => path.split('/').at(-1) === ref.group).map(([, model]) => model)
-    if (!found.length) walk.reportData(site, 'Cannot resolve the Firestore collection', frame)
+    if (!found.length) walk.reportData(site, 'firestore.target', 'Cannot resolve the Firestore collection', frame)
     return found
   }
   const path = ref.path!.slice(0, ref.doc ? -1 : undefined).join('/')
   const model = paths.get(path)
-  if (!model) walk.reportData(site, `Pabalu found the collection ${path} only while tracing`, frame)
+  if (!model) walk.reportData(site, 'firestore.target', `Pabalu found the collection ${path} only while tracing`, frame)
   return model ? [model] : []
 }
 
@@ -125,7 +125,7 @@ function transaction(walk: Walker, callback: Value | undefined, site: Node, fram
   walk.covered.add(site)
   const display = transactionDisplay(walk, site, 'runTransaction', frame)
   if (callback?.kind !== 'fn') {
-    walk.reportData(site, 'Cannot resolve the Firestore transaction callback', frame)
+    walk.reportData(site, 'firestore.target', 'Cannot resolve the Firestore transaction callback', frame)
     return [settle(frame, unknown)]
   }
   return withDisplayFrame(frame, display, displayFrames =>
@@ -167,7 +167,7 @@ function batchCall(walk: Walker, batch: Extract<Value, { kind: 'firestore-batch'
       return refs.map(ref => [ref, op, refs.length < alternatives(value).length])
     }), site, frame)
   }
-  walk.reportData(site, 'Unknown Firestore method ' + name, frame)
+  walk.reportData(site, 'firestore.call', 'Unknown Firestore method ' + name, frame)
   return [settle(frame, unknown)]
 }
 
@@ -243,6 +243,6 @@ export function firestoreMethod(walk: Walker, receiver: Store, name: string, arg
     if (name === 'getAll') return run(walk, each(args.filter(arg => arg.kind !== 'object'), 'read'), site, frame)
     if (name === 'recursiveDelete') return run(walk, each(args.slice(0, 1), 'delete'), site, frame)
   }
-  walk.reportData(site, unfollowed.get(name) ?? 'Unknown Firestore method ' + name, frame)
+  walk.reportData(site, 'firestore.call', unfollowed.get(name) ?? 'Unknown Firestore method ' + name, frame)
   return [settle(frame, unknown)]
 }

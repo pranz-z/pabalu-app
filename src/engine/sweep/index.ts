@@ -1,3 +1,4 @@
+import type { CauseCode } from '../../shared/causes.js'
 import { Node, SyntaxKind, type Project } from 'ts-morph'
 import type { Entry } from '../entries/index.js'
 import { modulePaths, virtualRoot } from '../project/compiler.js'
@@ -27,7 +28,7 @@ function deferredRenderReference(node: Node) {
 
 export function createSweep(project: Project, generated: ReadonlySet<string>, mongodb = false, sql = false, typeorm = false) {
   const origins = buildOrigins(project, generated, { mongodb, sql, typeorm })
-  function scan(entry: Entry, coverage: Coverage, report: (node: Node, reason: string, dataReach?: true) => void, inspect?: (node: Node) => void) {
+  function scan(entry: Entry, coverage: Coverage, report: (node: Node, cause: CauseCode, reason: string, dataReach?: true) => void, inspect?: (node: Node) => void) {
     const calls: { node:Node; target:Node; args:Node[]; eager:boolean }[] = []
     const inspected: Node[] = []
     const providers = new Map<Node, string>()
@@ -43,7 +44,7 @@ export function createSweep(project: Project, generated: ReadonlySet<string>, mo
           (deferredRenderReference(node) || (functionNode(node) && !coverage.renderRoots?.has(node)))) continue
       inspect?.(node)
       if (visited.size + eagerVisited.size >= 30_000) {
-        report(entry.site, 'Safety sweep reached its reference limit and may reach additional Prisma effects')
+        report(entry.site, 'scan.limit', 'Safety sweep reached its reference limit and may reach additional Prisma effects')
         break
       }
       marked.add(node)
@@ -125,27 +126,27 @@ export function createSweep(project: Project, generated: ReadonlySet<string>, mo
     }
 
     const provider = [...providers].find(([section]) => reachesCallback(section))
-    if (provider) report(entry.site,'NextAuth ' + provider[1] + ' may reach an effect in authorize')
+    if (provider) report(entry.site, 'auth.nextauth', 'NextAuth ' + provider[1] + ' may reach an effect in authorize')
     for (const {node, target, args, eager} of calls) {
       if (!coverage.covered.has(node) || coverage.externalCalls.has(node)) {
         if (capability(target) || args.some(arg => capability(arg, true))) {
-          report(node, 'Reference sweep may reach a Prisma effect or pass a Prisma client', true)
+          report(node, 'sweep.reference', 'Reference sweep may reach a Prisma effect or pass a Prisma client', true)
         } else if (!eager && args.some(reachesCallback)) {
-          report(node, 'Escaped callback may reach a Prisma effect')
+          report(node, 'sweep.callback', 'Escaped callback may reach a Prisma effect')
         }
       }
     }
     for (const node of inspected) {
       if (Node.isBinaryExpression(node) && isWriteOperator(node.getOperatorToken().getKind()) &&
           coverage.escapedAssignments.has(node.getLeft()) && reachesCallback(node.getRight())) {
-        report(node.getLeft(),'Assigned callback may reach a Prisma effect')
+        report(node.getLeft(), 'sweep.callback', 'Assigned callback may reach a Prisma effect')
       }
       if ((Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node)) && !coverage.covered.has(node) && capability(node.getExpression())) {
         const parent = node.getParent()
         const partOfCall = (Node.isCallExpression(parent) && parent.getExpression() === node) ||
           (Node.isTaggedTemplateExpression(parent) && parent.getTag() === node)
         const partOfAccess = (Node.isPropertyAccessExpression(parent) || Node.isElementAccessExpression(parent)) && parent.getExpression() === node
-        if (!partOfCall && !partOfAccess) report(node, 'Reference sweep may reach an untracked Prisma client access', true)
+        if (!partOfCall && !partOfAccess) report(node, 'sweep.reference', 'Reference sweep may reach an untracked Prisma client access', true)
       }
     }
   }
