@@ -10,6 +10,12 @@ import { mongooseConnection, mongooseName } from '../mongodb/modules.js'
 import { chainMethods } from '../analysis/supabase-methods.js'
 import { accessedKey, bindingSource, functionNode, importSite, isWriteOperator, references, staticKey, unwrap } from '../project/syntax.js'
 
+/**
+ * Nodes one reference sweep or callback search may visit before it gives up and reports that it may
+ * reach the database. Largest measured: 40,393 and 36,063, both on Pabalu's own source.
+ */
+export const sweepLimit = 100_000
+
 export interface OriginOptions {
   /** Nodes one capability search may visit before it gives up and assumes a capability. */
   searchLimit?: number
@@ -234,7 +240,7 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>, {
       const values = new Set<Node>()
       const bodies = new Set<Node>()
       const queue: { node: Node; executing: boolean }[] = [{node:start,executing:false}]
-      while (queue.length && values.size + bodies.size < 30_000) {
+      while (queue.length && values.size + bodies.size < sweepLimit) {
         const item = queue.pop()!
         const { executing } = item
         const node = unwrap(item.node)
