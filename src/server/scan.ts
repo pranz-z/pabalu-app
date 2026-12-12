@@ -160,7 +160,7 @@ export function exportView({ project, linesById, savedSnippets }: Snapshot): Pro
     if (bytes > 12_000_000) break
     snippets[key] = snippet
   }
-  const { workspaceId: _workspaceId, library: _library, fromSavedScan: _fromSavedScan, ...portable } = project
+  const { workspaceId: _workspaceId, library: _library, fromSavedScan: _fromSavedScan, changes: _changes, ...portable } = project
   // The names of every unparsed file stay on this machine: a shared export lists only what it shows.
   const { unparsedFiles: _unparsed, ...facts } = portable.facts
   return { ...portable, facts, readOnly: true, snippets }

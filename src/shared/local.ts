@@ -1,4 +1,5 @@
 import type { ProjectFacts } from './index.js'
+import type { ScanChanges } from './scan-diff.js'
 import type { AiFactView, AiLoadFailure } from './ai.js'
 import type { Appearance, ToolsDock } from './appearance.js'
 import type { Settings } from './preferences.js'
@@ -102,6 +103,8 @@ export interface ProjectView {
   scannedAt?: string
   fromSavedScan?: boolean
   scanSaved?: boolean
+  /** What changed since the scan before this one. Absent for an unsaved scan, a time-limited scan, a sample or a GitHub view. */
+  changes?: ScanChanges
   folder?: FolderInfo
   workspaceId?: string
   library?: Pick<SavedProject, 'id' | 'resume'>

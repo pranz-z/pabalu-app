@@ -160,6 +160,7 @@ export function projectLibrary(preferencesFile: string) {
       return mutate(async () => {
         if (!idPattern.test(id)) return
         await removeRecord(await scanFile(id))
+        await removeRecord((await scanFile(id)).replace(/\.json$/, '.digest.json'))
         await removeRecord(await file(id))
       })
     },

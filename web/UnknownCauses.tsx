@@ -4,16 +4,20 @@ import type { Feature, Location, Unknown } from '../src/shared/index.js'
 import type { PresetName } from '../src/shared/preferences.js'
 
 /** Unknowns under the blind spot that made them: each cause opens to its places, each place to the features it affects. */
-export function UnknownCauses({ features, level, onPlace, onOpen }: {
+export function UnknownCauses({ features, level, onPlace, onOpen, changes = [] }: {
+  /** How each cause changed in the last rescan. */
+  changes?: { cause: string; added: number; removed: number }[]
   features: Feature[]; level: PresetName; onPlace: (site: Location) => void; onOpen: (feature: Feature, unknown: Unknown) => void
 }) {
   const groups = groupUnknowns(features)
   const byId = new Map(features.map(feature => [feature.id, feature]))
+  const changeOf = new Map(changes.map(item => [item.cause, [item.added && '+' + item.added, item.removed && '−' + item.removed].filter(Boolean).join(' ')]))
   const total = groups.reduce((sum, group) => sum + group.unknowns, 0)
   return <>
     <p>{countOf(groups.length, 'cause')} · {countOf(total, 'unknown')}</p>
     {groups.map(group => <details className="cause" key={group.cause}>
       <summary><span className="cause-title">{group.title}</span>{' '}
+        {changeOf.get(group.cause) && <span className="change-chip" title="Since the last scan">{changeOf.get(group.cause)}</span>}{' '}
         <span className="muted">{countOf(group.places.length, 'place')}{group.unknowns > group.places.length && ' · ' + countOf(group.unknowns, 'unknown')}</span></summary>
       {group.why && <p>{group.why[level]}</p>}
       <ul className="findings">{[...group.places].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line).map(place => {

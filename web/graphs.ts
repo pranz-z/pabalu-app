@@ -15,7 +15,7 @@ import type { DiagramSelection } from '../src/shared/local.js'
 import { decisionSize, decisionTextWidth, shapeInset, shapeOf, type Shape } from './shapes.js'
 export type Selection = DiagramSelection
 
-type Card = { title: string; shape?: Shape; ai?: 'checked' | 'outdated'; planned?: boolean; connectable?: boolean; movable?: boolean; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void
+type Card = { title: string; shape?: Shape; ai?: 'checked' | 'outdated'; changed?: 'new' | 'changed'; planned?: boolean; connectable?: boolean; movable?: boolean; detail?: string; tone?: string; number?: number; terminal?: boolean; hasUnknown?: boolean; selection: Selection; activate?: (selection: Selection) => void; reveal?: () => void
   fields?: { name: string; type: string; key?: boolean; ai?: boolean }[]
   moreFields?: number
   drafts?: { id: string; name: string; type: string; state: Change['state'] }[]
@@ -68,6 +68,25 @@ export function markAiCards<G extends Graph>(graph: G, facts: ProjectFacts, view
   const edges = graph.edges.map(edge => marked.has(edge.source) || marked.has(edge.target)
     ? { ...edge, className: [edge.className, 'edge-ai'].filter(Boolean).join(' '), style: { ...edge.style, strokeDasharray: '2 4' } } : edge)
   return { ...graph, nodes, edges }
+}
+
+/** Marks the cards for areas, pages and files that hold a feature the last rescan added or changed. */
+export function markChangedCards<G extends Graph>(graph: G, marks: ReadonlyMap<string, 'new' | 'changed'>, facts: ProjectFacts, view?: { areas: SystemView['areas'] }): G {
+  if (!marks.size) return graph
+  const rank = (found: ('new' | 'changed' | undefined)[]) => found.includes('changed') ? 'changed' as const : found.includes('new') ? 'new' as const : undefined
+  const byFile = new Map<string, ('new' | 'changed' | undefined)[]>()
+  for (const feature of facts.features) byFile.set(feature.file, [...(byFile.get(feature.file) ?? []), marks.get(feature.id)])
+  const pages = new Map(facts.pages.map(page => [page.file, page.featureIds.map(id => marks.get(id))]))
+  function state(selection: Selection) {
+    if (selection.kind === 'file') return rank(byFile.get(selection.id) ?? [])
+    if (selection.kind === 'page') return rank(pages.get(selection.id) ?? [])
+    if (selection.kind === 'group') return rank(view?.areas.find(item => item.id === selection.id)?.featureIds.map(id => marks.get(id)) ?? [])
+  }
+  const nodes = graph.nodes.map(node => {
+    const changed = state(node.data.selection)
+    return changed ? { ...node, className: [node.className, 'node-changed'].filter(Boolean).join(' '), data: { ...node.data, changed } } : node
+  })
+  return { ...graph, nodes }
 }
 
 let measure: CanvasRenderingContext2D | null | undefined

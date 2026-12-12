@@ -11,6 +11,7 @@ import { ScanConstellation } from './ScanConstellation.js'
 import type { DocumentMemory, InspectorDock, ProjectDocument, ProjectResume, ProjectView, ProjectViewId, SavedViewport } from '../src/shared/local.js'
 import { preset, type Settings } from '../src/shared/preferences.js'
 import { UnknownCauses } from './UnknownCauses.js'
+import { changeMarks, ScanChangesBanner } from './ScanChanges.js'
 import { defaultToolsDock, maxNamedLayouts, toolDockWidths, workspaceTools, type PanelPlace, type SectionKey, type ToolsDock, type WorkspaceTool } from '../src/shared/appearance.js'
 import { useAppearance } from './appearance.js'
 import type { NoteTarget } from '../src/changes/operations.js'
@@ -21,7 +22,7 @@ import { useWorkspace } from './useWorkspace.js'
 import { Canvas, CanvasSession } from './Canvas.js'
 import { EditorShell } from './editor/EditorShell.js'
 import { editorView } from './editor/palette.js'
-import { areaGraph, databaseGraph, databaseHub, flowGraph, infrastructureGraph, markAiCards, pageFlowGraph, pipelineGraph, structureGraph, systemGraph, type Selection } from './graphs.js'
+import { areaGraph, databaseGraph, databaseHub, flowGraph, infrastructureGraph, markAiCards, markChangedCards, pageFlowGraph, pipelineGraph, structureGraph, systemGraph, type Selection } from './graphs.js'
 import { routeDecisions } from './shapes.js'
 import { aiFindings, withAiFacts } from '../src/shared/ai-merge.js'
 import { AiFactDetails } from './AiFactDetails.js'
@@ -67,6 +68,8 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
   const review = useReview(project)
   const appearance = useAppearance()
   const resume = project.library?.resume
+  const [changesDismissed, setChangesDismissed] = useState<string>()
+  const changeMark = useMemo(() => changeMarks(project.changes), [project.changes])
   const modular = !!onOpenProject
   const [layoutName, setLayoutName] = useState(resume?.layoutName)
   const namedLayouts = appearance.value.namedLayouts ?? []
@@ -199,8 +202,9 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
   const graph = useMemo(() => {
     const planned = baseGraph && editable ? withPlans(baseGraph, view, feature?.id, actions.data?.changes ?? [], actions.data?.layout[graphKey], modular) : baseGraph
     // Learn and Design both draw decisions: every outcome leaves its own tip, whichever graph the view was built from.
-    return planned && markAiCards(view === 'feature' && planned ? routeDecisions(planned) : planned, facts, view === 'structure' ? structure : view === 'map' ? system : undefined)
-  }, [baseGraph, editable, view, feature?.id, actions.data, graphKey, facts, structure, system])
+    const marked = planned && markAiCards(view === 'feature' && planned ? routeDecisions(planned) : planned, facts, view === 'structure' ? structure : view === 'map' ? system : undefined)
+    return marked && (view === 'map' || view === 'structure') ? markChangedCards(marked, changeMark, facts, system) : marked
+  }, [baseGraph, editable, view, feature?.id, actions.data, graphKey, facts, structure, system, changeMark])
   const editorKind = view === 'feature' && featureMode !== 'steps' ? undefined : editorView(view, flow ? '' : group, !!flow)
   // A new page dropped in an open area starts with that area's address, so the plan shows up in the area it was dropped on.
   const areaPrefix = useMemo(() => {
@@ -543,7 +547,7 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
   const findingsPanel = <section className="full-panel" aria-label="Scan findings">
     <h2>Unknown effects</h2>
     {!unknownCount && <p>No unknown effects were reported in this scan. {scanCoverage}</p>}
-    {!!unknownCount && <UnknownCauses features={findings} level={settings.preferences.preset} onPlace={setDiagnostic}
+    {!!unknownCount && <UnknownCauses features={findings} level={settings.preferences.preset} changes={project.changes && 'diff' in project.changes ? project.changes.diff.unknowns : undefined} onPlace={setDiagnostic}
       onOpen={(feature, unknown) => { openFinding(feature, unknown); setTool(undefined) }} />}
     {aiFound && (aiFound.broken.length > 0 || aiFound.retired > 0 || aiFound.failures.length > 0 || aiFound.outdated > 0) && <section aria-label="AI-read facts">
       <h2><span className="ai-chip">AI-read</span> Facts from your agent that need attention</h2>
@@ -839,7 +843,7 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
           <button key={target} aria-current={view === target ? 'page' : undefined} onClick={() => navigate(target)}><Icon aria-hidden />{label}{target === 'review' && <span className="count">{review.count}</span>}</button>)}
         {!modular && <button aria-current={view === 'unknowns' ? 'page' : undefined} onClick={() => navigate('unknowns')}><TriangleAlert aria-hidden />Unknowns <span className="count">{unknownCount}</span></button>}
       </div>
-      <FeatureExplorer facts={facts} areas={system.areas} grouped={modular} query={query}
+      <FeatureExplorer facts={facts} areas={system.areas} grouped={modular} query={query} marks={changeMark}
         {...(scanProgress && { untraced: scanProgress.untraced, stopped: !!scanProgress.stopped })}
         current={view === 'feature' ? feature?.id : undefined} recent={feature?.id} onOpen={openFeature} />
       {compact && modular && shownDocuments.length > 0 && <details className="drawer-documents"><summary>Open documents</summary>
@@ -853,6 +857,8 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
           : scanProgress.stopped && libraryId && onRefresh && <button disabled={saving} onClick={() => onRefresh(libraryId)}><RotateCw aria-hidden />Scan again</button>}
       </div>}
       {notices}
+      {project.changes && !scanProgress && changesDismissed !== (project.scannedAt ?? '') && ('diff' in project.changes || !project.fromSavedScan) &&
+        <ScanChangesBanner changes={project.changes} level={settings.preferences.preset} onOpen={openFeature} onDismiss={() => setChangesDismissed(project.scannedAt ?? '')} />}
       {resumeError && <p className="banner warning" role="status">This project view could not be saved.</p>}
       {actions.error && <p className="app-message warning" role="alert">{actions.error}</p>}
       {onRescan && !project.readOnly && !project.workspaceId && <p className="banner">Workspace storage is unavailable. Check the per-user storage directory.</p>}
