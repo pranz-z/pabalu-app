@@ -3,7 +3,7 @@ import { Node, SyntaxKind, type Project } from 'ts-morph'
 import type { Entry } from '../entries/index.js'
 import { modulePaths, virtualRoot } from '../project/compiler.js'
 import { accessedKey, bindingSource, functionNode, importSite, isWriteOperator, references } from '../project/syntax.js'
-import { authReference, authSections, buildOrigins, isAuthFactory } from './origins.js'
+import { authReference, authSections, buildOrigins, isAuthFactory, sweepLimit } from './origins.js'
 
 export interface Coverage {
   renderRoots?: ReadonlySet<Node>
@@ -43,7 +43,7 @@ export function createSweep(project: Project, generated: ReadonlySet<string>, mo
       if (entry.kind &&
           (deferredRenderReference(node) || (functionNode(node) && !coverage.renderRoots?.has(node)))) continue
       inspect?.(node)
-      if (visited.size + eagerVisited.size >= 30_000) {
+      if (visited.size + eagerVisited.size >= sweepLimit) {
         report(entry.site, 'scan.limit', 'Safety sweep reached its reference limit and may reach additional Prisma effects')
         break
       }

@@ -126,7 +126,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 105,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Combines the viewed scan with stored decisions and returns feature, table, unknown and diagnostic summaries. Further transitive effects were not verified.",
    "citations": [
@@ -251,7 +251,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 124,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Builds the system diagram from the viewed scan and saved group labels. Further transitive effects were not verified.",
    "citations": [
@@ -276,7 +276,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 128,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Looks up the requested feature and converts its recorded flow into a sequence. Further transitive effects were not verified.",
    "citations": [
@@ -301,7 +301,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 136,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Runs the structure checks on the parser snapshot. Further transitive effects were not verified.",
    "citations": [
@@ -326,7 +326,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 140,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Reads pipeline facts from the scan and returns them when available. Further transitive effects were not verified.",
    "citations": [
@@ -351,7 +351,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 148,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Reads infrastructure facts from the scan and returns them when available. Further transitive effects were not verified.",
    "citations": [
@@ -376,7 +376,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 156,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Builds a structure view from the viewed scan and saved labels. Further transitive effects were not verified.",
    "citations": [
@@ -401,7 +401,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 160,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Selects a page by route and optional file, then builds its flow using saved labels. Further transitive effects were not verified.",
    "citations": [
@@ -426,7 +426,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 172,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Saves the table-group label in the project store and rebuilds the system view. Further transitive effects were not verified.",
    "citations": [
@@ -451,7 +451,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 179,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Saves the area label in the project store and rebuilds the system view. Further transitive effects were not verified.",
    "citations": [
@@ -476,7 +476,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 186,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Saves a page-to-area label in the project store and rebuilds the system view. Further transitive effects were not verified.",
    "citations": [
@@ -501,7 +501,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 193,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Returns the selected feature with source locations and decisions linked to its ID. Further transitive effects were not verified.",
    "citations": [
@@ -526,7 +526,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 204,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Filters stored changes to ready proposals in the accepted states and returns their review views. Further transitive effects were not verified.",
    "citations": [
@@ -551,7 +551,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 212,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Creates a design change against the scan and returns the stored proposal for review. Further transitive effects were not verified.",
    "citations": [
@@ -576,7 +576,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 216,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Records the decision with agent provenance and links it to the scanned project. Further transitive effects were not verified.",
    "citations": [
@@ -601,7 +601,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 220,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Compares parser gaps with stored AI-read facts and returns the requested page. Further transitive effects were not verified.",
    "citations": [
@@ -626,7 +626,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 227,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Checks submitted facts against the source snapshot and saves the accepted batch to the project fact store. Further transitive effects were not verified.",
    "citations": [
@@ -671,7 +671,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 238,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Loads stored facts, then filters by state, cited file or feature as requested. Further transitive effects were not verified.",
    "citations": [
@@ -696,7 +696,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 257,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Rescans the project and asks the change store to reevaluate proposals against the new facts. Further transitive effects were not verified.",
    "citations": [
@@ -741,7 +741,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 249,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Removes stored AI facts matching the supplied IDs or client name. Further transitive effects were not verified.",
    "citations": [
@@ -766,7 +766,7 @@
    "unknown": {
     "file": "src/mcp/index.ts",
     "line": 120,
-    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+    "reason": "No database schema was found, so database effects can't be checked. Pabalu reads Prisma schemas, Supabase SQL and numbered PostgreSQL migrations"
    },
    "text": "Reads the folder fresh and compares it with the scan the app last saved for it. Further transitive effects were not verified.",
    "citations": [
@@ -785,6 +785,31 @@
    "client": "Claude-Code",
    "createdAt": "2026-12-12T11:03:01.551Z",
    "codeHash": "73797cf26b57f21207a02898c93cdab6a2d5e05d6172197cac4f69951dcef425"
+  },
+  {
+   "kind": "fill",
+   "unknown": {
+    "file": "src/server/scan.ts",
+    "line": 56,
+    "reason": "Uses node:worker_threads, which Pabalu can't see inside. It may read or write data"
+   },
+   "text": "Starts the local scan worker with the folder to scan, a 512 MB heap and an 8 MB stack. The worker reads the source and does not run it.",
+   "citations": [
+    {
+     "file": "src/server/scan.ts",
+     "line": 56,
+     "quote": "const worker = new Worker(new URL('./scan-worker.js', import.meta.url), {"
+    },
+    {
+     "file": "src/server/scan.ts",
+     "line": 57,
+     "quote": "workerData: partial ? { root, partial: true } : root, resourceLimits: { maxOldGenerationSizeMb: 512, stackSizeMb: 8 },"
+    }
+   ],
+   "id": "7f19bdde-1484-440f-a737-8cae7cfab095",
+   "client": "Claude",
+   "createdAt": "2026-12-12T15:59:24.395Z",
+   "codeHash": "7770c3f416370137dde939f96e0695636291b060cf2f5995bd6850778acf8080"
   }
  ]
 }
