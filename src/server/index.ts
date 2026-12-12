@@ -17,6 +17,7 @@ import { projectStore, StoreError, type ProjectStore } from '../store/project.js
 import { attachAiFacts } from '../ai/load.js'
 import { workspaceRoute } from './workspace.js'
 import { preferenceStore, preferencesPath } from '../store/preferences.js'
+import { loadChanges, recordScan } from '../store/scan-digest.js'
 import { csp, renderHtml, type Assets } from './html.js'
 import { HttpError, readBody } from './request.js'
 import { exportView, resolveRoot, ScanError, scanFolder, scanRepository, snapshotSnippet, type Snapshot } from './scan.js'
@@ -70,8 +71,10 @@ export async function openServer(options: Options) {
     if (!saved || !scannedAt || (result.project.folder?.supported === false && !result.project.sampleEdition)) return
     try {
       const { name, facts, sources, folder, snippets } = exportView(result)
+      const scannedBefore = !!(await library.get(saved.id))?.scannedAt
       await library.saveScan(saved.id, { scannedAt, project: { name, facts, sources, folder, ...(result.project.sampleEdition && { sampleVersion: 3 }) }, snippets: snippets ?? {} })
       result.project.scanSaved = true
+      result.project.changes = await recordScan(preferencesFile, saved.id, result.project.facts, scannedAt, scannedBefore).catch(() => undefined)
     } catch { libraryWriteFailed = true }
   }
 
@@ -110,9 +113,10 @@ export async function openServer(options: Options) {
         const bundled = packaged ? savedScanSchema.safeParse((await readJson(join(root!, '../pabalu-scan.json'), scanCacheLimit))?.value).data : undefined
         const stored = cached && (!self || (cached.project.sampleVersion === 3 && (!bundled || bundled.scannedAt === cached.scannedAt))) ? cached : undefined
         const selected = stored || bundled
+        const changes = stored && saved && !self ? await loadChanges(preferencesFile, saved.id, stored.scannedAt).catch(() => undefined) : undefined
         if (selected) return { entry, result: {
           root: root ?? options.cwd, linesById: new Map(), savedSnippets: selected.snippets,
-          project: { ...selected.project, scannedAt: selected.scannedAt, ...(stored && { fromSavedScan: true }), ...(entry.kind === 'github' && { readOnly: true }) },
+          project: { ...selected.project, scannedAt: selected.scannedAt, ...(stored && { fromSavedScan: true }), ...(changes && { changes }), ...(entry.kind === 'github' && { readOnly: true }) },
         } }
 
       }

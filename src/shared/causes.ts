@@ -174,3 +174,11 @@ export function groupUnknowns(features: { id: string; unknowns: Unknown[] }[]): 
   return [...groups.values()].map(entry => entry.group)
     .sort((a, b) => b.places.length - a.places.length || b.unknowns - a.unknowns || a.title.localeCompare(b.title))
 }
+
+/** The title a cause code reads as, with its package or other subject. A fact without a code reads as its reason text. */
+export function causeTitle(key: string): string {
+  const [code, ...subject] = key.split(':')
+  if (key.startsWith('reason:')) return key.slice(7)
+  const info = Object.hasOwn(causes, code!) ? causes[code as CauseCode] : undefined
+  return info ? info.title + (subject.length ? ': ' + subject.join(':') : '') : key
+}

@@ -5,7 +5,9 @@ import type { Feature, ProjectFacts } from '../src/shared/index.js'
 import type { ScanProgress } from '../src/shared/local.js'
 import { areaIdOf, type SystemArea } from '../src/shared/system.js'
 
-export function FeatureExplorer({ facts, areas, current, recent, grouped, query, onOpen, untraced = [], stopped = false }: {
+export function FeatureExplorer({ facts, areas, current, recent, grouped, query, onOpen, untraced = [], stopped = false, marks }: {
+  /** Features the last rescan added or changed. */
+  marks?: ReadonlyMap<string, 'new' | 'changed'>
   facts: ProjectFacts; areas: SystemArea[]; current?: string; recent?: string; grouped: boolean; query: string; onOpen: (id: string) => void
   /** Entries a running or stopped scan has not traced: listed, never opened, never read as "no effects". */
   untraced?: ScanProgress['untraced']; stopped?: boolean
@@ -52,7 +54,7 @@ export function FeatureExplorer({ facts, areas, current, recent, grouped, query,
     {items.map(({ item, label }) => <li key={item.id}>
       <button title={item.file} aria-current={item.id === current ? 'page' : undefined} onClick={() => onOpen(item.id)}>
         {grouped && (item.kind ? <FileCode aria-hidden /> : item.method ? <Route aria-hidden /> : <GitBranch aria-hidden />)}
-        <span className="feature-name">{label}</span>
+        <span className="feature-name">{label}{marks?.has(item.id) && <span className="change-chip" title="Since the last scan">{marks.get(item.id) === 'new' ? 'New' : 'Changed'}</span>}</span>
         <span className="feature-meta"><span>{item.kind === 'page-render' ? 'Render' : item.kind === 'layout-render' ? 'Layout'
           : item.kind === 'metadata' ? 'Metadata' : item.method ? 'Handler' : 'Action'}</span>
           <small dir="rtl"><bdi>{item.file}</bdi></small>

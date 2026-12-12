@@ -125,26 +125,26 @@
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 103,
+    "line": 105,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Combines the viewed scan with stored decisions and returns feature, table, unknown and diagnostic summaries. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 103,
+     "line": 105,
      "quote": "server.registerTool('get_map', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 112,
+     "line": 114,
      "quote": "tables: facts.models, unknowns: facts.features.flatMap(feature => feature.unknowns.map(item => ({ ...item, feature: feature.id }))),"
     }
    ],
    "id": "934133e5-4d23-4bcf-888b-e8cfd48ba3cb",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "a8956515bc30c6e3eafc8e86bad0b4facd06349ae214f21a2419211a47fdcb08"
+   "codeHash": "d22f9205b5b7640142475a0a3c6a12daf406e7160a6c5f066df8ae5066343b07"
   },
   {
    "kind": "fill",
@@ -170,41 +170,41 @@
    "kind": "fill",
    "unknown": {
     "file": "web/graphs.ts",
-    "line": 101,
+    "line": 120,
     "reason": "Uses @dagrejs/dagre, which Pabalu can't see inside. It may read or write data"
    },
    "text": "Creates an in-memory Dagre multigraph for diagram layout.",
    "citations": [
     {
      "file": "web/graphs.ts",
-     "line": 101,
+     "line": 120,
      "quote": "const graph = new dagre.graphlib.Graph({ multigraph: true })"
     }
    ],
    "id": "9d3ff35c-a0fc-4660-8d11-1530d1d0d758",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "666f04d792d10626ce2ee0cfaa1e3bf59899ed0b336dd867dda08ddeec384e08"
+   "codeHash": "ce1e86e5fbc280e4535bbad2091d83386b847deaafe5a588fc5d372f1b41d0e8"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "web/graphs.ts",
-    "line": 128,
+    "line": 147,
     "reason": "Uses @xyflow/react, which Pabalu can't see inside. It may read or write data"
    },
    "text": "Places a source handle at the bottom center of the diagram node using React Flow coordinates.",
    "citations": [
     {
      "file": "web/graphs.ts",
-     "line": 128,
+     "line": 147,
      "quote": "{ type: 'source', position: Position.Bottom, x: width / 2, y: height, width: 0, height: 0 },"
     }
    ],
    "id": "d8bf2076-7165-4a8e-a82f-0f423d5aeedf",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "6dfeb1da7109e3bef2a92892943d3d5b47aaf00b302b716090f003d52c43e7b7"
+   "codeHash": "f4ccbae952394fcf80ac4ae1675ccce10acbdae4e73fe79e34f40aafb7c5bc36"
   },
   {
    "kind": "fill",
@@ -250,471 +250,471 @@
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 118,
+    "line": 124,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Builds the system diagram from the viewed scan and saved group labels. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 118,
+     "line": 124,
      "quote": "server.registerTool('get_system', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 121,
+     "line": 127,
      "quote": "}, () => run(async () => labelled({ ...systemView((await viewed(true)).facts, await store.labels()) })))"
     }
    ],
    "id": "28fe0384-dd87-4336-88d2-b685e5e0f2b1",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "ade6a2a6f330a27e2dbd888857e52560dba56196b2b3c6afa759c5bea496b164"
+   "codeHash": "0841c86c4b3581f2ead9b3ee70fd43e039417eec8dd77ae6c667c4d7acbf06a9"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 122,
+    "line": 128,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Looks up the requested feature and converts its recorded flow into a sequence. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 122,
+     "line": 128,
      "quote": "server.registerTool('get_sequence', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 128,
+     "line": 134,
      "quote": "return labelled({ ...featureSequence(feature) })"
     }
    ],
    "id": "c426d10e-bb84-4a9c-a19c-77fd5a18cbcb",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "0bf5f104d6fbf706011d016e5a36e3c643e1e37218b32d425c88b9aac337f669"
+   "codeHash": "430883c4462d971190ee063b1ad5134a4fa23423f9c764c48e981e4a036357f6"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 130,
+    "line": 136,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Runs the structure checks on the parser snapshot. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 130,
+     "line": 136,
      "quote": "server.registerTool('get_review', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 133,
+     "line": 139,
      "quote": "}, () => run(async () => ({...reviewProject((await snapshotOf()).project.facts)})))"
     }
    ],
    "id": "e0bb092c-bce2-4df5-a8c6-38379db3d563",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "5334b7a7d653ac32730c3e32c831da9b70ea3efbccbdea207c490ab0a0db4e9d"
+   "codeHash": "52a6986d32cf8a53da165ecfaeee481125d760e3d280b3d65cf6ef56651d86c8"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 134,
+    "line": 140,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Reads pipeline facts from the scan and returns them when available. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 134,
+     "line": 140,
      "quote": "server.registerTool('get_pipeline', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 138,
+     "line": 144,
      "quote": "const pipeline = (await scan(true)).pipeline"
     }
    ],
    "id": "1f370a83-e88f-4d5c-b4b2-337262b196c7",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "8ce385d3ec2fd696d45271baa98b27a6465319502643244e549bc3e1c802281e"
+   "codeHash": "95eacf30cebece0115aeb8b6fe2312829f617a7b8f349188d7e5bb551520fbef"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 142,
+    "line": 148,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Reads infrastructure facts from the scan and returns them when available. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 142,
+     "line": 148,
      "quote": "server.registerTool('get_infrastructure', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 146,
+     "line": 152,
      "quote": "const infrastructure = (await scan(true)).infrastructure"
     }
    ],
    "id": "618e9364-c5ec-440d-8b2a-19375d51a742",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "c80f93c335680ac4e1ae4dcefcec5f7bb8fce0aa061d88e569b86eece4b4c25b"
+   "codeHash": "3ef28f2294334340d720d71801ce59f8205158b68f8353f16026c081b2975100"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 150,
+    "line": 156,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Builds a structure view from the viewed scan and saved labels. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 150,
+     "line": 156,
      "quote": "server.registerTool('get_structure', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 153,
+     "line": 159,
      "quote": "}, () => run(async () => labelled({ ...structureView((await viewed(true)).facts, await store.labels()) })))"
     }
    ],
    "id": "ca761741-2179-4067-8798-008e648c4b11",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "537ebf0607bdf1b5d80aeb8a8866a2018988e6e4c113e8039a74acce3493ec0b"
+   "codeHash": "16a89cf4ed20e7e6dc0c5315391676d5e37d96324e0287c51bd43145133a3e4d"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 154,
+    "line": 160,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Selects a page by route and optional file, then builds its flow using saved labels. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 154,
+     "line": 160,
      "quote": "server.registerTool('get_page_flow', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 163,
+     "line": 169,
      "quote": "return labelled({ ...pageFlow(facts, page.file, await store.labels())! })"
     }
    ],
    "id": "2b608310-7e62-4401-9ac1-96c6eb5bfac1",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "33e70a4e5034f8bf5d6479d4e622855befadede7c18ab2b67b4f98436673ba7d"
+   "codeHash": "760080b291f4a33e7596f50c361c72f60c309112852b8c8c1c1523c68692926d"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 166,
+    "line": 172,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Saves the table-group label in the project store and rebuilds the system view. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 166,
+     "line": 172,
      "quote": "server.registerTool('name_group', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 170,
+     "line": 176,
      "quote": "await store.saveLabel({ kind: 'group', tables, name }, 'agent')"
     }
    ],
    "id": "e80de548-92ee-44ce-ab12-34bfe05fe738",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "a03c852ff9acb8f9abf94652cdf6807261271b8b1e48d3ad66c4416e9c8279ea"
+   "codeHash": "80701faaec05645f8083cb572dfb4ee7d34fe70a6a0360ae1da94508c883a81d"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 173,
+    "line": 179,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Saves the area label in the project store and rebuilds the system view. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 173,
+     "line": 179,
      "quote": "server.registerTool('name_area', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 177,
+     "line": 183,
      "quote": "await store.saveLabel({ kind: 'area', area, name }, 'agent')"
     }
    ],
    "id": "cca42d3e-8280-49b1-a641-ea92efe53db4",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "11b036fbe2c38604236911432e636c1b0f564cf53ecca197a05adc0f17984184"
+   "codeHash": "251b59a0eb80bb329cf5209a96f26c0b1f003ef8535cb59afa88e95ed53ae423"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 180,
+    "line": 186,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Saves a page-to-area label in the project store and rebuilds the system view. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 180,
+     "line": 186,
      "quote": "server.registerTool('move_page', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 184,
+     "line": 190,
      "quote": "await store.saveLabel({ kind: 'move', route, area }, 'agent')"
     }
    ],
    "id": "c80bf42e-232f-4caf-a3bd-cc31dc4b6642",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "23d5bcbd9c1a85d38c888537ccde1fe8e20ee279a9ae548952dcfa16a6cbccb3"
+   "codeHash": "702d88b0e82e49465014f2f12cca6c0201eba3e031e799ebd5267f7f5ebf6e60"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 187,
+    "line": 193,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Returns the selected feature with source locations and decisions linked to its ID. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 187,
+     "line": 193,
      "quote": "server.registerTool('get_feature', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 196,
+     "line": 202,
      "quote": "decisions: (await store.decisions(parser)).filter(decision => decision.symbols.includes(id)) })"
     }
    ],
    "id": "16214bb2-fa67-4772-8540-1c28700e0a3d",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "1085b9a3224c6c355b5a9abfd2381d0fadf0a13652a099649ce0679a652739a5"
+   "codeHash": "a0a1569213ac500af396fec4e2e9bc42776967725ffec006290a784e22cd3f43"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 198,
+    "line": 204,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Filters stored changes to ready proposals in the accepted states and returns their review views. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 198,
+     "line": 204,
      "quote": "server.registerTool('list_changes', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 203,
+     "line": 209,
      "quote": "changes: (await store.changes(await scan())).filter(change => change.ready &&"
     }
    ],
    "id": "eca74b9a-31e4-42c4-a203-46a83cc5793a",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "7220aa4343d55210ba988aa22574fe87c9c41fbdbaae7d605555d7c60bf42299"
+   "codeHash": "1c92546aba3460995e330b5ffc704eff67a1a99112fc2c8902904b3beee01020"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 206,
+    "line": 212,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Creates a design change against the scan and returns the stored proposal for review. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 206,
+     "line": 212,
      "quote": "server.registerTool('propose_change', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 209,
+     "line": 215,
      "quote": "}, ({ operation }) => run(async () => ({ change: changeView(await store.createChange(operation, await scan(), 'agent')) })))"
     }
    ],
    "id": "367e9034-226f-4a85-8321-31cf95c8be1f",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "12a953be7e42caf5e2656d076604362ab6a245b8091c9e58f1aac629633c7a77"
+   "codeHash": "012209ce02d86d92120f402a8d5a150afa2a8edddcdd390a59f1503024a4702f"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 210,
+    "line": 216,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Records the decision with agent provenance and links it to the scanned project. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 210,
+     "line": 216,
      "quote": "server.registerTool('record_decision', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 213,
+     "line": 219,
      "quote": "}, input => run(async () => ({ decision: await store.recordDecision(input, await scan(), 'agent') })))"
     }
    ],
    "id": "28e92265-4209-4be2-af47-135d8b2a7041",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "44e9cb503392fdd2a3f41d93e87b4c63aa991512ed95ce68e397b484860cb880"
+   "codeHash": "3a7c1eb568a58335ccfb130bd7c48257b0843d79b897efd61fa54b5c353631e9"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 214,
+    "line": 220,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Compares parser gaps with stored AI-read facts and returns the requested page. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 214,
+     "line": 220,
      "quote": "server.registerTool('get_gaps', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 219,
+     "line": 225,
      "quote": "return { ...gaps(parser, views, page) }"
     }
    ],
    "id": "84a5eb6a-208d-4145-b2ac-caf1f0073214",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "4110600ee97a35be9c6a4c2d611eacdc0e6e9008ae7910d819b949c145c8a0e6"
+   "codeHash": "4a30ae957477462ac158a9c64d0a512c17183a4ee85a137cc1e55eb7bb12f7bd"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 221,
+    "line": 227,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Checks submitted facts against the source snapshot and saves the accepted batch to the project fact store. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 221,
+     "line": 227,
      "quote": "server.registerTool('add_ai_facts', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 228,
+     "line": 234,
      "quote": "read: file => readProjectFile(snapshot.root, file), client: clientName(), now: new Date().toISOString() })"
     }
    ],
    "id": "074b8241-f23f-46f0-86b5-cb4eaa6ca8ea",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "15c590bc0f37b7101152147b911eeb21c7d015b95e6754f9411fd67d6c6c94ac"
+   "codeHash": "385d09acfd0419fe0c612d6273173e6e1e73ad45dac3a19adb27f3b976376d10"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 64,
+    "line": 66,
     "reason": "Uses @modelcontextprotocol/server, which Pabalu can't see inside. It may read or write data"
    },
    "text": "Constructs the MCP server with its version and instructions before registering tools.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 64,
+     "line": 66,
      "quote": "const server = new McpServer({ name: 'pabalu', version: '0.24.0' }, { instructions })"
     }
    ],
    "id": "af85c8f2-5937-4e1d-bdf4-f6a41dbcecaa",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "729ab82c96cb4c375f7e1153f52a7e110417062c2efcfba429e7a51fda806689"
+   "codeHash": "66d4de8bf6524ddbffc58b3354b474acc8b6ee4f9bf07a1180514bc270ae5a1c"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 232,
+    "line": 238,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Loads stored facts, then filters by state, cited file or feature as requested. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 232,
+     "line": 238,
      "quote": "server.registerTool('list_ai_facts', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 239,
+     "line": 245,
      "quote": "const facts = views.filter(view => (!state || view.state === state) && (!file || cites(view)) &&"
     }
    ],
    "id": "28f47648-8367-4716-8907-d430b482842c",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "5b341b6a20ef9b1d0688f3b0cbf3a2025b5d7a3b127de9cff66f5397a2bca602"
+   "codeHash": "a4301e5f29cc8c61050105ea038fdf4261f73c0f7b382e13cd37ddc67e8f9a73"
   },
   {
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 251,
+    "line": 257,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Rescans the project and asks the change store to reevaluate proposals against the new facts. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 251,
+     "line": 257,
      "quote": "server.registerTool('check_changes', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 253,
+     "line": 259,
      "quote": "inputSchema: z.strictObject({}), annotations: { destructiveHint: false, idempotentHint: true },"
     }
    ],
    "id": "3c8995ea-fb0b-4578-8588-d2668c6bad9f",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "ba7c2684f7411c143508f9c4bdfcd792e544c3fd229cca19e4c0858d1b37e0fb"
+   "codeHash": "e5669c125687466d717682a7b5b00934aad62a4b415c04148e60f568296ce43e"
   },
   {
    "kind": "fill",
@@ -740,26 +740,51 @@
    "kind": "fill",
    "unknown": {
     "file": "src/mcp/index.ts",
-    "line": 243,
+    "line": 249,
     "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
    },
    "text": "Removes stored AI facts matching the supplied IDs or client name. Further transitive effects were not verified.",
    "citations": [
     {
      "file": "src/mcp/index.ts",
-     "line": 243,
+     "line": 249,
      "quote": "server.registerTool('remove_ai_facts', {"
     },
     {
      "file": "src/mcp/index.ts",
-     "line": 249,
+     "line": 255,
      "quote": "return { removed: await (await aiFactStore(store.root)).remove({ ids, client }) }"
     }
    ],
    "id": "26b79c34-dcdd-4330-9826-46de723281fb",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "709f043442d1e2c53149e2c474f8a154e5d7501b0a612733cbd20d25da2f7e8d"
+   "codeHash": "bbff526854e64f9ac2353f72828a8f831c51b72cbd1a4d379b1fdce53c61bbc7"
+  },
+  {
+   "kind": "fill",
+   "unknown": {
+    "file": "src/mcp/index.ts",
+    "line": 120,
+    "reason": "Safety sweep reached its reference limit and may reach additional Prisma effects"
+   },
+   "text": "Reads the folder fresh and compares it with the scan the app last saved for it. Further transitive effects were not verified.",
+   "citations": [
+    {
+     "file": "src/mcp/index.ts",
+     "line": 120,
+     "quote": "server.registerTool('get_changes', {"
+    },
+    {
+     "file": "src/mcp/index.ts",
+     "line": 123,
+     "quote": "readChanges(store.root, (await viewed(false)).parser)"
+    }
+   ],
+   "id": "c5ab7a15-8e4b-47d1-995b-d2b235edddd4",
+   "client": "Claude-Code",
+   "createdAt": "2026-12-12T11:03:01.551Z",
+   "codeHash": "73797cf26b57f21207a02898c93cdab6a2d5e05d6172197cac4f69951dcef425"
   }
  ]
 }

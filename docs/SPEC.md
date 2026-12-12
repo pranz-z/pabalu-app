@@ -269,6 +269,7 @@ Each change stores a hash of what it was based on. "Matches code" is only for st
 | `propose_change` | Adds a proposal, can't approve |
 | `record_decision` | Adds a decision, can't confirm or choose its label |
 | `check_changes` | Rescans and returns states |
+| `get_changes` | What a fresh read changed since the app's last saved scan; saves nothing |
 | `get_gaps` | Unparsed files by folder, current unknowns, AI facts needing a refresh; names and locations only |
 | `add_ai_facts` | Up to 50 facts per call; each citation needs file, line and an exact quote; rejected items come back with reasons |
 | `list_ai_facts` | Stored AI facts with state: checked, outdated, broken or retired |

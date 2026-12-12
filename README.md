@@ -121,7 +121,7 @@ This writes an installer to `desktop/release/`. It installs for the current user
 
 ## Saved projects
 
-Use **Projects** to switch between local folders, the sample, and GitHub repositories you have opened. Pabalu remembers the last view, selected feature, and mode for each project. Reopening loads the most recent saved scan. Use **Rescan** to pick up source changes. GitHub repositories remain read-only and need a connection for a new scan.
+Use **Projects** to switch between local folders, the sample, and GitHub repositories you have opened. Pabalu remembers the last view, selected feature, and mode for each project. Reopening loads the most recent saved scan. Use **Rescan** to pick up source changes. After a rescan, Pabalu says what changed since the scan before it (features, pages, reads, writes, calls and unknowns) and marks new and changed features. It compares what it read, not line numbers, and keeps only a small record of the last scan. Agents can ask the same with the MCP tool `get_changes`. GitHub repositories remain read-only and need a connection for a new scan.
 
 The library stores project locations and view settings beside your per-user preferences. Removing a library entry leaves the source and any `.pabalu/` design records in place.
 
