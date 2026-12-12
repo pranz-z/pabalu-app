@@ -658,13 +658,13 @@
     {
      "file": "src/mcp/index.ts",
      "line": 64,
-     "quote": "const server = new McpServer({ name: 'pabalu', version: '0.23.1' }, { instructions })"
+     "quote": "const server = new McpServer({ name: 'pabalu', version: '0.24.0' }, { instructions })"
     }
    ],
    "id": "af85c8f2-5937-4e1d-bdf4-f6a41dbcecaa",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "e2580613fb2b75938284af3bb13873af8ad35c44c1b9d26b1a9651149fc75620"
+   "codeHash": "729ab82c96cb4c375f7e1153f52a7e110417062c2efcfba429e7a51fda806689"
   },
   {
    "kind": "fill",
