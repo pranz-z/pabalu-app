@@ -658,13 +658,13 @@
     {
      "file": "src/mcp/index.ts",
      "line": 66,
-     "quote": "const server = new McpServer({ name: 'pabalu', version: '0.23.1' }, { instructions })"
+     "quote": "const server = new McpServer({ name: 'pabalu', version: '0.24.0' }, { instructions })"
     }
    ],
    "id": "af85c8f2-5937-4e1d-bdf4-f6a41dbcecaa",
    "client": "Codex",
    "createdAt": "2026-11-30T01:36:59.497Z",
-   "codeHash": "ace26645a574236f36ce01c6fd749536d5fdded677960fba8799b6f1290a91be"
+   "codeHash": "66d4de8bf6524ddbffc58b3354b474acc8b6ee4f9bf07a1180514bc270ae5a1c"
   },
   {
    "kind": "fill",
@@ -781,9 +781,9 @@
      "quote": "readChanges(store.root, (await viewed(false)).parser)"
     }
    ],
-   "id": "4f79aa37-e0cf-443b-8d86-02eef3b23770",
+   "id": "c5ab7a15-8e4b-47d1-995b-d2b235edddd4",
    "client": "Claude-Code",
-   "createdAt": "2026-12-12T10:51:48.365Z",
+   "createdAt": "2026-12-12T11:03:01.551Z",
    "codeHash": "73797cf26b57f21207a02898c93cdab6a2d5e05d6172197cac4f69951dcef425"
   }
  ]
