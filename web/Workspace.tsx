@@ -42,6 +42,8 @@ import { Guess, ModelDetails, Source, StepContext, StepExplanation } from './Rea
 import { DockDivider, dockGrid, dockMime, DockTargets, InspectorHeader, LayoutControls, panelHeight } from './WorkspaceDock.js'
 import { WorkspaceComparison } from './WorkspaceComparison.js'
 import { FeatureExplorer } from './FeatureExplorer.js'
+import { Tour } from './Tour.js'
+import { pickTourFeature, shouldAutoOpen, tourContent } from '../src/explain/tour.js'
 import { ToolTabs, toolTitles, type PanelId } from './WorkspaceTools.js'
 
 type View = ProjectViewId | 'settings'
@@ -53,7 +55,7 @@ function documentTitle(document: ProjectDocument, features: Feature[]) {
   return feature ? featureName(feature) : viewTitles[document.view]
 }
 export function Workspace({ project, settings, save, onOpenProject, onConnectAgent, onExport, onRefresh, saving, onRescan, notices, scanning, onPlace }: {
-  project: ProjectView; settings: Settings; save: (settings: Settings) => void; onOpenProject?: () => void; onConnectAgent?: () => void; onExport?: () => void; onRefresh?: (id: string) => void; saving: boolean; onRescan?: (project: ProjectView) => void
+  project: ProjectView; settings: Settings; save: (settings: Settings, quiet?: boolean) => void; onOpenProject?: () => void; onConnectAgent?: () => void; onExport?: () => void; onRefresh?: (id: string) => void; saving: boolean; onRescan?: (project: ProjectView) => void
   notices?: ReactNode
   /** Set while the project is still being scanned. */
   scanning?: { onCancel: () => void }
@@ -150,6 +152,10 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
   const [answers, setAnswers] = useState<Record<string, string[]>>({})
   const feature = facts.features.find(feature => feature.id === featureId) ?? preferred
   const currentDocument = documentKey({ view, featureId: feature?.id })
+  const [tourStep, setTourStep] = useState<number>()
+  const tourPick = useMemo(() => modular ? pickTourFeature(facts) : undefined, [facts])
+  const tour = useMemo(() => tourPick && tourContent(facts, tourPick.feature), [facts, tourPick])
+  const onSample = !!(project.sample || project.sampleEdition)
   const [documents, setDocuments] = useState<ProjectDocument[]>(() => {
     const saved = (resume?.documents ?? []).filter(item => item.view !== 'feature' || facts.features.some(feature => feature.id === item.featureId))
     if (view === 'unknowns' || view === 'settings') return saved
@@ -239,7 +245,7 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
   const aiFound = project.aiFacts || project.aiLoadFailures ? aiFindings(project.aiFacts ?? [], project.aiLoadFailures) : undefined
   const unknownCount = findings.reduce((total, feature) => total + feature.unknowns.length, 0)
   // The quiz is graded against parser facts only: an agent's claim is never an answer key.
-  const guess = view === 'feature' && feature && !feature.ai && mode === 'learn' && settings.preferences.guessFirst
+  const guess = view === 'feature' && feature && !feature.ai && mode === 'learn' && settings.preferences.guessFirst && tourStep === undefined
   const answer = feature ? answers[feature.id] : undefined
   const guessing = guess && !answer
   const currentTitle = view === 'feature' && feature ? featureName(feature)
@@ -369,6 +375,46 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
       else if (modular && inspectorElement.current) inspectorElement.current.scrollTop = 0
     }
   }
+  function openTour() {
+    setTourStep(0)
+    setPlaying(false)
+    setMode('learn')
+    setFeatureMode('steps')
+    if (tourPick) navigate('feature', tourPick.feature.id)
+    setSelection(undefined)
+    if (groupedInspector) setTool('inspector')
+    setPanelTabs(tabs => tabs.inspector ? { ...tabs, inspector: undefined } : tabs)
+    if (compact) showInspector()
+    else setPeek(true)
+  }
+  function goTour(next: number) {
+    setPlaying(false)
+    setTourStep(next)
+    if (tourPick && next < 5) navigate('feature', tourPick.feature.id)
+  }
+  function closeTour(finished: boolean) {
+    setTourStep(undefined)
+    setPlaying(false)
+    setPeek(false)
+    setInspectOpen(false)
+    // Finishing on the bundled sample leaves the walkthrough waiting for the user's own project.
+    if (tourPick) save({ ...settings, onboarded: true, tour: finished && onSample && settings.tour !== 'done' ? 'sample' : 'done' }, true)
+  }
+  // It opens by itself on a finished scan, or one that stopped at the time limit, never while a scan is running.
+  useEffect(() => {
+    if (!modular || scanning || !shouldAutoOpen(settings, onSample) || (!tourPick && (onSample || scanProgress))) return
+    openTour()
+    if (tourPick && settings.tour !== 'pending') save({ ...settings, onboarded: true, tour: 'pending' }, true)
+  }, [])
+  // The diagram follows the step: the first box, the first change, or the first thing Pabalu could not see.
+  useEffect(() => {
+    if (tourStep === undefined || view !== 'feature' || feature?.id !== tourPick?.feature.id) return
+    const item = tourStep === 1 || tourStep === 2 ? steps[0] : tourStep === 3 ? steps.find(step => step.kind === 'write')
+      : tourStep === 4 ? steps.find(step => step.kind === 'unknown' || step.hasUnknown) : undefined
+    setSelection(!item ? undefined : item.ids.length ? { kind: 'step', ids: item.ids } : { kind: 'step-summary', id: item.id })
+  }, [tourStep, view, feature?.id, steps.length])
+  // A narrow window keeps the inspector closed, which would hide the walkthrough.
+  useEffect(() => { if (compact && tourStep !== undefined) setInspectOpen(true) }, [compact, tourStep])
   function showInspector() {
     inspectorTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setInspectOpen(true)
@@ -709,12 +755,16 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
         onResize={width => setDock({ ...dock, side: detailsPlace, width })} />}
     {modular && !compact && !groupedInspector && detailsPlace === 'bottom' && <DockDivider vertical className="bottom-divider" property="--inspector-height"
       measure={(delta, height) => panelHeight(height - delta)} onResize={height => setDock({ ...dock, side: 'bottom', height })} />}
-    {!!inspectorTabs.length && <>{toolTabs('inspector', activeInspectorTool)}{toolContent(activeInspectorTool)}</>}
-    {floatingSummary && <section className="floating-selection"><h2>{selectedTitle ?? explanation?.title ?? active.title}</h2>
+    {tourStep !== undefined && <Tour step={tourStep} content={tour} because={tourPick?.because} playing={playing}
+      note={scanProgress?.stopped ? 'The scan stopped early: ' + scanProgress.traced + ' of ' + scanProgress.total + ' features traced.' : undefined}
+      onStep={goTour} onClose={closeTour} onView={next => { closeTour(false); navigate(next) }}
+      onPlay={() => { if (playing) setPlaying(false); else { if (stepIndex >= steps.length - 1) goToStep(0); setPlaying(true) } }} />}
+    {tourStep === undefined && !!inspectorTabs.length && <>{toolTabs('inspector', activeInspectorTool)}{toolContent(activeInspectorTool)}</>}
+    {tourStep === undefined && floatingSummary && <section className="floating-selection"><h2>{selectedTitle ?? explanation?.title ?? active.title}</h2>
       <button className="location" aria-label="View source" title={sourceSite.file + ':' + sourceSite.line} onClick={openSource}>{sourceSite.file.split('/').at(-1)}:{sourceSite.line}</button>
       <button onClick={dockBack}><PanelRight aria-hidden /> Dock back</button>
     </section>}
-    <div hidden={!!activeInspectorTool || !!floatingSummary}>
+    <div hidden={tourStep !== undefined || !!activeInspectorTool || !!floatingSummary}>
     {editable && editorKind && <div id="editor-properties" ref={setPropertiesHost} />}
     {editable && view !== 'settings' && view !== 'unknowns' && view !== 'review' && (editorKind
       ? <details className="reading-block"><summary>Advanced: create a change by form</summary>
@@ -813,7 +863,7 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
         layouts={namedLayouts} onApply={name => { setLayoutName(name); setDock(undefined); setToolsDock(undefined); setPeek(false) }}
         onSave={appearance.update ? saveLayout : undefined}
         onRemove={appearance.update ? name => appearance.update?.({ ...appearance.value, namedLayouts: namedLayouts.filter(item => item.name !== name) }) : undefined} />}
-      <div className="topbar-actions">{(project.workspaceId || (onRefresh && libraryId)) && <button disabled={actions.busy || saving} onClick={() => {
+      <div className="topbar-actions">{modular && !scanning && <button onClick={openTour}>Walk me through</button>}{(project.workspaceId || (onRefresh && libraryId)) && <button disabled={actions.busy || saving} onClick={() => {
           if (project.workspaceId) void actions.act('rescan', {})
           else if (libraryId) onRefresh?.(libraryId)
         }}><RotateCw aria-hidden />Rescan</button>}
@@ -823,7 +873,7 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
       </div>
       {modular && compact && <details className="compact-menu panel-menu"><summary role="button" aria-label="Workspace options"><Ellipsis aria-hidden /></summary>
         <div onClick={event => { event.currentTarget.closest('details')!.open = false }}>
-          <button onClick={() => navigate('settings')}>Settings</button>{(project.workspaceId || (onRefresh && libraryId)) && <button disabled={actions.busy || saving} onClick={() => {
+          {!scanning && <button onClick={openTour}>Walk me through</button>}<button onClick={() => navigate('settings')}>Settings</button>{(project.workspaceId || (onRefresh && libraryId)) && <button disabled={actions.busy || saving} onClick={() => {
           if (project.workspaceId) void actions.act('rescan', {})
           else if (libraryId) onRefresh?.(libraryId)
         }}><RotateCw aria-hidden />Rescan</button>}
@@ -862,7 +912,7 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
       {resumeError && <p className="banner warning" role="status">This project view could not be saved.</p>}
       {actions.error && <p className="app-message warning" role="alert">{actions.error}</p>}
       {onRescan && !project.readOnly && !project.workspaceId && <p className="banner">Workspace storage is unavailable. Check the per-user storage directory.</p>}
-      {onOpenProject && !settings.onboarded && <section className="first-mode">
+      {onOpenProject && !settings.onboarded && tourStep === undefined && <section className="first-mode">
         <p><strong>Choose how to start.</strong> Learn follows the code. Design lets you draft changes.</p>
         <div className="button-row">
           <button className="primary" disabled={saving} onClick={() => chooseMode('learn')}>Start in Learn</button>

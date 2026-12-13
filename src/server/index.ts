@@ -146,6 +146,7 @@ export async function openServer(options: Options) {
         return
       }
       let nextStore: ProjectStore | undefined
+      if (entry.kind === 'sample') result.project.sample = true
       if (entry.kind === 'sample' && entry.edition) {
         await attachAiFacts(result)
         result.project.sampleEdition = entry.edition

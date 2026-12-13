@@ -96,6 +96,8 @@ export interface SavedProject {
 
 export interface ProjectView {
   sampleEdition?: 'pabalu'
+  /** The project is the bundled sample, not the user's own. */
+  sample?: boolean
   name: string
   facts: ProjectFacts
   sources: SourceFile[]

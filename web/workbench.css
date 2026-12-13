@@ -725,3 +725,10 @@
   .project-cards > li { padding: 14px; }
   .project-cards .mini-sky, .next-project > span { width: 72px; height: 60px; }
 }
+
+/* First-run walkthrough, in the inspector's place. */
+.tour h2:focus-visible { outline-offset: 4px; }
+.tour-count { margin-bottom: 4px; }
+.tour ul { padding-left: 18px; }
+.tour li { margin-block: 4px; overflow-wrap: anywhere; }
+.tour-buttons { margin-top: 16px; }

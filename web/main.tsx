@@ -7,6 +7,7 @@ import './workbench.css'
 import type { LocalState, ProjectResume, ProjectView, ScanStatus } from '../src/shared/local.js'
 import { visiblePartial } from './scanProgress.js'
 import { ScanScreen } from './ScanScreen.js'
+import { shouldAutoOpen } from '../src/explain/tour.js'
 import { defaults, preset, type PresetName, type Settings } from '../src/shared/preferences.js'
 import { api, ApiError, bootstrap, downloadExport, stayConnected } from './api.js'
 import { LevelChoice, ProjectLibrary, ProjectPicker, type ProjectChoice } from './Onboarding.js'
@@ -156,6 +157,7 @@ function LocalApp() {
       <h1>See how your code fits together.</h1>
       <p className="lead">Open a project and Pabalu draws its features, routes and database as diagrams, with a plain explanation for every step.</p>
       <ProjectPicker folder={state.folder} githubConfigured={state.githubConfigured} busy={busy} onChoose={choice => void perform(() => choose(choice))} />
+      {!state.projects?.length && shouldAutoOpen(state.settings, false) && <p className="muted">After your first scan, Pabalu walks you through one feature of your app.</p>}
       <LevelChoice value={state.settings.preferences.preset} disabled={busy}
         onChange={(level: PresetName) => void perform(() => save({ ...state.settings, preferences: preset(level) }), 'Settings saved.')} />
     </section>
@@ -184,7 +186,7 @@ function LocalApp() {
   else if (state.scan.phase === 'scanning' && partial) {
     carryFor.current = partial.project.name
     content = <Workspace key={'scanning:' + partial.project.name} project={partial.project} settings={state.settings} saving={busy} notices={notices}
-      save={settings => void perform(() => save(settings), 'Settings saved.')} onOpenProject={showProjects} onConnectAgent={() => setConnecting(true)}
+      save={(settings, quiet) => void perform(() => save(settings), quiet ? '' : 'Settings saved.')} onOpenProject={showProjects} onConnectAgent={() => setConnecting(true)}
       scanning={{ onCancel: () => void perform(async () => {
         const scan = await api<ScanStatus>('scan/cancel', {})
         setState(previous => previous && { ...previous, scan })
@@ -200,7 +202,7 @@ function LocalApp() {
   else if (state.scan.project.folder?.supported === false && !state.scan.project.sampleEdition && !state.scan.project.aiFacts?.some(view => view.state === 'checked' || view.state === 'outdated')) content = <NotAnApp project={state.scan.project} busy={busy}
     onChoose={choice => void perform(() => choose(choice))} onOpenProject={showProjects} />
   else content = <Workspace key={ready!.workspaceId ?? ready!.library?.id ?? ready!.name} project={ready!} settings={state.settings} saving={busy} notices={notices}
-    save={settings => void perform(() => save(settings), 'Settings saved.')} onOpenProject={showProjects} onConnectAgent={() => setConnecting(true)}
+    save={(settings, quiet) => void perform(() => save(settings), quiet ? '' : 'Settings saved.')} onOpenProject={showProjects} onConnectAgent={() => setConnecting(true)}
     onExport={ready!.scanProgress ? undefined : () => void perform(downloadExport)}
     onPlace={next => { place.current = next }}
     onRefresh={!state.scan.project.workspaceId && state.scan.project.library ? id => void perform(() => startScan('library/open', { id, refresh: true })) : undefined}
