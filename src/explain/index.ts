@@ -400,10 +400,9 @@ export function featureSummary(feature: Feature) {
   return [...parserSummary(feature), ...aiAdditions(feature)]
 }
 
-function parserSummary(feature: Feature) {
-  const outside = outsideSummary(feature)
-  const indirect = feature.mayRead?.length ? feature.mayRead : undefined
-  const writes = feature.writes.map(write => {
+/** One sentence per traced write, hedged where the write may not happen. */
+export function writeSentences(feature: Feature) {
+  return [...new Set(feature.writes.map(write => {
     const careful = hedged(write)
     if (careful) {
       const when = write.via ? '' : write.conditional ? 'sometimes ' : 'always '
@@ -412,13 +411,19 @@ function parserSummary(feature: Feature) {
     const verb = writeVerbs[write.op]?.[1] ?? 'changes'
     const action = verb.replace(/ (?:a|the|matching)$/, '')
     return 'It ' + (write.conditional ? 'sometimes ' : 'always ') + action + ' ' + write.model + '.'
-  })
+  }))]
+}
+
+function parserSummary(feature: Feature) {
+  const outside = outsideSummary(feature)
+  const indirect = feature.mayRead?.length ? feature.mayRead : undefined
+  const writes = writeSentences(feature)
   return [
     feature.reads.length ? 'It reads ' + list(feature.reads) + '.'
       : feature.unknowns.length ? 'The scan could not confirm which data it reads.' : indirect ? 'The scan found no direct reads.'
         : outside ? 'The scan found no reads through traced queries.' : 'The scan found no database reads.',
     ...(indirect ? ['Access rules or database code may also read ' + list(indirect) + '.'] : []),
-    ...(writes.length ? [...new Set(writes)] : [feature.unknowns.length ? 'The scan could not confirm which data it writes.' : outside ? 'The scan found no writes through traced queries.' : 'The scan found no database writes.']),
+    ...(writes.length ? writes : [feature.unknowns.length ? 'The scan could not confirm which data it writes.' : outside ? 'The scan found no writes through traced queries.' : 'The scan found no database writes.']),
     ...(!outside || feature.unknowns.length ? [unknownSummary(feature.unknowns.length)] : []),
     ...(outside ? [outside] : []),
   ]
