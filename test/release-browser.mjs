@@ -70,13 +70,18 @@ async function checkLanding(page, url, holdMeasurements) {
     const arrows = canvas.locator('.react-flow__edge-path[marker-end]')
     await canvas.getByRole('button', { name: /Load books/ }).waitFor()
     assert.equal(await canvas.locator('.react-flow__node').count(), 7)
-    await arrows.nth(5).waitFor({ state: 'visible', timeout: 5000 })
+    await arrows.nth(5).waitFor({ state: 'attached', timeout: 5000 })
     assert.equal(await arrows.count(), 6)
+    // Not Playwright's "visible": a straight sideways arrow has a zero-height box.
+    const drawn = () => arrows.evaluateAll(paths => paths.map(path =>
+      path.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+      path.getTotalLength() > 0 && getComputedStyle(path).stroke !== 'none'))
+    assert.deepEqual(await drawn(), Array(6).fill(true))
     const workspace = page.waitForResponse('**/api/workspace')
     releaseWorkspace()
     assert.equal((await workspace).status(), 200)
     await page.getByText('No decisions for this symbol.').waitFor()
-    assert.equal(await arrows.count(), 6)
+    assert.deepEqual(await drawn(), Array(6).fill(true))
     if (holdMeasurements) await page.evaluate(() => window.releaseCardMeasurements())
   } finally {
     releaseWorkspace()
