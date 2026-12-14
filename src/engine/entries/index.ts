@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import { Node, SyntaxKind, type Project, type SourceFile } from 'ts-morph'
-import type { NextEntryKind, Page, Trigger } from '../../shared/index.js'
+import type { Link, NextEntryKind, Page, Trigger } from '../../shared/index.js'
 import { location } from '../project/compiler.js'
 import { accessedKey, declarations, directive, functionNode, importSite, references, unwrap } from '../project/syntax.js'
 
@@ -17,6 +17,9 @@ export interface Entry {
   method?: string
   route?: string
   triggers: Trigger[]
+  /** React Native: the screens it opens, and the moves that couldn't be worked out. */
+  opens?: Link[]
+  unresolved?: Node[]
 }
 
 const http = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])

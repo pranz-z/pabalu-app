@@ -16,7 +16,7 @@ import { structureView } from '../explain/structure.js'
 import { systemView } from '../shared/system.js'
 import { announce, clean, sessionsDir } from './sessions.js'
 import { projectStore, StoreError, unexplained } from '../store/project.js'
-import { groupUnknowns } from '../shared/causes.js'
+import { groupUnknowns } from '../shared/causes.js'; import { isMobile } from '../shared/index.js'
 import { readChanges } from '../store/scan-digest.js'
 import { decisionInput, safeText, symbol } from '../store/records.js'
 
@@ -109,7 +109,7 @@ export async function startMcp(root: string, signal?: AbortSignal, userDir?: str
     const { facts, parser, failures } = await viewed(true)
     const decisions = await store.decisions(parser)
     return labelled({
-      ...(failures.length && { aiLoadFailures: failures }),
+      ...(failures.length && { aiLoadFailures: failures }), ...(isMobile(facts) && { screens: facts.pages.map(({ route, file, opens, deepLinks, featureIds }) => ({ route, file, featureIds, opens: [...new Set([...opens ?? [], ...featureIds.flatMap(id => facts.features.find(item => item.id === id)?.opens ?? [])].map(item => item.to))], ...(deepLinks && { deepLinks }) })) }),
       features: facts.features.map(({ id, name, file, line, route, method, kind, ai }) => ({ id, name, file, line, route, method, ...(kind && { kind }), ...(ai && { ai }) })),
       tables: facts.models, unknowns: facts.features.flatMap(feature => feature.unknowns.map(item => ({ ...item, feature: feature.id }))),
       causes: groupUnknowns(facts.features).map(({ cause, title, unknowns, places }) => ({ cause, title, unknowns, places: places.length })),

@@ -26,6 +26,8 @@ export interface Context {
   supabase: Catalog
   postgres?: Catalog
   usesSupabase: boolean
+  /** A React Native app: every component runs on the phone, so `useCallback` gives back the function it was handed. */
+  mobile?: boolean
   /** Firestore collection paths and the model names they were listed under. */
   firestore?: { paths: Map<string, string> }
   /** MongoDB collections, Mongoose models and the names they are shown under. */

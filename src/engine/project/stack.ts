@@ -15,7 +15,7 @@ export function postgresFactory(module?: string, name?: string, construct?: bool
 
 /** Firestore's own modules. `firebase` alone is not Firestore: many apps use it only for Auth or Hosting. */
 export function firestoreModule(name: string) {
-  return name === 'firebase/firestore' || name === 'firebase/firestore/lite' || name === 'firebase-admin/firestore' || name === '@google-cloud/firestore'
+  return name === 'firebase/firestore' || name === 'firebase/firestore/lite' || name === 'firebase-admin/firestore' || name === '@google-cloud/firestore' || name === '@react-native-firebase/firestore'
 }
 
 /** The two packages that exist only to talk to MongoDB. */
@@ -94,10 +94,12 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
     }
   }
 
+  const dependencies = new Set<string>()
   try {
     const manifest = JSON.parse(files.get('package.json') ?? '{}')
     for (const section of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
       for (const name of Object.keys(manifest?.[section] ?? {})) {
+        dependencies.add(name)
         add(name === 'drizzle-kit' ? 'drizzle' : packageStack(name), { file: 'package.json', line: 1, kind: 'dependency', detail: name })
       }
     }
@@ -111,6 +113,12 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
     }
   } catch {
     // Invalid Composer files provide no dependency evidence.
+  }
+  // A web app can carry React Native packages, so only a project without Next.js counts.
+  if (!found.has('nextjs')) {
+    for (const [id, name] of [['react-native', 'react-native'], ['expo', 'expo']] as const) {
+      if (dependencies.has(name)) add(id, { file: 'package.json', line: 1, kind: 'dependency', detail: name })
+    }
   }
   for (const source of project.getSourceFiles()) {
     for (const item of [...source.getImportDeclarations(), ...source.getExportDeclarations()]) {
@@ -141,7 +149,7 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
   }
   // Drizzle reads MySQL and SQLite itself, so its project keeps that reader.
   if (found.has('drizzle')) { found.delete('mysql'); found.delete('sqlite') }
-  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'typeorm', 'mysql', 'sqlite', 'laravel'] as const).flatMap(id => {
+  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'typeorm', 'mysql', 'sqlite', 'laravel', 'react-native', 'expo'] as const).flatMap(id => {
     const evidence = found.get(id)
     return evidence ? [{ id, evidence }] : []
   })

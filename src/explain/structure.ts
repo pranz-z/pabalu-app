@@ -18,6 +18,7 @@ export interface StructureView {
   areaFiles: { area: string; file: string }[]
   fileData: StructureLink[]
   areaData: StructureLink[]
+  mobile?: true
 }
 
 /** The files a feature's traced code passes through, other than its own entry file. */
@@ -31,6 +32,7 @@ const none = (): LinkUse => ({ shows: false, saves: false, mayShow: false, maySa
 
 export function structureView(facts: ProjectFacts, labels: SystemLabels = noLabels()): StructureView {
   const view = systemView(facts, labels)
+  const mobile = view.mobile && { mobile: true as const }
   const groupOf = new Map(view.groups.flatMap(group => group.tables.map(table => [table, group.id] as const)))
   const areasOf = new Map<string, string[]>()
   for (const area of view.areas) for (const id of area.featureIds) areasOf.set(id, [...(areasOf.get(id) ?? []), area.id])
@@ -74,7 +76,8 @@ export function structureView(facts: ProjectFacts, labels: SystemLabels = noLabe
 
   const list = [...files].map(([path, entry]): StructureFile => {
     const cut = path.lastIndexOf('/')
-    return { path, folder: cut < 0 ? '' : path.slice(0, cut), name: path.slice(cut + 1), featureIds: [...entry.featureIds].sort(),
+    return {
+    ...mobile, path, folder: cut < 0 ? '' : path.slice(0, cut), name: path.slice(cut + 1), featureIds: [...entry.featureIds].sort(),
       areas: [...entry.areas].sort(), unknowns: entry.unknowns.size }
   }).sort((a, b) => a.path.localeCompare(b.path))
   const grouped = list.length > structureFileLimit

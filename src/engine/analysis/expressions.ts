@@ -90,6 +90,7 @@ function expression(walk: Walker, input: AstNode, frame: Frame, observe: boolean
       return [settle(frame, promise(frame,external))]
     }
     const args = tag ? [node.getTemplate()] : node.getArguments()
+    if (walk.context.mobile && Node.isCallExpression(node) && args[0] && /^(?:React\.)?useCallback$/.test(target.getText())) return walk.eval(args[0], frame)
     return walk.eval(target, frame).flatMap(path => {
       if (path.kind !== 'next') return [path]
       const optional = Node.isCallExpression(node) && ts.isOptionalChain(node.compilerNode)

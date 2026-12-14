@@ -432,12 +432,12 @@ function inRows(rows: string[][]) {
 
 /** The whole app in one picture: areas of the app, the data they use and what is outside. `focus` is an area id. */
 export function systemGraph(view: SystemView, focus: string, dense: boolean) {
-  const cards: { id: string; data: Card }[] = [{ id: 'people', data: { title: 'People using the site', terminal: true, selection: { kind: 'outside', id: 'people' } } }]
+  const cards: { id: string; data: Card }[] = [{ id: 'people', data: { title: view.mobile ? 'People using the app' : 'People using the site', terminal: true, selection: { kind: 'outside', id: 'people' } } }]
   const edges: DiagramEdge[] = []
   for (const area of view.areas) {
     cards.push({ id: area.id, data: {
       title: shortened(area.name, 60), hasUnknown: area.unknowns > 0,
-      detail: [countOf(area.pages.length, 'page'), countOf(area.featureIds.length, 'feature'), ...(area.unknowns ? [countOf(area.unknowns, 'unknown effect')] : [])].join(' · '),
+      detail: [countOf(area.pages.length, view.mobile ? 'screen' : 'page'), countOf(area.featureIds.length, 'feature'), ...(area.unknowns ? [countOf(area.unknowns, 'unknown effect')] : [])].join(' · '),
       selection: { kind: 'group', id: area.id } } })
     if (area.id !== 'background') edges.push(systemWire('people:' + area.id, 'people', area.id, undefined, { faded: !focus || focus !== area.id }))
   }
@@ -457,6 +457,15 @@ export function systemGraph(view: SystemView, focus: string, dense: boolean) {
   for (const link of view.outsideLinks) {
     edges.push(systemWire('outside:' + link.area + ':' + link.outside, link.area, 'outside:' + link.outside, undefined, { dashed: true, faded: !!focus && focus !== link.area }))
   }
+  // Moves between screens that sit in different areas.
+  const areaOf = new Map(view.areas.flatMap(area => area.pages.map(page => [page.file, area.id] as const)))
+  const moved = new Set<string>()
+  for (const open of view.opens ?? []) {
+    const from = areaOf.get(open.from), to = areaOf.get(open.to)
+    if (!from || !to || from === to || moved.has(from + '\0' + to)) continue
+    moved.add(from + '\0' + to)
+    edges.push(systemWire('open:' + from + ':' + to, from, to, 'opens', { faded: !!focus && focus !== from }))
+  }
   const areaIds = view.areas.map(area => area.id)
   const rows = [['people'], ...chunks(areaIds, 5), ...chunks(view.groups.map(group => 'group:' + group.id), 5), ...chunks(view.outside.map(item => 'outside:' + item.id), 5)]
   return layout(cards, edges, dense, 'system', undefined, undefined, inRows(rows))
@@ -469,7 +478,7 @@ export function structureGraph(view: StructureView, focus: string, dense: boolea
   for (const area of view.areas) {
     cards.push({ id: area.id, data: {
       title: shortened(area.name, 60), hasUnknown: area.unknowns > 0,
-      detail: [countOf(area.pages.length, 'page'), countOf(area.featureIds.length, 'feature'), ...(area.unknowns ? [countOf(area.unknowns, 'unknown effect')] : [])].join(' · '),
+      detail: [countOf(area.pages.length, view.mobile ? 'screen' : 'page'), countOf(area.featureIds.length, 'feature'), ...(area.unknowns ? [countOf(area.unknowns, 'unknown effect')] : [])].join(' · '),
       selection: { kind: 'group', id: area.id } } })
   }
   const nodeOf = (path: string) => {
@@ -677,7 +686,7 @@ export function pageFlowGraph(flow: PageFlow, dense: boolean, changes: Change[] 
   const cards: { id: string; data: Card }[] = [
     { id: 'person', data: { title: 'Person', terminal: true, selection: { kind: 'outside', id: 'people' } } },
     { id: key, data: { title: shortened(flow.page.route, 105), hasUnknown: flow.unknowns > 0,
-      detail: flow.unknowns ? 'Page · ' + countOf(flow.unknowns, 'unknown effect') : 'Page', selection: { kind: 'page', id: flow.page.file } } },
+      detail: (flow.mobile ? 'Screen' : 'Page') + (flow.unknowns ? ' · ' + countOf(flow.unknowns, 'unknown effect') : ''), selection: { kind: 'page', id: flow.page.file } } },
   ]
   const edges: DiagramEdge[] = []
   const lower: string[] = []
@@ -694,12 +703,17 @@ export function pageFlowGraph(flow: PageFlow, dense: boolean, changes: Change[] 
     lower.push('outside:' + item.id)
     edges.push(systemWire('call:' + item.id, key, 'outside:' + item.id, 'calls', { dashed: true }))
   }
-  for (const entry of flow.entries) edges.push(systemWire('entry:' + entry.featureId, 'person', key, 'submits ' + entry.name))
+  for (const entry of flow.entries) edges.push(systemWire('entry:' + entry.featureId, 'person', key, (flow.mobile ? 'taps ' : 'submits ') + entry.name))
   if (flow.arrows.some(arrow => arrow.kind === 'shown')) edges.push(systemWire('shown', key, 'person', 'shown to the person'))
   for (const arrow of flow.arrows) {
     const toPage = arrow.kind !== 'saves' && arrow.kind !== 'maySave'
     edges.push(systemWire('arrow:' + arrow.store + ':' + arrow.kind + ':' + arrow.featureIds.join(','), toPage ? storeId(arrow.store) : key, toPage ? key : storeId(arrow.store), arrow.label,
       { dashed: arrow.kind === 'maySave' || arrow.kind === 'mayShow', use: kindUse(arrow.kind) }))
+  }
+  for (const screen of flow.opens ?? []) {
+    cards.push({ id: 'page:' + screen.file, data: { title: shortened(screen.route, 105), detail: 'Screen', selection: { kind: 'page', id: screen.file } } })
+    lower.push('page:' + screen.file)
+    edges.push(systemWire('open:' + screen.file, key, 'page:' + screen.file, 'opens'))
   }
   // Plans that are not built yet.
   for (const change of changes.filter(drawn)) {
@@ -732,7 +746,12 @@ export function areaGraph(view: SystemView, areaId: string, dense: boolean, chan
   for (const page of area.pages) {
     const unknowns = view.pageUnknowns[page.file] ?? 0
     cards.push({ id: 'page:' + page.file, data: { title: shortened(page.route, 105), hasUnknown: unknowns > 0,
-      detail: unknowns ? 'Page · ' + countOf(unknowns, 'unknown effect') : 'Page', selection: { kind: 'page', id: page.file } } })
+      detail: (view.mobile ? 'Screen' : 'Page') + (page.deepLinks ? ' · link ' + page.deepLinks.join(', ') : '') + (unknowns ? ' · ' + countOf(unknowns, 'unknown effect') : ''), selection: { kind: 'page', id: page.file } } })
+  }
+  for (const open of view.opens ?? []) {
+    if (cards.some(card => card.id === 'page:' + open.from) && cards.some(card => card.id === 'page:' + open.to)) {
+      edges.push(systemWire('open:' + open.from + ':' + open.to, 'page:' + open.from, 'page:' + open.to, 'opens'))
+    }
   }
   const links = view.pageLinks.filter(link => link.area === areaId)
   if (links.some(link => link.page === '')) {

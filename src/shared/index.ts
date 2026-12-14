@@ -95,7 +95,10 @@ export interface FlowEdge {
   ai?: AiMark
 }
 
-export type NextEntryKind = 'page-render' | 'layout-render' | 'metadata'
+export type NextEntryKind = 'page-render' | 'layout-render' | 'metadata' | 'screen-load' | 'screen-action'
+
+/** A move to another screen of a React Native app, at the line that asks for it. */
+export interface Link extends Location { to: string }
 
 export interface Feature extends Location {
   id: string
@@ -113,9 +116,16 @@ export interface Feature extends Location {
   unknowns: Unknown[]
   /** Reached effects outside the database layer, such as fetch. They are never followed. */
   outside?: Unknown[]
+  /** Screens this feature can open. React Native only. */
+  opens?: Link[]
   /** Reads that access rules, views or database functions can add. */
   mayRead?: string[]
   ai?: AiMark
+}
+
+/** A React Native app: its pages are screens and its features start from taps. */
+export function isMobile(facts: Pick<ProjectFacts, 'stack'>) {
+  return !!facts.stack?.some(item => item.id === 'react-native' || item.id === 'expo')
 }
 
 export function framesFor(feature: Feature, node: FlowNode): CallFrame[] {
@@ -160,11 +170,15 @@ export interface Relation extends Location {
 export interface Page extends Location {
   route: string
   featureIds: string[]
+  /** Screens a link or redirect on this screen leads to. React Native only. */
+  opens?: Link[]
+  /** Link addresses the code fixes for this screen. React Native only. */
+  deepLinks?: string[]
   ai?: AiMark
 }
 
 export interface StackDetection {
-  id: 'nextjs' | 'prisma' | 'supabase' | 'pg' | 'neon' | 'drizzle' | 'firestore' | 'mongodb' | 'typeorm' | 'mysql' | 'sqlite' | 'laravel'
+  id: 'nextjs' | 'prisma' | 'supabase' | 'pg' | 'neon' | 'drizzle' | 'firestore' | 'mongodb' | 'typeorm' | 'mysql' | 'sqlite' | 'laravel' | 'react-native' | 'expo'
   evidence: (Location & { kind: 'dependency' | 'import' | 'schema' | 'config'; detail: string })[]
 }
 

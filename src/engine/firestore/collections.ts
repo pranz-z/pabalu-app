@@ -6,7 +6,7 @@ import { firebasePaths, readIndexes, readRules } from './rules.js'
 import { moduleSite } from './modules.js'
 
 /** Modules whose exported functions build or run Firestore references (the web SDK's function style). */
-export const webModules = new Set(['firebase/firestore', 'firebase/firestore/lite'])
+export const webModules = new Set(['firebase/firestore', 'firebase/firestore/lite', '@react-native-firebase/firestore'])
 const adminModules = new Set(['firebase-admin/firestore', '@google-cloud/firestore'])
 export const refMethods = new Set(['collection', 'doc', 'collectionGroup'])
 export const queryMethods = new Set(['where', 'orderBy', 'limit', 'limitToLast', 'startAt', 'startAfter', 'endAt', 'endBefore', 'offset', 'select', 'withConverter'])
@@ -32,6 +32,8 @@ export function isHandle(node: Node, depth = 0): boolean {
   if (Node.isCallExpression(value)) {
     const callee = strip(value.getExpression())
     const site = moduleSite(callee)
+    // React Native Firebase: `firestore()` on the module's default export.
+    if (site?.module === '@react-native-firebase/firestore' && site.name === 'default') return true
     if (site && (webModules.has(site.module) || site.module === 'firebase-admin/firestore') && (site.name === 'getFirestore' || site.name === 'initializeFirestore')) return true
     if (Node.isPropertyAccessExpression(callee) && callee.getName() === 'firestore') {
       const base = moduleSite(strip(callee.getExpression()))

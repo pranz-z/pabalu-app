@@ -6,6 +6,7 @@ import type { Feature, InfraItem, NextEntryKind, ProjectFacts } from '../shared/
 import { Walker, context } from './analysis/walker.js'
 import { scanLaravel } from './laravel/index.js'
 import { discoverEntries } from './entries/index.js'
+import { discoverScreens } from './reactnative/index.js'
 import { compiler, location } from './project/compiler.js'
 import { discover, sourceExtension } from './project/files.js'
 import { readInfrastructure } from './infrastructure/index.js'
@@ -166,7 +167,7 @@ function finish({ facts }: ShardResult): ProjectFacts {
 }
 
 function shown(feature: Feature) {
-  return !feature.kind || feature.reads.length || feature.writes.length || feature.mayRead?.length || feature.unknowns.length || feature.outside?.length
+  return !feature.kind || feature.opens?.length || feature.reads.length || feature.writes.length || feature.mayRead?.length || feature.unknowns.length || feature.outside?.length
 }
 
 async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['diagnostics'], keep: (index: number) => boolean, extras = true, hooks: AnalysisHooks = {}): Promise<ShardResult> {
@@ -206,19 +207,27 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   const schemaFiles = [...prisma.schemaFiles, ...supabase.schemaFiles, ...(postgres?.schemaFiles ?? []), ...(drizzle?.schemaFiles ?? []), ...(firestore?.schemaFiles ?? []), ...sqlRead.flatMap(item => item.schemaFiles), ...(typeorm?.schemaFiles ?? [])]
   const schemaHashes = { ...prisma.symbolHashes, ...supabase.symbolHashes, ...postgres?.symbolHashes, ...drizzle?.symbolHashes, ...Object.assign({}, ...sqlRead.map(item => item.symbolHashes)), ...typeorm?.symbolHashes }
   const { entries, pages, symbolHashes } = discoverEntries(project)
+  const mobile = enabled.has('react-native') || enabled.has('expo')
+  if (mobile) {
+    const router = stack.some(item => item.id === 'expo') && /"expo-router"/.test(files.get('package.json') ?? '')
+    const screens = discoverScreens(project, router, symbolHashes, diagnostics)
+    entries.push(...screens.entries)
+    pages.push(...screens.pages)
+  }
   const analysis = context(project, prisma.models, generated, supabase, enabled.has('supabase'), postgres)
   analysis.drizzle = drizzle
   if (firestore) analysis.firestore = { paths: firestore.paths }
   if (mongo) analysis.mongodb = mongo.context
   if (sqlDialects.length) analysis.sql = sqlCatalogs
   if (typeorm) analysis.typeorm = typeorm
+  analysis.mobile = mobile
   const sweep = createSweep(project, generated, !!mongo, sqlDialects.length > 0, !!typeorm)
   const sourceHashes = new Map<string, string>()
   const fingerprint = (file: string) => {
     if (!sourceHashes.has(file)) sourceHashes.set(file, createHash('sha256').update(files.get(file) ?? '').digest('hex'))
     return sourceHashes.get(file)
   }
-  const foreignUse = foreignData(generated, enabled.has('firestore'), !!mongo, sqlDialects.length > 0, !!typeorm)
+  const foreignUse = foreignData(generated, enabled.has('firestore'), !!mongo, sqlDialects.length > 0, !!typeorm, mobile)
   // Nothing below depends on the features, so it runs before them and the skeleton is complete.
   detectUnsupported(project.getSourceFiles(), diagnostics, !!mongo, !!typeorm)
   const drizzleDatabase: InfraItem | undefined = drizzle?.dialect && drizzle.dialectEvidence ? {
@@ -238,7 +247,8 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   const features = entries.flatMap((entry, at) => keep(at) ? [{ entry, at }] : []).map(({ entry, at }) => {
     ran.push(entry.id)
     index.push(at)
-    const walker = new Walker(analysis, entry.kind)
+    const screen = entry.kind === 'screen-load' || entry.kind === 'screen-action'
+    const walker = new Walker(analysis, screen ? undefined : entry.kind)
     const foreign = foreignUse()
     try {
       walker.walk(entry)
@@ -254,6 +264,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
     } catch {
       walker.report(entry.site, 'scan.limit', 'Unable to complete the reference sweep. Additional effects may be reachable.')
     }
+    for (const node of entry.unresolved ?? []) walker.report(node, 'nav.dynamic', 'Opens a screen whose name Pabalu can\'t work out')
     const outside: NonNullable<ProjectFacts['features'][number]['outside']> = []
     for (const found of foreign.found()) {
       if (found.outside) outside.push({ ...location(found.node), reason: found.reason, cause: found.cause })
@@ -284,7 +295,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
       const connected = new Set(edges.map(edge => edge.to))
       for (const node of nodes) if (node.kind === 'unknown' && !connected.has(node.id)) edges.push({from:entryNode.id,to:node.id,label:'may reach'})
     }
-    const feature: Feature = { id, name, file, line, triggers, route, method, ...(entry.kind && { kind: entry.kind }), exits: [...exits], reads:[...reads], writes:[...writes.values()], ...(frameTable.length && { frameTable }), nodes, edges, unknowns, ...(outside.length && { outside }), ...(mayRead.length && { mayRead }) }
+    const feature: Feature = { id, name, file, line, triggers, route, method, ...(entry.kind && { kind: entry.kind }), exits: [...exits], reads:[...reads], writes:[...writes.values()], ...(frameTable.length && { frameTable }), nodes, edges, unknowns, ...(outside.length && { outside }), ...(entry.opens && { opens: entry.opens }), ...(mayRead.length && { mayRead }) }
     hooks.feature?.({ at, id, ...(shown(feature) && { feature }) })
     return feature
   })

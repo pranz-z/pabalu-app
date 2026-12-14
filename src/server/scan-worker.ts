@@ -1,3 +1,4 @@
+import { isMobile } from '../shared/index.js'
 import { parentPort, workerData } from 'node:worker_threads'
 import { scanProject } from '../engine/index.js'
 import { inspectFolder } from './apps.js'
@@ -23,11 +24,11 @@ try {
     }
     if (partial) port.postMessage({ phase: 'sources', sourceFiles })
   }, true, partial ? {
-    onSkeleton: skeleton => port.postMessage({ phase: 'skeleton', skeleton, folder: inspectFolder(paths, skeleton.facts.schemaFiles, skeleton.facts.stack?.some(item => item.id === 'laravel')) }),
+    onSkeleton: skeleton => port.postMessage({ phase: 'skeleton', skeleton, folder: inspectFolder(paths, skeleton.facts.schemaFiles, skeleton.facts.stack?.some(item => item.id === 'laravel') || isMobile(skeleton.facts)) }),
     onFeature: event => port.postMessage({ phase: 'feature', event }),
   } : {})
   if (Buffer.byteLength(JSON.stringify(facts)) > 16_000_000) throw new Error('The scan results exceed the local app size limit. Open a smaller folder.')
-  port.postMessage({ phase: 'ready', folder: inspectFolder(paths, facts.schemaFiles, facts.stack?.some(item => item.id === 'laravel') || facts.features.some(f => /@(handle|registerTool):\d+$/.test(f.id))), facts, sourceFiles })
+  port.postMessage({ phase: 'ready', folder: inspectFolder(paths, facts.schemaFiles, facts.stack?.some(item => item.id === 'laravel') || isMobile(facts) || facts.features.some(f => /@(handle|registerTool):\d+$/.test(f.id))), facts, sourceFiles })
 } catch (error) {
   const code = (error as NodeJS.ErrnoException).code
   port.postMessage({ phase: 'error', message: code === 'ENOENT' || code === 'ENOTDIR'

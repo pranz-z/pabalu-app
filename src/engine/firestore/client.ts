@@ -11,6 +11,7 @@ const classModules = new Set(['@google-cloud/firestore', 'firebase-admin/firesto
 export function firestoreFactory(module?: string, name?: string, construct = false): boolean {
   if (!module || !name) return false
   if (construct) return classModules.has(module) && name === 'Firestore'
+  if (module === '@react-native-firebase/firestore' && name === 'default') return true
   return (handleModules.has(module) && (name === 'getFirestore' || name === 'initializeFirestore')) || (module === 'firebase-admin' && name === 'firestore')
 }
 
@@ -23,6 +24,7 @@ const adminRoot = /^(?:initializeApp|apps|app|credential|firestore)$/
 
 /** Firestore names that can't read or write data by themselves, or whose reads and writes the walker records, and Firebase app setup. */
 export function firestoreDataFree(module: string, name?: string, site?: Node): boolean {
+  if (module === '@react-native-firebase/firestore' && name === 'default') return true
   if (webModules.has(module)) return !!name && (builders.test(name) || runners.test(name))
   if (classModules.has(module)) return !!name && builders.test(name)
   if (appModules.has(module)) return !!name && appSetup.test(name)

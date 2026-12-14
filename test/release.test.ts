@@ -21,7 +21,7 @@ beforeAll(async () => {
   build = await mkdtemp(resolve('.work/release-test-'))
   await exec(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '-p', 'tsconfig.build.json', '--outDir', build])
   ;({ openServer: serverFactory } = await import(pathToFileURL(join(build, 'server/index.js')).href))
-}, 30_000)
+}, 90_000) // compiles the whole app with tsc; slow Windows runners have needed over 30 s
 
 afterAll(async () => {
   if (build?.startsWith(resolve('.work/release-test-'))) await rm(build, { recursive: true, force: true })
