@@ -271,15 +271,38 @@ function nameResolver(leaves: Registered[], containers: Map<string, Set<string>>
 
 /** True for `router`, `useRouter()`, `useNavigation()` and a `navigation` prop. */
 function navigatorObject(node: Node): boolean {
+  node = unwrap(node)
+  if (Node.isPropertyAccessExpression(node)) return node.getName() === 'navigation'
   if (!Node.isIdentifier(node)) return false
   const imported = importSite(node)
   if (imported) return imported.module === 'expo-router' && imported.name === 'router'
   const declared = definition(node)
-  if (declared && Node.isVariableDeclaration(declared)) {
-    const init = declared.getInitializer()
-    return !!init && Node.isCallExpression(init) && /^use(?:Router|Navigation)$/.test(init.getExpression().getText())
+  if (declared && Node.isVariableDeclaration(declared) && fromNavigationHook(declared)) return true
+  // A `navigation` prop, or one taken from it such as `rootNavigation = navigation.getParent()`.
+  return /^navigation$|[a-z]Navigation$/.test(node.getText()) && !!declared &&
+    (Node.isVariableDeclaration(declared) || Node.isParameterDeclaration(declared) || Node.isBindingElement(declared))
+}
+
+function fromNavigationHook(declared: Node) {
+  const init = Node.isVariableDeclaration(declared) ? declared.getInitializer() : undefined
+  return !!init && Node.isCallExpression(init) && /^use(?:Router|Navigation)$/.test(init.getExpression().getText())
+}
+
+/** Whether a call moves to another screen. `false` marks a `navigate` on something Pabalu can't identify. */
+function moving(callee: Node): boolean | undefined {
+  if (Node.isPropertyAccessExpression(callee) && moves.has(callee.getName())) {
+    const receiver = unwrap(callee.getExpression())
+    if (navigatorObject(receiver)) return true
+    const imported = Node.isIdentifier(receiver) ? importSite(receiver) : undefined
+    // `dispatch(CommonActions.navigate(…))`: the action names the screen.
+    if (imported?.module.startsWith('@react-navigation/') && /^(?:Common|Stack|Tab)Actions$/.test(imported.name)) return true
+    return callee.getName() === 'navigate' ? false : undefined
   }
-  return node.getText() === 'navigation' && !!declared && (Node.isParameterDeclaration(declared) || Node.isBindingElement(declared))
+  if (Node.isIdentifier(callee) && moves.has(callee.getText())) {
+    const declared = definition(callee)
+    const owner = declared && Node.isBindingElement(declared) ? declared.getFirstAncestorByKind(SyntaxKind.VariableDeclaration) : undefined
+    if (owner && fromNavigationHook(owner)) return true
+  }
 }
 
 /** Every place a function, or a project function it calls, moves to another screen. */
@@ -290,9 +313,10 @@ function movesFrom(root: Node, resolve: Resolve, seen = new Set<Node>()): Target
   if (Node.isCallExpression(root)) calls.unshift(root)
   return calls.flatMap(call => {
     const callee = call.getExpression()
-    if (Node.isPropertyAccessExpression(callee) && moves.has(callee.getName()) && navigatorObject(callee.getExpression())) {
+    const move = moving(callee)
+    if (move !== undefined) {
       const argument = call.getArguments()[0]
-      return [{ node: call, to: argument && resolve(argument) }]
+      return [{ node: call, to: move && argument ? resolve(argument) : undefined }]
     }
     if (!Node.isIdentifier(callee) || /^use[A-Z]/.test(callee.getText())) return []
     const fn = functionOf(callee)

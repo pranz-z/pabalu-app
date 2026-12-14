@@ -1,6 +1,6 @@
 # React Native reader (roadmap 4.1): design
 
-Status: proposed, waiting for the owner's approval.
+Status: approved and built. Results are in [react-native-validation.md](../../react-native-validation.md).
 
 ## Intent
 

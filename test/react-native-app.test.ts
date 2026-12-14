@@ -112,3 +112,34 @@ export default function App() { return <Navigation /> }
   expect(facts.pages.map(page => page.route)).toEqual(['Home, Profile'])
   expect(facts.pages[0].deepLinks).toEqual(['/home', '/user/:id'])
 })
+
+test('arrows through a cast, a parent navigator, CommonActions and a destructured navigate; any other navigate is flagged', async () => {
+  const facts = await scan({
+    'package.json': JSON.stringify({ dependencies: { 'react-native': '0.79', '@react-navigation/native': '7', '@react-navigation/stack': '7' } }),
+    'App.tsx': `import { createStackNavigator } from '@react-navigation/stack'
+import { CommonActions, useNavigation } from '@react-navigation/native'
+import { Button } from 'react-native'
+import { jump } from 'some-package'
+const Stack = createStackNavigator()
+function Home(props) {
+  const navigation = useNavigation()
+  const { navigate } = useNavigation()
+  const cast = () => (navigation as any).navigate('A')
+  const parent = () => { const rootNavigation = (navigation as any).getParent?.() || navigation; rootNavigation.navigate('B') }
+  const action = () => navigation.dispatch(CommonActions.navigate({ name: 'C' }))
+  const short = () => navigate('D')
+  const given = () => props.navigation.navigate('E')
+  const other = () => jump.navigate('A')
+  return <><Button title="1" onPress={cast} /><Button title="2" onPress={parent} /><Button title="3" onPress={action} />
+    <Button title="4" onPress={short} /><Button title="5" onPress={given} /><Button title="6" onPress={other} /></>
+}
+const Empty = () => null
+export default function App() { return <Stack.Navigator><Stack.Screen name="Home" component={Home} />
+  <Stack.Screen name="A" component={Empty} /><Stack.Screen name="B" component={Empty} /><Stack.Screen name="C" component={Empty} />
+  <Stack.Screen name="D" component={Empty} /><Stack.Screen name="E" component={Empty} /></Stack.Navigator> }
+`,
+  })
+  const features = summary(facts).features
+  expect(Object.fromEntries(Object.entries(features).map(([name, item]) => [name, item.opens]))).toMatchObject({ cast: ['A'], parent: ['B'], action: ['C'], short: ['D'], given: ['E'], other: [] })
+  expect(features.other.unknowns).toContain('nav.dynamic')
+})

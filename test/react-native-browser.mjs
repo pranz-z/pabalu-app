@@ -62,7 +62,6 @@ try {
   await shot('2-system')
 
   // The screen itself: its features, and the screen it opens.
-  await page.getByRole('button', { name: 'Walk me through' }).focus()
   await page.locator('.react-flow__node', { hasText: '1 screen · 2 features' }).dblclick()
   await page.locator('.react-flow__node', { hasText: 'Screen' }).first().waitFor()
   await page.waitForTimeout(1000)
