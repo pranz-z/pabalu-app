@@ -831,8 +831,8 @@ export function Workspace({ project, settings, save, onOpenProject, onConnectAge
         <AiFactDetails views={project.aiFacts ?? []} mark={selectedModel.ai} />
         {modular ? <button onClick={openSource}>View source</button> : <Source project={project} site={selectedModel} />}
       </section>}
-      {selectedPage && <section className="reading-block"><h2>Page details</h2><p>{selectedPage.route}</p><Source project={project} site={selectedPage} /></section>}
-      {!selection && <p className="muted">{view === 'map' ? group ? 'Choose a page to see its features, or a table to see its fields.' : 'Choose an area to see its pages and the data they touch.' : 'Choose a model to see fields and relations.'}</p>}
+      {selectedPage && <section className="reading-block"><h2>{system.mobile ? 'Screen' : 'Page'} details</h2><p>{selectedPage.route}</p><Source project={project} site={selectedPage} /></section>}
+      {!selection && <p className="muted">{view === 'map' ? group ? 'Choose a ' + (system.mobile ? 'screen' : 'page') + ' to see its features, or a table to see its fields.' : 'Choose an area to see its ' + (system.mobile ? 'screens' : 'pages') + ' and the data they touch.' : 'Choose a model to see fields and relations.'}</p>}
     </>}
     {(view !== 'feature' || !feature || guessing) && !layout.hidden.includes('decisions') && decisions}
     </div>

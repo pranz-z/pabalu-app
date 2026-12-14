@@ -100,21 +100,73 @@ function fileScreens(project: Project) {
   return { screens, layouts }
 }
 
-interface Registered { name: string; navigator: Node; component: FunctionNode; extra: FunctionNode[] }
+interface Registered { name: string; navigator: Node; component: FunctionNode; extra: FunctionNode[]; path?: string }
+
+/** The function that makes navigators, when a call is one of React Navigation's. */
+function navigatorCall(node: Node | undefined): CallExpression | undefined {
+  if (!node || !Node.isCallExpression(node)) return
+  const factory = importSite(node.getExpression())
+  return factory?.module.startsWith('@react-navigation/') && navigators.test(factory.name) ? node : undefined
+}
+
+/** The object form: `createNativeStackNavigator({ screens: { Home, Profile: { screen: Profile } } })`. */
+function objectScreens(source: SourceFile, diagnostics: Diagnostic[]) {
+  return source.getDescendantsOfKind(SyntaxKind.CallExpression).flatMap(call => {
+    const config = navigatorCall(call)?.getArguments()[0]
+    const navigator = call.getParentIfKind(SyntaxKind.VariableDeclaration)
+    const screens = config && paramsOf(config, 'screens')
+    if (!navigator || !screens || !Node.isObjectLiteralExpression(screens)) return []
+    return screens.getProperties().flatMap((property): Registered[] => {
+      const name = Node.isPropertyAssignment(property) || Node.isShorthandPropertyAssignment(property) ? property.getName().replace(/^['"]|['"]$/g, '') : undefined
+      const value = Node.isPropertyAssignment(property) ? property.getInitializer() : undefined
+      const linking = value && paramsOf(value, 'linking')
+      const path = linking && staticString(paramsOf(linking, 'path') ?? linking)
+      const shorthand = Node.isShorthandPropertyAssignment(property) ? property.getValueSymbol()?.getDeclarations()[0] : undefined
+      // A nested navigator is named by its variable and drawn by no function.
+      const component = functionOf(shorthand ?? (value && (paramsOf(value, 'screen') ?? value)))
+      if (name && component) return [{ name, navigator, component, extra: [], path }]
+      diagnostics.push({ ...location(property), message: 'A screen is registered in a way Pabalu can\'t read, so it isn\'t shown' })
+      return []
+    })
+  })
+}
+
+/** Literal `config: { screens: { Name: 'path' } }` of a linking object. */
+function linkingPaths(project: Project) {
+  const paths: { name: string; path: string }[] = []
+  for (const source of project.getSourceFiles()) {
+    if (source.isDeclarationFile() || !/prefixes/.test(source.getFullText())) continue
+    for (const object of source.getDescendantsOfKind(SyntaxKind.ObjectLiteralExpression)) {
+      if (!object.getProperty('prefixes')) continue
+      const config = paramsOf(object, 'config')
+      const pending = config ? [paramsOf(config, 'screens')] : []
+      while (pending.length) {
+        const screens = pending.pop()
+        if (!screens || !Node.isObjectLiteralExpression(screens)) continue
+        for (const property of screens.getProperties()) {
+          if (!Node.isPropertyAssignment(property)) continue
+          const value = property.getInitializerOrThrow()
+          pending.push(paramsOf(value, 'screens'))
+          const path = staticString(paramsOf(value, 'path') ?? value)
+          if (path !== undefined) paths.push({ name: property.getName().replace(/^['"]|['"]$/g, ''), path })
+        }
+      }
+    }
+  }
+  return paths
+}
 
 /** React Navigation: the `<X.Screen>` elements of navigators made with `create*Navigator()`. */
 function declaredScreens(project: Project, diagnostics: Diagnostic[]) {
   const registered: Registered[] = []
   for (const source of project.getSourceFiles()) {
     if (source.isDeclarationFile()) continue
+    registered.push(...objectScreens(source, diagnostics))
     for (const element of elements(source)) {
       const tag = element.getTagNameNode()
       if (!Node.isPropertyAccessExpression(tag) || tag.getName() !== 'Screen') continue
       const maker = definition(tag.getExpression())
-      const call = maker && Node.isVariableDeclaration(maker) ? maker.getInitializer() : undefined
-      if (!call || !Node.isCallExpression(call)) continue
-      const factory = importSite(call.getExpression())
-      if (!factory?.module.startsWith('@react-navigation/') || !navigators.test(factory.name)) continue
+      if (!navigatorCall(maker && Node.isVariableDeclaration(maker) ? maker.getInitializer() : undefined)) continue
       const value = attribute(element, 'name')
       const name = value && staticString(value)
       const parent = element.getParent()
@@ -323,6 +375,11 @@ export function discoverScreens(project: Project, expoRouter: boolean, symbolHas
     if (!screen.names.includes(name)) screen.names.push(name)
     screen.extra.push(...extra)
   }
+  const linked = linkingPaths(project)
+  const deepLinks = (screens: Screen[]) => [...new Set([
+    ...declared.leaves.filter(item => item.path !== undefined && screens.some(screen => screen.component === item.component)).map(item => item.path!),
+    ...linked.filter(item => screens.some(screen => screen.names.includes(item.name))).map(item => item.path),
+  ])].map(path => '/' + path.replace(/^\//, '')).sort()
   // Screens in one file share a page, because a page is a file.
   const byFile = new Map<string, Screen[]>()
   for (const screen of byComponent.values()) {
@@ -438,7 +495,7 @@ export function discoverScreens(project: Project, expoRouter: boolean, symbolHas
       }
     }
     return { file, line: screens[0].component.getStartLineNumber(), route: screens.flatMap(screen => screen.names).sort().join(', '),
-      featureIds: [...new Set(featureIds)], ...(links.length && { opens: links }) }
+      featureIds: [...new Set(featureIds)], ...(links.length && { opens: links }), ...(deepLinks(screens).length && { deepLinks: deepLinks(screens) }) }
   }).sort((a, b) => a.route.localeCompare(b.route, 'en'))
 
   return { entries, pages }

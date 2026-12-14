@@ -30,6 +30,7 @@ export function SystemDetails({ system, facts, selection, editable, actions, onF
   const outside = selection?.kind === 'outside' ? system.outside.find(item => item.id === selection.id) : undefined
   const page = selection?.kind === 'page' ? facts.pages.find(item => item.file === selection.id) : undefined
   const pageArea = page && system.areas.find(item => item.pages.includes(page))
+  const word = system.mobile ? 'screen' : 'page'
   async function move(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!page) return
@@ -40,13 +41,13 @@ export function SystemDetails({ system, facts, selection, editable, actions, onF
   }
   return <>
     {system.missingMoves.length > 0 && <section className="reading-block">
-      <h2>Moved pages not found</h2>
+      <h2>Moved {word}s not found</h2>
       <ul>{system.missingMoves.map(route => <li key={route}><p className="warning">{route} is saved as moved, but no page has this address now.</p>
         {editable && <button disabled={actions.busy} onClick={() => void label({ kind: 'move', route, area: areaIdOf(route) })}>Clear this move</button>}</li>)}</ul>
     </section>}
     {area && <section className="reading-block">
       <h2>{area.name}</h2>
-      <p>{countOf(area.pages.length, 'page')} and {countOf(area.featureIds.length, 'feature')}.
+      <p>{countOf(area.pages.length, word)} and {countOf(area.featureIds.length, 'feature')}.
         {area.unknowns > 0 && ' ' + countOf(area.unknowns, 'unknown effect') + ' in this area.'}</p>
       {area.sharedUnknowns > 0 && <p className="muted">{area.sharedUnknowns} of these belong to features that other areas also use, so they appear there too.</p>}
       {area.outside > 0 && <p className="muted">{countOf(area.outside, 'effect')} outside the database that Pabalu does not follow.</p>}
@@ -74,7 +75,7 @@ export function SystemDetails({ system, facts, selection, editable, actions, onF
     </section>}
     {flow && <section className="reading-block">
       <h2>What happens on {flow.page.route}</h2>
-      {flow.unknowns > 0 && <p className="warning">{countOf(flow.unknowns, 'unknown effect')} on this page.</p>}
+      {flow.unknowns > 0 && <p className="warning">{countOf(flow.unknowns, 'unknown effect')} on this {word}.</p>}
       <ul>{flow.page.featureIds.map(id => facts.features.find(item => item.id === id)).flatMap(item => item ? [item] : []).map(item => {
         const lines = flow.arrows.filter(arrow => arrow.featureIds.includes(item.id)).map(arrow =>
           arrow.label + ': ' + (flow.stores.find(store => store.id === arrow.store)?.tables.join(', ') ?? arrow.store))
@@ -84,16 +85,16 @@ export function SystemDetails({ system, facts, selection, editable, actions, onF
       {flow.outside.length > 0 && <p>Outside the database: {flow.outside.map(item => item.label).join(', ')}. Pabalu does not know what is sent or received.</p>}
     </section>}
     {page && <section className="reading-block">
-      <h2>Features on this page</h2>
+      <h2>Features on this {word}</h2>
       {!flow && <button onClick={() => onFlow(page.file)}>Open data flow</button>}
       {page.featureIds.length ? <ul>{page.featureIds.map(id => facts.features.find(item => item.id === id)).flatMap(item => item ? [item] : []).map(item =>
-        <li key={item.id}><button className="text-button" onClick={() => onFeature(item.id)}>{featureName(item)}</button></li>)}</ul> : <p className="muted">No features were found for this page.</p>}
+        <li key={item.id}><button className="text-button" onClick={() => onFeature(item.id)}>{featureName(item)}</button></li>)}</ul> : <p className="muted">No features were found for this {word}.</p>}
       {editable && <form className="workspace-form" key={page.file + (pageArea?.id ?? '')} onSubmit={move}>
-        <label>Show this page in <select name="area" defaultValue={pageArea?.id ?? ''} onChange={event => setNewArea(event.target.value === '__new')}>
+        <label>Show this {word} in <select name="area" defaultValue={pageArea?.id ?? ''} onChange={event => setNewArea(event.target.value === '__new')}>
           {system.areas.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           <option value="__new">A new area...</option></select></label>
         {newArea && <label>New area address <input name="newArea" required maxLength={200} placeholder="/access" /></label>}
-        <button disabled={actions.busy}>Move page</button>
+        <button disabled={actions.busy}>Move {word}</button>
       </form>}
     </section>}
   </>

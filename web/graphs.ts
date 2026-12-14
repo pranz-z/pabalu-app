@@ -432,7 +432,7 @@ function inRows(rows: string[][]) {
 
 /** The whole app in one picture: areas of the app, the data they use and what is outside. `focus` is an area id. */
 export function systemGraph(view: SystemView, focus: string, dense: boolean) {
-  const cards: { id: string; data: Card }[] = [{ id: 'people', data: { title: 'People using the site', terminal: true, selection: { kind: 'outside', id: 'people' } } }]
+  const cards: { id: string; data: Card }[] = [{ id: 'people', data: { title: view.mobile ? 'People using the app' : 'People using the site', terminal: true, selection: { kind: 'outside', id: 'people' } } }]
   const edges: DiagramEdge[] = []
   for (const area of view.areas) {
     cards.push({ id: area.id, data: {
@@ -456,6 +456,15 @@ export function systemGraph(view: SystemView, focus: string, dense: boolean) {
   }
   for (const link of view.outsideLinks) {
     edges.push(systemWire('outside:' + link.area + ':' + link.outside, link.area, 'outside:' + link.outside, undefined, { dashed: true, faded: !!focus && focus !== link.area }))
+  }
+  // Moves between screens that sit in different areas.
+  const areaOf = new Map(view.areas.flatMap(area => area.pages.map(page => [page.file, area.id] as const)))
+  const moved = new Set<string>()
+  for (const open of view.opens ?? []) {
+    const from = areaOf.get(open.from), to = areaOf.get(open.to)
+    if (!from || !to || from === to || moved.has(from + '\0' + to)) continue
+    moved.add(from + '\0' + to)
+    edges.push(systemWire('open:' + from + ':' + to, from, to, 'opens', { faded: !!focus && focus !== from }))
   }
   const areaIds = view.areas.map(area => area.id)
   const rows = [['people'], ...chunks(areaIds, 5), ...chunks(view.groups.map(group => 'group:' + group.id), 5), ...chunks(view.outside.map(item => 'outside:' + item.id), 5)]
@@ -737,7 +746,7 @@ export function areaGraph(view: SystemView, areaId: string, dense: boolean, chan
   for (const page of area.pages) {
     const unknowns = view.pageUnknowns[page.file] ?? 0
     cards.push({ id: 'page:' + page.file, data: { title: shortened(page.route, 105), hasUnknown: unknowns > 0,
-      detail: (view.mobile ? 'Screen' : 'Page') + (unknowns ? ' · ' + countOf(unknowns, 'unknown effect') : ''), selection: { kind: 'page', id: page.file } } })
+      detail: (view.mobile ? 'Screen' : 'Page') + (page.deepLinks ? ' · link ' + page.deepLinks.join(', ') : '') + (unknowns ? ' · ' + countOf(unknowns, 'unknown effect') : ''), selection: { kind: 'page', id: page.file } } })
   }
   for (const open of view.opens ?? []) {
     if (cards.some(card => card.id === 'page:' + open.from) && cards.some(card => card.id === 'page:' + open.to)) {

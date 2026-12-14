@@ -94,3 +94,21 @@ export default function App() { return <Stack.Navigator><Stack.Screen name="Home
   expect(facts.stack?.map(item => item.id)).toContain('firestore')
   expect(summary(facts).features).toEqual({ add: { ...none, writes: ['notes'] }, load: { ...none, reads: ['tags'] } })
 })
+
+test('React Navigation object form and literal deep links', async () => {
+  const facts = await scan({
+    'package.json': JSON.stringify({ dependencies: { 'react-native': '0.79', '@react-navigation/native': '7', '@react-navigation/native-stack': '7' } }),
+    'App.tsx': `import { createNativeStackNavigator } from '@react-navigation/native-stack'
+import { createStaticNavigation } from '@react-navigation/native'
+import { Button } from 'react-native'
+function Home({ navigation }) { return <Button title="Go" onPress={() => navigation.navigate('Profile')} /> }
+function Profile() { return null }
+const Stack = createNativeStackNavigator({ screens: { Home, Profile: { screen: Profile, linking: { path: 'user/:id' } } } })
+const Navigation = createStaticNavigation(Stack)
+export default function App() { return <Navigation /> }
+`,
+    'links.ts': "export const linking = { prefixes: ['app://'], config: { screens: { Home: 'home' } } }\n",
+  })
+  expect(facts.pages.map(page => page.route)).toEqual(['Home, Profile'])
+  expect(facts.pages[0].deepLinks).toEqual(['/home', '/user/:id'])
+})

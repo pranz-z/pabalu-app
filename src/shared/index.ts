@@ -172,6 +172,8 @@ export interface Page extends Location {
   featureIds: string[]
   /** Screens a link or redirect on this screen leads to. React Native only. */
   opens?: Link[]
+  /** Link addresses the code fixes for this screen. React Native only. */
+  deepLinks?: string[]
   ai?: AiMark
 }
 
