@@ -65,7 +65,7 @@ try {
   await page.getByRole('region', { name: 'Source dock' }).getByText(/actions\.ts:17/).waitFor()
   if (process.argv[2]) await page.screenshot({ path: process.argv[2] })
   await page.getByRole('button', { name: 'Projects', exact: true }).click()
-  await page.getByRole('button', { name: /sample.*Feature/i }).click()
+  await page.getByRole('button', { name: /^sample · Bundled sample · Saved scan$/ }).click()
   await page.getByText('Saved scan', { exact: true }).waitFor()
   await page.locator('.details-left .inspector').waitFor()
   await documents.getByRole('button', { name: 'Database', exact: true }).waitFor()
@@ -163,5 +163,6 @@ try {
 } finally {
   await browser?.close()
   await server.close()
-  await rm(home, { recursive: true, force: true })
+  // Windows can hold a just-written library file for a moment after close.
+  await rm(home, { recursive: true, force: true, maxRetries: 10 })
 }
