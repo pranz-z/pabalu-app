@@ -1,4 +1,4 @@
-import type { Feature, Page, ProjectFacts } from './index.js'
+import { isMobile, type Feature, type Page, type ProjectFacts } from './index.js'
 
 export interface LinkUse { shows: boolean; saves: boolean; mayShow: boolean; maySave: boolean }
 export interface SystemArea {
@@ -17,6 +17,9 @@ export interface SystemView {
   /** Unknown effects of the features on each page, by Page.file. */
   pageUnknowns: Record<string, number>
   missingMoves: string[]
+  /** React Native: the areas' pages are screens, and these moves lead from one screen to another, by Page.file. */
+  mobile?: true
+  opens?: { from: string; to: string }[]
 }
 
 export type LabelAuthor = 'agent' | 'human'
@@ -35,6 +38,8 @@ const maxAreas = 8
 
 /** The area a route belongs to: its first segment, ignoring route groups in parentheses. */
 export function areaIdOf(route: string) {
+  // React Navigation screens have names, not paths, so they sit in one area.
+  if (route && !route.startsWith('/')) return '/screens'
   const first = route.split('/').find(part => part && !/^\(.*\)$/.test(part))
   return first ? '/' + first : '/'
 }
@@ -258,13 +263,22 @@ export function systemView(facts: ProjectFacts, labels: SystemLabels = noLabels(
     }
     for (const outsideId of [...reached].sort()) outsideLinks.push({ area: id, outside: outsideId })
     const made = entry.pages.length > 0 && !entry.pages.some(page => areaIdOf(page.route) === id)
-    const automaticName = id === otherAreaId ? 'Other pages' : id === backgroundAreaId ? 'API and background' : made ? entry.pages[0].route : id
+    const automaticName = id === '/screens' ? 'Screens' : id === otherAreaId ? 'Other pages' : id === backgroundAreaId ? 'API and background' : made ? entry.pages[0].route : id
     const saved = Object.hasOwn(labels.areas, id) ? labels.areas[id].name : undefined
     areaList.push({ id, name: saved ?? automaticName, automaticName, pages: entry.pages, featureIds: [...entry.featureIds], unknowns, sharedUnknowns, outside })
   }
   const rank = (id: string) => id === backgroundAreaId ? 2 : id === otherAreaId ? 1 : 0
   areaList.sort((a, b) => rank(a.id) - rank(b.id) || b.pages.length - a.pages.length || a.id.localeCompare(b.id))
+  const screen = new Map(facts.pages.flatMap(page => page.route.split(', ').map(route => [route, page.file] as const)))
+  const opens = new Map<string, { from: string; to: string }>()
+  for (const page of facts.pages) {
+    for (const link of [...page.opens ?? [], ...page.featureIds.flatMap(id => features.get(id)?.opens ?? [])]) {
+      const to = screen.get(link.to)
+      if (to && to !== page.file) opens.set(page.file + '\0' + to, { from: page.file, to })
+    }
+  }
   return {
+    ...(isMobile(facts) && { mobile: true as const, opens: [...opens.values()] }),
     areas: areaList, groups, outside: [...outsideBy.values()].sort((a, b) => a.label.localeCompare(b.label)),
     areaLinks: [...areaLinks.values()], pageLinks, outsideLinks, pageUnknowns,
     missingMoves: Object.keys(labels.moves).filter(route => !facts.pages.some(page => page.route === route)).sort(),

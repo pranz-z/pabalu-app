@@ -1,4 +1,4 @@
-import { framesFor, type Feature, type FlowNode, type ProjectFacts, type QueryField, type Write } from '../shared/index.js'
+import { framesFor, isMobile, type Feature, type FlowNode, type ProjectFacts, type QueryField, type Write } from '../shared/index.js'
 import type { Concept } from './glossary.js'
 
 export function humanName(name: string) {
@@ -25,6 +25,11 @@ export function entryHeadline(feature: Feature) {
   if (feature.kind === 'page-render') return 'The app renders ' + feature.route
   if (feature.kind === 'layout-render') return 'The app renders the layout at ' + feature.route
   if (feature.kind === 'metadata') return 'The app generates metadata at ' + feature.route
+  if (feature.kind === 'screen-load') return 'A screen opens: ' + humanName(feature.name.replace(/ loads$/, ''))
+  if (feature.kind === 'screen-action') {
+    const tapped = feature.triggers.find(trigger => trigger.label)?.label
+    return tapped ? 'Someone taps ' + tapped : 'Someone uses the screen: ' + featureName(feature)
+  }
   if (feature.route && feature.method) return 'A request arrives: ' + featureName(feature)
   const submit = feature.triggers.find(trigger => trigger.kind === 'action' || trigger.kind === 'formAction')
   if (submit) return 'Someone submits ' + (submit.label ?? featureName(feature))
@@ -500,7 +505,7 @@ export function featureStory(feature: Feature) {
     ? [rule(before), initial + (readLine ? ' and ' + lower(readLine) : ''), last]
     : [before ? (initial ? initial + ' and ' + rule(before, false) : rule(before)) : initial, readLine, last]
   ).filter(Boolean)
-  return [sentence(start), ...parts.slice(0, unknown ? 2 : 3).map(sentence), ...(added.length ? [sentence('The database ' + list(added))] : []), ...(unknown ? [unknown] : []), ...(outside ? [outside] : [])].join(' ')
+  return [sentence(start), ...parts.slice(0, unknown ? 2 : 3).map(sentence), ...(added.length ? [sentence('The database ' + list(added))] : []), ...(feature.opens?.length ? [sentence('It can open ' + list(feature.opens.map(item => item.to)))] : []), ...(unknown ? [unknown] : []), ...(outside ? [outside] : [])].join(' ')
 }
 
 function externalStory(feature: Feature) {
@@ -512,10 +517,12 @@ function externalStory(feature: Feature) {
 
 export const scanCoverage = 'Pabalu traces server actions, route handlers, and supported backend work in page renders, shared layouts, and dynamic metadata.'
 
-const stackNames = { nextjs: 'Next.js', prisma: 'Prisma', supabase: 'Supabase', pg: 'node-postgres', neon: 'Neon', drizzle: 'Drizzle', firestore: 'Firestore', mongodb: 'MongoDB', typeorm: 'TypeORM', mysql: 'MySQL', sqlite: 'SQLite', laravel: 'Laravel' }
+const stackNames = { nextjs: 'Next.js', prisma: 'Prisma', supabase: 'Supabase', pg: 'node-postgres', neon: 'Neon', drizzle: 'Drizzle', firestore: 'Firestore', mongodb: 'MongoDB', typeorm: 'TypeORM', mysql: 'MySQL', sqlite: 'SQLite', laravel: 'Laravel', 'react-native': 'React Native', expo: 'Expo' }
 
 export const firestoreNote = 'Firestore has no schema. Pabalu lists the fields it saw in your code and index file.'
 export const mongoNote = 'These MongoDB collections have no schema in your code. Pabalu lists the fields it saw.'
+
+export const mobileCoverage = 'Pabalu traces what each screen loads, what each tap does and which screens they open.'
 
 export function diagramSummary(facts: ProjectFacts, diagram: 'map' | 'database') {
   const reads = new Set(facts.features.flatMap(feature => feature.reads)).size
@@ -523,7 +530,7 @@ export function diagramSummary(facts: ProjectFacts, diagram: 'map' | 'database')
   const stops = facts.features.filter(feature => earlyStops(feature).length).length
   return [
     diagram === 'database' ? 'The schema contains ' + countOf(facts.models.length, 'model') + ', ' + countOf(facts.declaredRelations.length, 'declared relation') + ' and ' + countOf(facts.possibleRelations.length, 'possible link') + '.'
-      : 'The app has ' + countOf(facts.pages.length, 'page') + ' and ' + countOf(facts.features.length, 'feature') + '.',
+      : 'The app has ' + countOf(facts.pages.length, isMobile(facts) ? 'screen' : 'page') + ' and ' + countOf(facts.features.length, 'feature') + '.',
     ...(diagram === 'map' && facts.stack?.length
       ? ['Detected stack evidence for ' + list(facts.stack.map(item => stackNames[item.id])) + '.'] : []),
     facts.models.length ? 'The features read from ' + countOf(reads, 'table') + ' and write to ' + countOf(writes, 'table') + '.'
@@ -536,7 +543,7 @@ export function diagramSummary(facts: ProjectFacts, diagram: 'map' | 'database')
       ? ['PostgreSQL edges follow traceable client calls and numbered migrations. A write edge shows a statement that can run, and the transaction can still roll it back.'] : []),
     ...(facts.stack?.some(item => item.id === 'laravel')
       ? ['Laravel coverage includes supported controller routes and calls into migration-backed tables. Routes show the paths declared in source.'] : []),
-    ...(!facts.stack?.some(item => item.id === 'laravel') || facts.stack.some(item => item.id === 'nextjs') ? [scanCoverage] : []),
+    ...(!facts.stack?.some(item => item.id === 'laravel') || facts.stack.some(item => item.id === 'nextjs') ? [isMobile(facts) ? mobileCoverage : scanCoverage] : []),
     countOf(stops, 'feature') + (stops === 1 ? ' has' : ' have') + ' an explicit stop or error path.',
     unknownSummary(facts.features.reduce((count, feature) => count + feature.unknowns.length, 0)),
     ...(facts.features.some(feature => feature.outside?.length)

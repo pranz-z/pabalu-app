@@ -40,8 +40,9 @@ export function createSweep(project: Project, generated: ReadonlySet<string>, mo
       const {node,eager} = pending.pop()!
       const marked = eager ? eagerVisited : visited
       if (marked.has(node) || coverage.unreachable.has(node)) continue
+      // A screen's handlers are features of their own. Only a server render skips the functions it never calls.
       if (entry.kind &&
-          (deferredRenderReference(node) || (functionNode(node) && !coverage.renderRoots?.has(node)))) continue
+          ((deferredRenderReference(node) && !entry.roots.includes(node)) || (!entry.kind.startsWith('screen-') && functionNode(node) && !coverage.renderRoots?.has(node)))) continue
       inspect?.(node)
       if (visited.size + eagerVisited.size >= sweepLimit) {
         report(entry.site, 'scan.limit', 'Safety sweep reached its reference limit and may reach additional Prisma effects')

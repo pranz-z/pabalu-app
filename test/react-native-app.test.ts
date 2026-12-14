@@ -1,0 +1,96 @@
+import { expect, test } from 'vitest'
+import { scanProject } from '../src/engine/index.js'
+import { fixture } from './fixture.js'
+import { expoApp, stackApp } from './react-native-fixtures.js'
+
+const scan = (files: Record<string, string>) => scanProject(fixture(files), undefined, false, { workers: 1 })
+type Facts = Awaited<ReturnType<typeof scan>>
+
+/** The answer key form: what each screen holds, which arrows leave it, and what each feature does. */
+function summary(facts: Facts) {
+  const name = new Map(facts.features.map(feature => [feature.id, feature.name]))
+  return {
+    screens: Object.fromEntries(facts.pages.map(page => [page.route, {
+      features: page.featureIds.map(id => name.get(id)).sort(),
+      opens: [...new Set((page.opens ?? []).map(item => item.to))].sort(),
+    }])),
+    features: Object.fromEntries(facts.features.map(feature => [feature.name, {
+      reads: [...feature.reads].sort(),
+      writes: [...new Set(feature.writes.map(write => write.model))].sort(),
+      opens: [...new Set((feature.opens ?? []).map(item => item.to))].sort(),
+      unknowns: [...new Set(feature.unknowns.map(item => item.cause))].sort(),
+      outside: (feature.outside ?? []).map(item => item.reason).sort(),
+    }])),
+  }
+}
+
+const none = { reads: [], writes: [], opens: [], unknowns: [], outside: [] }
+
+test('Expo Router: screens, arrows and what each tap reads, saves or calls', async () => {
+  const facts = await scan(expoApp)
+  expect(facts.stack?.map(item => item.id)).toEqual(expect.arrayContaining(['react-native', 'expo', 'firestore']))
+  expect(summary(facts)).toEqual({
+    screens: {
+      '/': { features: ['Home loads', 'layout loads', 'save', 'Press Open profile', 'jump', 'remember'].sort(), opens: ['/about'] },
+      '/about': { features: ['layout loads'], opens: [] },
+      '/done': { features: ['layout loads'], opens: ['/'] },
+      '/product/[id]': { features: ['layout loads'], opens: [] },
+    },
+    features: {
+      'Home loads': { ...none, reads: ['posts'] },
+      'layout loads': { ...none, writes: ['visits'] },
+      'save': { ...none, writes: ['likes'], opens: ['/done'] },
+      'Press Open profile': { ...none, opens: ['/product/[id]'] },
+      'jump': { ...none, unknowns: ['nav.dynamic'] },
+      'remember': { ...none, outside: ["Keeps data on this phone (AsyncStorage), which Pabalu doesn't follow"] },
+    },
+  })
+})
+
+test('React Navigation: navigators in JSX, header of a tab, a shared component and nested tabs', async () => {
+  const facts = await scan(stackApp)
+  expect(summary(facts)).toEqual({
+    screens: {
+      Feed: { features: ['Feed loads', 'open', 'openChat'].sort(), opens: [] },
+      Chat: { features: ['send'], opens: [] },
+      Settings: { features: ['Press Sign out', 'Press Help'].sort(), opens: [] },
+    },
+    features: {
+      'Feed loads': { ...none, reads: ['rooms'] },
+      'open': { ...none, opens: ['Settings'] },
+      'openChat': { ...none, opens: ['Chat'] },
+      'send': { ...none, writes: ['messages'] },
+      'Press Sign out': { ...none, unknowns: ['sweep.package:firebase/auth'] },
+      'Press Help': { ...none, unknowns: ['nav.dynamic'] },
+    },
+  })
+})
+
+test('a web project gets no screen fields', async () => {
+  const facts = await scan({
+    'package.json': JSON.stringify({ dependencies: { next: '15' } }),
+    'app/page.tsx': 'export default function Page() { return <a onClick={() => 1}>x</a> }\n',
+  })
+  expect(facts.pages.every(page => !('opens' in page))).toBe(true)
+  expect(facts.stack?.map(item => item.id)).toEqual(['nextjs'])
+})
+
+test('React Native Firebase Firestore, namespaced and modular', async () => {
+  const facts = await scan({
+    'package.json': JSON.stringify({ dependencies: { 'react-native': '0.79', '@react-navigation/native': '7', '@react-navigation/stack': '7', '@react-native-firebase/firestore': '22' } }),
+    'App.tsx': `import { createStackNavigator } from '@react-navigation/stack'
+import { Button } from 'react-native'
+import firestore from '@react-native-firebase/firestore'
+import { getFirestore, collection, getDocs } from '@react-native-firebase/firestore'
+const Stack = createStackNavigator()
+function Home() {
+  const add = () => firestore().collection('notes').add({ a: 1 })
+  const load = () => getDocs(collection(getFirestore(), 'tags'))
+  return <><Button title="Add" onPress={add} /><Button title="Load" onPress={load} /></>
+}
+export default function App() { return <Stack.Navigator><Stack.Screen name="Home" component={Home} /></Stack.Navigator> }
+`,
+  })
+  expect(facts.stack?.map(item => item.id)).toContain('firestore')
+  expect(summary(facts).features).toEqual({ add: { ...none, writes: ['notes'] }, load: { ...none, reads: ['tags'] } })
+})

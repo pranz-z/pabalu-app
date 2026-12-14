@@ -1,4 +1,4 @@
-import type { Feature, Page, ProjectFacts } from '../shared/index.js'
+import { isMobile, type Feature, type Page, type ProjectFacts } from '../shared/index.js'
 import { noLabels, systemView, type SystemLabels } from '../shared/system.js'
 import { featureName } from './index.js'
 
@@ -15,6 +15,8 @@ export interface FlowOutside { id: string; label: string; kind: 'fetch' | 'files
 export interface PageFlow {
   page: Page; area: string; entries: FlowEntry[]; stores: FlowStore[]; arrows: FlowArrow[]; outside: FlowOutside[]
   unknowns: number; grouped: boolean
+  /** React Native: a screen, and the screens it can open. */
+  mobile?: true; opens?: { file: string; route: string }[]
 }
 
 const order: FlowKind[] = ['shown', 'read', 'mayShow', 'saves', 'maySave']
@@ -38,7 +40,7 @@ export function pageFlow(facts: ProjectFacts, file: string, labels: SystemLabels
 
   const uses: { table: string; kind: FlowKind; feature: Feature }[] = []
   for (const feature of features) {
-    for (const table of feature.reads) uses.push({ table, kind: feature.kind ? 'shown' : 'read', feature })
+    for (const table of feature.reads) uses.push({ table, kind: feature.kind && feature.kind !== 'screen-action' ? 'shown' : 'read', feature })
     for (const table of feature.mayRead ?? []) if (!feature.reads.includes(table)) uses.push({ table, kind: 'mayShow', feature })
     for (const write of feature.writes) uses.push({ table: write.model, kind: write.via ? 'maySave' : 'saves', feature })
   }
@@ -81,9 +83,14 @@ export function pageFlow(facts: ProjectFacts, file: string, labels: SystemLabels
     }
   }
 
+  const targets = new Set([...page.opens ?? [], ...features.flatMap(feature => feature.opens ?? [])].map(item => item.to))
+  const opens = facts.pages.filter(item => item !== page && item.route.split(', ').some(route => targets.has(route)))
+    .map(item => ({ file: item.file, route: item.route }))
+
   return {
     page, area, grouped, stores,
-    entries: features.filter(feature => !feature.kind).map(feature => ({ featureId: feature.id, name: featureName(feature) })),
+    ...(isMobile(facts) && { mobile: true as const, opens }),
+    entries: features.filter(feature => !feature.kind || feature.kind === 'screen-action').map(feature => ({ featureId: feature.id, name: featureName(feature) })),
     arrows: [...arrows.values()].sort((a, b) => a.store.localeCompare(b.store) || order.indexOf(a.kind) - order.indexOf(b.kind) || a.label.localeCompare(b.label)),
     outside: [...outside.values()].sort((a, b) => a.label.localeCompare(b.label)),
     unknowns: features.reduce((total, feature) => total + feature.unknowns.length, 0),
