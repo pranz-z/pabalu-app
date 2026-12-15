@@ -82,6 +82,17 @@ async function checkLanding(page, url, holdMeasurements) {
     assert.equal((await workspace).status(), 200)
     await page.getByText('No decisions for this symbol.').waitFor()
     assert.deepEqual(await drawn(), Array(6).fill(true))
+    // The first fit keeps every box clear of the zoom bar in the canvas corner.
+    await page.waitForTimeout(400)
+    const covered = await canvas.evaluate(section => {
+      const bar = section.querySelector('.react-flow__controls')?.getBoundingClientRect()
+      if (!bar) return ['no zoom bar']
+      return [...section.querySelectorAll('.react-flow__node')].filter(node => {
+        const box = node.getBoundingClientRect()
+        return box.left < bar.right && box.right > bar.left && box.top < bar.bottom && box.bottom > bar.top
+      }).map(node => node.textContent.trim().slice(0, 40))
+    })
+    assert.deepEqual(covered, [], 'boxes under the zoom bar')
     if (holdMeasurements) await page.evaluate(() => window.releaseCardMeasurements())
   } finally {
     releaseWorkspace()

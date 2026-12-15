@@ -203,7 +203,8 @@ export function Canvas({ graph, onSelect, selected, label, onConnect, onMove, ed
     automatic.current = graph.initial(viewport.clientWidth, viewport.clientHeight)
     if (fitFlow) {
       const bounds = getNodesBounds(graph.nodes)
-      const zoom = Math.max(0.25, Math.min(1, (viewport.clientWidth - 60) / Math.max(1, bounds.width), (viewport.clientHeight - 40) / Math.max(1, bounds.height)))
+      // 16px above the boxes and 56px below them, the same room Fit leaves for the zoom bar in the corner.
+      const zoom = Math.max(0.25, Math.min(1, (viewport.clientWidth - 60) / Math.max(1, bounds.width), (viewport.clientHeight - 72) / Math.max(1, bounds.height)))
       automatic.current = { x: (viewport.clientWidth - bounds.width * zoom) / 2 - bounds.x * zoom, y: 16 - bounds.y * zoom, zoom }
     }
     void instance.setViewport(automatic.current)
