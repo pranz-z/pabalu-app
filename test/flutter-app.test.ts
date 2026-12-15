@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { scanProject } from '../src/engine/index.js'
 import { fixture } from './fixture.js'
-import { autoRouteApp, goRouterApp, navigatorApp } from './flutter-fixtures.js'
+import { autoRouteApp, goRouterApp, navigatorApp, quirkApp } from './flutter-fixtures.js'
 
 const scan = (files: Record<string, string>) => scanProject(fixture(files), undefined, false, { workers: 1 })
 type Facts = Awaited<ReturnType<typeof scan>>
@@ -93,4 +93,19 @@ test('auto_route: route classes, Dio, a phone store and a route held in a variab
       '_logout': { ...none, opens: ['/'], outside: [phone('SharedPreferences')] },
     },
   })
+})
+
+test('quirks: generic builders, long closures, same-named classes, getters, run-time paths and bad syntax', async () => {
+  const facts = await scan(quirkApp)
+  const s = summary(facts)
+  // A generic builder (FutureBuilder<int>(future: ...)) loads its data, the getter-held Firestore client resolves.
+  expect(s.features['AScreen loads']).toEqual({ ...none, reads: ['items'] })
+  // The A body is not mixed up with the B body of the same name, and a closure ending in another method is not that method.
+  expect(s.features['Press Rename']).toEqual({ ...none, writes: ['items'] })
+  // A query held in a variable that two branches fill is not guessed.
+  expect(s.features['Press Search']).toEqual({ ...none, unknowns: ['firestore.target'] })
+  // Code the Dart reader cannot read is said so (a note with its place), never drawn as if it were read.
+  expect(facts.diagnostics.map(item => item.file + ':' + item.line)).toContain('lib/broken.dart:4')
+  expect(facts.features.map(feature => feature.name)).not.toContain('Press Go')
+  expect(facts.pages.map(page => page.route).sort()).toEqual(['/, /a', '/b'])
 })

@@ -273,3 +273,90 @@ export const autoRouteApp: Record<string, string> = {
     '  Widget build(BuildContext context) => TextButton(onPressed: _logout, child: const Text("Out"));',
     '}'),
 }
+
+/** Shapes that broke on real apps: generic builders, long closures, same-named classes, getters, run-time paths and bad syntax. */
+export const quirkApp: Record<string, string> = {
+  'pubspec.yaml': 'name: quirk\ndependencies:\n  flutter:\n    sdk: flutter\n  cloud_firestore: ^4.0.0\n',
+  'lib/main.dart': `import 'package:flutter/material.dart';
+import 'package:quirk/a/a_screen.dart';
+import 'package:quirk/b/b_screen.dart';
+import 'package:quirk/broken.dart';
+
+void main() => runApp(MaterialApp(routes: {'/a': (c) => AScreen(), '/b': (c) => BScreen(), '/x': (c) => BrokenScreen()}, home: AScreen()));
+`,
+  'lib/db.dart': `import 'package:cloud_firestore/cloud_firestore.dart';
+
+class Db {
+  static const String items = 'items';
+  FirebaseFirestore _store;
+  FirebaseFirestore get firestore {
+    if (_store == null) { _store = FirebaseFirestore.instance; }
+    return _store;
+  }
+
+  Future<int> count(String id) async {
+    final snapshot = await firestore.collection(items).doc(id).get();
+    return 1;
+  }
+
+  Future<void> rename(String id) async {
+    await firestore.collection(items).doc(id).update({'a': 1});
+  }
+
+  Future<void> search(bool mine, String text) async {
+    Query query;
+    if (mine) { query = firestore.collection('mine'); } else { query = firestore.collection('all'); }
+    await query.get();
+  }
+}
+`,
+  'lib/a/a_screen.dart': `import 'package:flutter/material.dart';
+import 'package:quirk/db.dart';
+import 'body.dart';
+
+class AScreen extends StatelessWidget {
+  Widget build(BuildContext context) {
+    return FutureBuilder<int>(future: Db().count('x'), builder: (c, s) => Body());
+  }
+}
+`,
+  'lib/a/body.dart': `import 'package:flutter/material.dart';
+import 'package:quirk/db.dart';
+
+class Body extends StatelessWidget {
+  Future<void> refresh() async {}
+  Widget build(BuildContext context) {
+    return FlatButton(onPressed: () async {
+      String label = 'a';
+      await Db().rename('x');
+      await refresh();
+    }, child: Text('Rename'));
+  }
+}
+`,
+  'lib/b/b_screen.dart': `import 'package:flutter/material.dart';
+import 'body.dart';
+
+class BScreen extends StatelessWidget {
+  Widget build(BuildContext context) => Scaffold(body: Body());
+}
+`,
+  'lib/b/body.dart': `import 'package:flutter/material.dart';
+import 'package:quirk/db.dart';
+
+class Body extends StatelessWidget {
+  Widget build(BuildContext context) {
+    return FlatButton(onPressed: () => Db().search(true, 'q'), child: Text('Search'));
+  }
+}
+`,
+  'lib/broken.dart': `import 'package:flutter/material.dart';
+import 'package:quirk/db.dart';
+
+class BrokenScreen extends StatelessWidget {
+  Widget build(BuildContext context) {
+    return FlatButton(onPressed: () { Db().rename('x'); var = = ; }, child: Text('Go'));
+  }
+}
+`,
+}

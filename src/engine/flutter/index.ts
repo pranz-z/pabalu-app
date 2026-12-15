@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { CauseCode } from '../../shared/causes.js'
 import type { Diagnostic, Feature, FlowNode, Link, Model, Page, Write } from '../../shared/index.js'
-import { lineage, parseProject, usesPackage, type Cls, type DartFile, type Fn, type Param, type Project } from './model.js'
+import { classNamed, functionNamed, lineage, parseProject, usesPackage, variableNamed, type Cls, type DartFile, type Fn, type Param, type Project } from './model.js'
 import { dartParser, named, type DartNode } from './parse.js'
 import { chainOf, chainsInList, firstError, lineOf, stringOf, type Arg, type Chain } from './syntax.js'
 
@@ -18,12 +18,15 @@ const verbs = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'request
 const filters = new Set(['where', 'orderBy', 'limit', 'limitToLast', 'startAt', 'startAfter', 'endAt', 'endBefore', 'withConverter'])
 const stateBase = /^(?:Bloc|Cubit|ChangeNotifier|ValueNotifier|StateNotifier|Notifier|AsyncNotifier|GetxController|Store|ViewModel|BaseViewModel)$/
 const widgetBase = /Widget$/
+const tapName = /^(?:on[A-Z]\w*|confirmDismiss)$/
+/** A project widget can name its tap handler anything: `press`, `submitCallback`. */
+const callbackName = /^(?:press|tap|click|action|callback|handler|submit|\w+(?:Callback|Pressed|Press|Tapped|Tap|Handler))$/
 const generated = /\.(?:g|freezed|gr|config|mocks)\.dart$/
 const phone = (name: string) => `Keeps data on this phone (${name}), which Pabalu doesn't follow`
 const server = (name: string) => `Uses ${name} to call another server, which Pabalu doesn't follow`
 
 type Val =
-  | { t: 'fs' } | { t: 'ref'; path: string[]; doc: boolean } | { t: 'sb' } | { t: 'from'; table: string; wrote?: boolean }
+  | { t: 'fs' } | { t: 'ref'; path?: string[]; doc: boolean } | { t: 'opaque'; name: string } | { t: 'sb' } | { t: 'from'; table: string; wrote?: boolean }
   | { t: 'prefs' } | { t: 'dio' } | { t: 'http' } | { t: 'nav'; bound?: boolean } | { t: 'go' } | { t: 'auto' } | { t: 'context' }
   | { t: 'state' } | { t: 'obj'; cls: Cls } | { t: 'future' }
 
@@ -76,7 +79,7 @@ export async function readFlutter(files: ReadonlyMap<string, string>, diagnostic
       const broken = firstError(tree.rootNode)
       if (broken) diagnostics.push({ file: path, line: lineOf(broken), message: "Dart code Pabalu can't read here, so what it does isn't shown" })
     }
-    return read(parseProject(sources), diagnostics)
+    return read(parseProject(sources, /^name:\s*([\w.-]+)/m.exec(files.get('pubspec.yaml') ?? '')?.[1]), diagnostics)
   } finally {
     for (const tree of trees) tree.delete()
   }
@@ -87,9 +90,9 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
   const models = new Map<string, Model>()
 
   // ----- Names, classes and the value a name stands for -----
-  const isWidget = (cls: Cls | undefined) => !!cls && lineage(project, cls).some(item => item.superName && widgetBase.test(item.superName) && !project.classes.has(item.superName))
+  const isWidget = (cls: Cls | undefined) => !!cls && lineage(project, cls).some(item => item.superName && widgetBase.test(item.superName) && !classNamed(project, item.superName, item.source))
   const isState = (cls: Cls) => lineage(project, cls).some(item => item.superName && stateBase.test(item.superName))
-  const widgetClass = (name: string | undefined) => { const found = name ? project.classes.get(name) : undefined; return isWidget(found) ? found : undefined }
+  const widgetClass = (name: string | undefined, source: DartFile) => { const found = name ? classNamed(project, name, source) : undefined; return isWidget(found) ? found : undefined }
   const methodOf = (cls: Cls | undefined, name: string): Fn | undefined => { for (const item of lineage(project, cls)) { const found = item.methods.get(name); if (found) return found } }
   const fieldOf = (cls: Cls | undefined, name: string) => { for (const item of lineage(project, cls)) { const found = item.fields.get(name); if (found) return found } }
 
@@ -100,12 +103,12 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
     if (!chain || !chain.name) return
     const members = chain.steps.filter(step => step.kind === 'member')
     if (chain.steps.some(step => step.kind !== 'member')) return
-    const holder = members.length === 1 ? project.classes.get(chain.name) : members.length === 0 ? scope.cls : undefined
-    const field = holder ? fieldOf(holder, members.length === 1 ? members[0].name : chain.name) : members.length === 0 ? project.variables.get(chain.name) : undefined
+    const holder = members.length === 1 ? classNamed(project, chain.name, scope.source) : members.length === 0 ? scope.cls : undefined
+    const field = holder ? fieldOf(holder, members.length === 1 ? members[0].name : chain.name) : members.length === 0 ? variableNamed(project, chain.name, scope.source) : undefined
     return field?.init.length ? constString(field.init, { ...scope, cls: field.cls ?? scope.cls }, depth + 1) : undefined
   }
 
-  const mapType = (type: string | undefined): Val | undefined => {
+  const mapType = (type: string | undefined, source: DartFile): Val | undefined => {
     switch (type) {
       case 'FirebaseFirestore': return { t: 'fs' }
       case 'SupabaseClient': return { t: 'sb' }
@@ -113,9 +116,12 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
       case 'Dio': return { t: 'dio' }
       case 'GoRouter': return { t: 'go' }
       case 'BuildContext': return { t: 'context' }
+      case 'CollectionReference': case 'Query': return { t: 'ref', doc: false }
+      case 'DocumentReference': return { t: 'ref', doc: true }
+      case 'FirebaseStorage': case 'FirebaseDatabase': case 'FirebaseFunctions': return { t: 'opaque', name: type }
       case 'StackRouter': case 'RootStackRouter': case 'TabsRouter': case 'RoutingController': return { t: 'auto' }
       default: {
-        const cls = type ? project.classes.get(type) : undefined
+        const cls = type ? classNamed(project, type, source) : undefined
         if (cls && lineage(project, cls).some(item => item.superName === 'RootStackRouter' || item.superName === 'StackRouter')) return { t: 'auto' }
         if (cls) return { t: 'obj', cls }
         return type && /(?:Bloc|Cubit)$/.test(type) ? { t: 'state' } : undefined
@@ -137,14 +143,30 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
     return found
   }
 
+  /** What a getter gives back, when every return agrees. */
+  function returned(fn: Fn, depth: number): Val | undefined {
+    if (depth > 6) return
+    const scope: Scope = { cls: fn.cls, source: fn.source, nodes: fn.body, params: fn.params }
+    const chains = fn.body[0]?.type === 'block'
+      ? fn.body[0].descendantsOfType('return_statement').flatMap(item => { const chain = item && chainOf(named(item)); return chain ? [chain] : [] })
+      : [chainOf(fn.body)].flatMap(chain => chain ? [chain] : [])
+    const values = chains.map(chain => interpret(chain, scope, undefined, depth + 1))
+    const [first] = values
+    return first && values.every(item => item?.t === first.t && (item.t !== 'obj' || (first.t === 'obj' && item.cls === first.cls))) ? first : undefined
+  }
+
   function valueOfName(name: string, scope: Scope, before: number, depth: number): Val | undefined {
     if (depth > 6) return
     const local = localDefinitions(scope, name, before).at(-1)
     const param = scope.params.find(item => item.name === name)
-    const field = local || param ? undefined : fieldOf(scope.cls, name) ?? project.variables.get(name)
+    const field = local || param ? undefined : fieldOf(scope.cls, name) ?? variableNamed(project, name, scope.source)
     const found = local ?? param ?? field
-    if (!found) return /^_?(?:context|ctx)$/.test(name) ? { t: 'context' } : undefined
-    const typed = mapType(found.type)
+    if (!found) {
+      const getter = methodOf(scope.cls, name)
+      if (getter && !getter.params.length) return returned(getter, depth)
+      return /^_?(?:context|ctx)$/.test(name) ? { t: 'context' } : undefined
+    }
+    const typed = mapType(found.type, scope.source)
     if (typed) return typed
     const init = 'init' in found ? found.init : []
     const chain = chainOf(init)
@@ -155,49 +177,59 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
   }
 
   // ----- Where screens are: registrations of routes -----
-  const routesOf = new Map<string, Set<string>>()
-  const namedRoutes = new Map<string, string>()
+  const routesOf = new Map<Cls, Set<string>>()
+  const namedRoutes = new Map<string, Cls>()
   const goNames = new Map<string, string>()
   const goPaths = new Set<string>()
   const autoNames = new Map<string, Cls | null>()
-  const addRoute = (name: string | undefined, route?: string) => {
-    const cls = widgetClass(name)
+  const addRoute = (cls: Cls | undefined, route?: string) => {
     if (!cls) return
-    const set = routesOf.get(cls.name) ?? routesOf.set(cls.name, new Set()).get(cls.name)!
+    const set = routesOf.get(cls) ?? routesOf.set(cls, new Set()).get(cls)!
     if (route) set.add(route)
   }
-  const targetOfClass = (name: string) => [...routesOf.get(name) ?? []].sort()[0] ?? name
+  const targetOfClass = (cls: Cls) => [...routesOf.get(cls) ?? []].sort()[0] ?? cls.name
 
   /** The first project widget a piece of code builds. */
-  function widgetIn(nodes: readonly DartNode[]): string | undefined {
-    let found: string | undefined
-    chainsInList(nodes, chain => { if (!found && chain.name && widgetClass(chain.name)) found = chain.name })
+  function widgetIn(nodes: readonly DartNode[], source: DartFile): Cls | undefined {
+    let found: Cls | undefined
+    chainsInList(nodes, chain => { if (!found && chain.name) found = widgetClass(chain.name, source) })
     return found
   }
 
   const units: { nodes: readonly DartNode[]; scope: Scope }[] = []
-  for (const cls of project.classes.values()) {
+  for (const cls of project.all) {
     for (const method of cls.methods.values()) units.push({ nodes: method.body, scope: { cls, source: method.source, nodes: method.body, params: method.params } })
     for (const field of cls.fields.values()) units.push({ nodes: field.init, scope: { cls, source: cls.source, nodes: field.init, params: [] } })
   }
-  for (const fn of project.functions.values()) units.push({ nodes: fn.body, scope: { source: fn.source, nodes: fn.body, params: fn.params } })
-  for (const field of project.variables.values()) {
+  for (const fn of [...project.functions.values()].flat()) units.push({ nodes: fn.body, scope: { source: fn.source, nodes: fn.body, params: fn.params } })
+  for (const field of [...project.variables.values()].flat()) {
     const source = project.files.find(item => item.path === field.file)!
     units.push({ nodes: field.init, scope: { source, nodes: field.init, params: [] } })
   }
 
-  interface Registered { file: string; chain: Chain; scope: Scope; start: number; range?: [number, number]; path?: string; name?: string; cls?: string; page?: string; initial?: boolean }
+  interface Registered { file: string; chain: Chain; scope: Scope; start: number; range?: [number, number]; path?: string; name?: string; cls?: Cls; page?: string; initial?: boolean }
   const goRoutes: Registered[] = []
   const autoRoutes: Registered[] = []
 
-  for (const cls of project.classes.values()) {
+  for (const cls of project.all) {
     if (!cls.annotations.some(item => item.name === 'RoutePage')) continue
-    addRoute(cls.name)
+    addRoute(cls)
     const custom = cls.annotations.find(item => item.name === 'RoutePage')?.args?.text.match(/name:\s*['"](\w+)['"]/)?.[1]
     const base = cls.name.replace(/(?:Page|Screen|View)$/, '')
     for (const name of new Set(custom ? [custom] : [cls.name + 'Route', base + 'Route'])) {
       autoNames.set(name, autoNames.has(name) ? null : cls)
     }
+  }
+
+  /** A map or list written in place, or held by a variable, field or getter. */
+  function literalOf(nodes: readonly DartNode[], scope: Scope, depth = 0): DartNode[] {
+    if (nodes.some(item => item.type === 'set_or_map_literal' || item.type === 'list_literal')) return [...nodes]
+    const chain = chainOf([...nodes])
+    if (!chain?.name || chain.steps.length || depth > 3) return []
+    const field = fieldOf(scope.cls, chain.name) ?? variableNamed(project, chain.name, scope.source)
+    if (field?.init.length) return literalOf(field.init, { ...scope, cls: field.cls ?? scope.cls }, depth + 1)
+    const getter = methodOf(scope.cls, chain.name)
+    return getter ? literalOf(getter.body, { ...scope, cls: getter.cls ?? scope.cls }, depth + 1) : []
   }
 
   const rangeOf = (arg: Arg | undefined): [number, number] | undefined => arg?.nodes.length ? [arg.nodes[0].startIndex, arg.nodes.at(-1)!.endIndex] : undefined
@@ -208,12 +240,12 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
       const where = { file: scope.source.path, chain, scope, start: chain.head.startIndex }
       if (chain.name === 'MaterialApp' || chain.name === 'CupertinoApp') {
         const home = argOf(chain, 'home')
-        if (home) addRoute(widgetIn(home.nodes), '/')
+        if (home) addRoute(widgetIn(home.nodes, scope.source), '/')
         const routes = argOf(chain, 'routes')
-        for (const map of routes?.nodes ?? []) for (const pair of named(map)) {
+        for (const map of literalOf(routes?.nodes ?? [], scope)) for (const pair of named(map)) {
           const { key, value } = fields(pair)
           const route = constString(key, scope)
-          const target = widgetIn(value)
+          const target = widgetIn(value, scope.source)
           if (route !== undefined && target) {
             namedRoutes.set(route, target)
             addRoute(target, route)
@@ -223,14 +255,14 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
         for (const node of generate?.nodes ?? []) for (const item of node.descendantsOfType('switch_statement_case')) {
           const label = named(item).find(child => child.type === 'constant_pattern')
           const route = label && constString(named(label), scope)
-          const target = widgetIn(named(item).filter(child => child !== label))
+          const target = widgetIn(named(item).filter(child => child !== label), scope.source)
           if (route !== undefined && target) { namedRoutes.set(route, target); addRoute(target, route) }
         }
       } else if (routeClasses.has(chain.name)) {
-        addRoute(widgetIn(closureBody((argOf(chain, 'builder') ?? argOf(chain, 'pageBuilder'))?.nodes[0])))
+        addRoute(widgetIn(closureBody((argOf(chain, 'builder') ?? argOf(chain, 'pageBuilder'))?.nodes[0]), scope.source))
       } else if (chain.name === 'GoRoute') {
         const builder = argOf(chain, 'builder') ?? argOf(chain, 'pageBuilder')
-        goRoutes.push({ ...where, range: rangeOf(argOf(chain, 'routes')), path: undefined, cls: widgetIn(closureBody(builder?.nodes[0]).length ? closureBody(builder!.nodes[0]) : builder?.nodes ?? []) })
+        goRoutes.push({ ...where, range: rangeOf(argOf(chain, 'routes')), path: undefined, cls: widgetIn(closureBody(builder?.nodes[0]).length ? closureBody(builder!.nodes[0]) : builder?.nodes ?? [], scope.source) })
       } else if (chain.name === 'AutoRoute') {
         const page = argOf(chain, 'page')
         const route = page && chainOf(page.nodes)?.name
@@ -275,7 +307,7 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
   })
   for (const item of autoRoutes) {
     const cls = item.page ? autoNames.get(item.page) : undefined
-    if (cls) addRoute(cls.name, autoFull(item))
+    if (cls) addRoute(cls, autoFull(item))
     else diagnostics.push({ file: item.file, line: lineOf(item.chain.head), message: "A route is registered in a way Pabalu can't read, so it isn't shown" })
   }
 
@@ -323,12 +355,13 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
       case 'GoRouter': if (first?.name === 'of' || first?.name === 'maybeOf') { val = { t: 'go' }; i = 2 } else if (call(0)) { val = { t: 'go' }; i = 1 } break
       case 'AutoRouter': if (first?.name === 'of' || first?.name === 'maybeOf') { val = { t: 'auto' }; i = 2 } break
       case 'Navigator': val = { t: 'nav' }; break
+      case 'FirebaseStorage': case 'FirebaseDatabase': case 'FirebaseFunctions': if (first?.name === 'instance' || first?.name === 'instanceFor') { val = { t: 'opaque', name: chain.name }; i = 1 } break
       case 'Provider': case 'BlocProvider': case 'RepositoryProvider': case 'ChangeNotifierProvider': case 'Get': case 'GetIt': case 'getIt': case 'sl': case 'locator':
-        if (!project.classes.has(chain.name) && chain.steps.length) { val = { t: 'state' }; i = 0 } break
-      case 'ref': if (!localDefinitions(scope, 'ref', chain.head.startIndex).length) val = { t: 'state' }; break
+        if (!classNamed(project, chain.name, scope.source) && chain.steps.length) { val = { t: 'state' }; i = first?.name === 'of' && call(1) ? 2 : 0 } break
+      case 'ref': if (!localDefinitions(scope, 'ref', chain.head.startIndex).length) { val = { t: 'state' }; i = /^(?:read|watch|listen)$/.test(first?.name ?? '') && call(1) ? 2 : 0 } break
       case 'this': val = scope.cls ? { t: 'obj', cls: scope.cls } : undefined; break
       case 'widget': {
-        const owner = widgetClass(scope.cls?.widgetOf)
+        const owner = scope.cls && widgetClass(scope.cls.widgetOf, scope.cls.source)
         val = owner ? { t: 'obj', cls: owner } : undefined
         break
       }
@@ -340,12 +373,12 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
         const named = valueOfName(chain.name, scope, chain.head.startIndex, depth)
         if (named) val = named
         else if (call(0)) {
-          const fn = methodOf(scope.cls, chain.name) ?? project.functions.get(chain.name)
+          const fn = methodOf(scope.cls, chain.name) ?? functionNamed(project, chain.name, scope.source)
           if (fn) { follow(fn, steps[0].node, run, depth); return }
-          const cls = project.classes.get(chain.name)
+          const cls = classNamed(project, chain.name, scope.source)
           if (cls) { val = { t: 'obj', cls }; i = 1 }
         } else if (first?.kind === 'member') {
-          const cls = project.classes.get(chain.name)
+          const cls = classNamed(project, chain.name, scope.source)
           const fn = cls && call(1) ? methodOf(cls, first.name) : undefined
           if (fn?.node && cls && steps[1]) { follow(fn, steps[1].node, run, depth); return }
         }
@@ -368,7 +401,7 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
       const chainArg = arg && chainOf(arg.nodes)
       if (chainArg && routeClasses.has(chainArg.name)) {
         const builder = argOf(chainArg, 'builder') ?? argOf(chainArg, 'pageBuilder')
-        const target = widgetIn(closureBody(builder?.nodes[0]))
+        const target = widgetIn(closureBody(builder?.nodes[0]), scope.source)
         if (target) return push({ kind: 'opens', to: targetOfClass(target), ...at(node) })
       }
       unknown(node, 'nav.dynamic', "Opens a screen Pabalu can't work out")
@@ -392,7 +425,7 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
       const direct = chainOf(nodes)
       const found = (listed ? items : direct && /Route$/.test(direct.name) ? [direct] : []).filter(item => autoNames.get(item.name) !== undefined)
       if (!found.length || found.some(item => !autoNames.get(item.name))) return unknown(node, 'nav.dynamic', "Opens a screen Pabalu can't work out")
-      for (const item of found) push({ kind: 'opens', to: targetOfClass(autoNames.get(item.name)!.name), ...at(node) })
+      for (const item of found) push({ kind: 'opens', to: targetOfClass(autoNames.get(item.name)!), ...at(node) })
     }
 
     const property = (name: string, node: DartNode) => {
@@ -421,16 +454,17 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
           break
         }
         case 'ref': {
-          const model = val.path.join('/')
+          const model = val.path?.join('/') ?? ''
           const merge = /merge\s*:\s*true|SetOptions\(\s*merge/.test(args.map(item => item.nodes.map(n => n.text).join('')).join(','))
           if (filters.has(method) && !val.doc) break
-          if (method === 'doc' && !val.doc) { val = { t: 'ref', path: val.path, doc: true }; if (args[0] && (constString(args[0].nodes, scope) ?? '').includes('/')) { unknown(step.node, 'firestore.target', "Pabalu can't tell which Firestore collection this uses", true); val = undefined } break }
+          if (method === 'doc' && !val.doc) { val = { t: 'ref', ...(val.path && { path: val.path }), doc: true }; if (args[0] && (constString(args[0].nodes, scope) ?? '').includes('/')) { unknown(step.node, 'firestore.target', "Pabalu can't tell which Firestore collection this uses", true); val = undefined } break }
           if (method === 'collection' && val.doc) {
             const text = args[0] && constString(args[0].nodes, scope)
-            if (text === undefined || text.includes('/') || text.includes('\0')) { unknown(step.node, 'firestore.target', "Pabalu can't tell which Firestore collection this uses", true); val = undefined } else val = { t: 'ref', path: [...val.path, text], doc: false }
+            if (text === undefined || text.includes('/') || text.includes('\0')) { unknown(step.node, 'firestore.target', "Pabalu can't tell which Firestore collection this uses", true); val = undefined } else val = { t: 'ref', ...(val.path && { path: [...val.path, text] }), doc: false }
             break
           }
-          if ((method === 'get' || method === 'snapshots') && model) store('read', model, 'select', step.node, { store: 'firestore' })
+          if (!model && ['get', 'snapshots', 'add', 'set', 'update', 'delete'].includes(method)) unknown(step.node, 'firestore.target', "Pabalu can't tell which Firestore collection this uses", true)
+          else if ((method === 'get' || method === 'snapshots') && model) store('read', model, 'select', step.node, { store: 'firestore' })
           else if (method === 'add' && !val.doc) store('write', model, 'create', step.node, { store: 'firestore' })
           else if (method === 'set' && val.doc) store('write', model, merge ? 'update' : 'upsert', step.node, { store: 'firestore' })
           else if (method === 'update' && val.doc) store('write', model, 'update', step.node, { store: 'firestore' })
@@ -485,6 +519,7 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
           else val = undefined
           break
         }
+        case 'opaque': unknown(step.node, 'flutter.call', `Pabalu doesn't follow ${val.name}`, true); val = undefined; break
         case 'state': unknown(step.node, 'flutter.state', "Calls into a state layer (bloc, provider or riverpod), which Pabalu doesn't follow", true); val = undefined; break
         case 'obj': {
           const fn = methodOf(val.cls, method)
@@ -519,7 +554,7 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
   const pages: Page[] = []
   const features: Feature[] = []
   const made = new Map<DartNode, string>()
-  const destinations = new Set(routesOf.keys())
+  const destinations = new Set<Cls>(routesOf.keys())
 
   function describe(effects: Effect[], name: string, site: { file: string; line: number }, id: string, kind: 'screen-load' | 'screen-action', label: string | undefined) {
     const feature: Feature = { id, name, kind, file: site.file, line: site.line, triggers: kind === 'screen-action' ? [{ file: site.file, line: site.line, kind: 'event', ...(label && { label }) }] : [], reads: [], writes: [], nodes: [], edges: [], unknowns: [] }
@@ -591,25 +626,26 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
 
   const inheritedMethods = (cls: Cls) => lineage(project, cls).flatMap(item => [...item.methods.values()])
 
-  for (const name of [...routesOf.keys()].sort()) {
-    const screen = project.classes.get(name)!
+  for (const screen of [...routesOf.keys()].sort((a, b) => a.name.localeCompare(b.name) || a.file.localeCompare(b.file))) {
+    const name = screen.name
     const classes: Cls[] = []
     const queue = [screen]
     const stop = new Set(destinations)
-    stop.delete(name)
+    stop.delete(screen)
     while (queue.length && classes.length < treeLimit) {
       const cls = queue.shift()!
       if (classes.includes(cls)) continue
       classes.push(cls)
-      const state = project.states.get(cls.name)
+      const state = project.states.get(cls)
       if (state) queue.push(state)
       for (const method of inheritedMethods(cls)) {
         chainsInList(method.body, chain => {
-          const next = chain.name && widgetClass(chain.name)
-          if (next && !stop.has(next.name) && !classes.includes(next)) queue.push(next)
+          const next = chain.name ? widgetClass(chain.name, method.source) : undefined
+          if (next && !stop.has(next) && !classes.includes(next)) queue.push(next)
         })
       }
     }
+    if (process.env.PABALU_FLUTTER_DEBUG) console.log('TREE', name, classes.map(item => item.name + '@' + item.file.split('/').pop()).join(' '))
     const ids: string[] = []
     const loads: { nodes: DartNode[]; scope: Scope }[] = []
     for (const cls of classes) {
@@ -617,11 +653,12 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
         const scope: Scope = { cls: method.cls ?? cls, source: method.source, nodes: method.body, params: method.params }
         if (method.name === 'initState' || method.name === 'didChangeDependencies') loads.push({ nodes: method.body, scope })
         chainsInList(method.body, chain => {
+          const projectCall = !!chain.name && !!classNamed(project, chain.name, method.source)
           for (const step of chain.steps) {
             if (step.kind !== 'call') continue
             for (const arg of step.args) {
               if (arg.name === 'stream' || arg.name === 'future') loads.push({ nodes: arg.nodes, scope })
-              if (!arg.name || !/^on[A-Z]\w*$/.test(arg.name) || /^(?:onGenerateRoute|onUnknownRoute|onGenerateInitialRoutes)$/.test(arg.name)) continue
+              if (!arg.name || !(tapName.test(arg.name) || (projectCall && callbackName.test(arg.name))) || /^(?:onGenerateRoute|onUnknownRoute|onGenerateInitialRoutes)$/.test(arg.name)) continue
               const handler = handlerOf(arg, scope, cls)
               if (!handler) continue
               const shownLabel = label(chain)
@@ -646,7 +683,7 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
     }
     const visible = new Set(features.map(feature => feature.id))
     pages.push({
-      file: screen.file, line: screen.line, route: [...routesOf.get(name)!].sort().join(', ') || name,
+      file: screen.file, line: screen.line, route: [...routesOf.get(screen)!].sort().join(', ') || name,
       featureIds: [...new Set(ids)].filter(id => visible.has(id)),
     })
   }
@@ -658,18 +695,18 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
     if (node.type === 'function_expression') {
       const body = closureBody(node)
       const params = node.childForFieldName('parameters')?.descendantsOfType('formal_parameter').map(item => ({ name: named(item).filter(child => child.type === 'identifier').at(-1)?.text ?? '', type: named(item).find(child => child.type === 'type_identifier')?.text })) ?? []
-      const inner = body.length === 1 && body[0].type === 'block' ? named(body[0]).filter(child => child.type === 'expression_statement') : body
-      const only = inner.length === 1 && inner[0].type === 'expression_statement' ? named(inner[0]) : inner
-      const chain = chainOf([...only])
-      const call = chain && chain.steps.length === 1 && chain.steps[0].kind === 'call' ? methodOf(scope.cls ?? cls, chain.name) ?? project.functions.get(chain.name) : undefined
+      const inner = body.length === 1 && body[0].type === 'block' ? named(body[0]) : body
+      const single = inner.length === 1 && inner[0].type === 'expression_statement'
+      const chain = single ? chainOf([...named(inner[0])]) : !body.some(item => item.type === 'block') ? chainOf([...body]) : undefined
+      const call = chain && chain.steps.length === 1 && chain.steps[0].kind === 'call' ? methodOf(scope.cls ?? cls, chain.name) ?? functionNamed(project, chain.name, scope.source) : undefined
       if (call) return { key: call.node, name: call.name, nodes: call.body, scope: { cls: call.cls, source: call.source, nodes: call.body, params: call.params }, site: call.node, line: call.line }
       return { key: node, name: '', nodes: body, scope: { ...scope, nodes: [...scope.nodes, ...body], params: [...scope.params, ...params] }, site: node, line: lineOf(node) }
     }
     const chain = chainOf(arg.nodes)
     if (!chain) return
     let fn: Fn | undefined
-    if (arg.nodes.length === 1 && node.type === 'identifier') fn = methodOf(scope.cls ?? cls, node.text) ?? project.functions.get(node.text)
-    else if (chain.steps.length === 1 && chain.steps[0].kind === 'member' && (chain.name === 'this' || chain.name === 'widget')) fn = methodOf(chain.name === 'widget' ? widgetClass(scope.cls?.widgetOf) : scope.cls ?? cls, chain.steps[0].name)
+    if (arg.nodes.length === 1 && node.type === 'identifier') fn = methodOf(scope.cls ?? cls, node.text) ?? functionNamed(project, node.text, scope.source)
+    else if (chain.steps.length === 1 && chain.steps[0].kind === 'member' && (chain.name === 'this' || chain.name === 'widget')) fn = methodOf(chain.name === 'widget' ? (scope.cls && widgetClass(scope.cls.widgetOf, scope.cls.source)) : scope.cls ?? cls, chain.steps[0].name)
     if (!fn) return
     return { key: fn.node, name: fn.name, nodes: fn.body, scope: { cls: fn.cls, source: fn.source, nodes: fn.body, params: fn.params }, site: fn.node, line: fn.line }
   }

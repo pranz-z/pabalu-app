@@ -57,10 +57,32 @@ function make(group: DartNode[]): Chain {
   return { head, name, steps, nodes: group }
 }
 
+/**
+ * tree-sitter-dart reads `Name<Type>(label: value)` as `Name < Type > (record)`.
+ * That is how `FutureBuilder<int>(future: x)` comes out, so the shape is read back as the call it is.
+ */
+function genericCall(node: DartNode): Chain | undefined {
+  if (node.type !== 'relational_expression') return
+  const [left, operator, right] = node.children
+  if (left?.type !== 'relational_expression' || operator?.text !== '>' || !right) return
+  const [name, open, type] = left.children
+  if (name?.type !== 'identifier' || open?.text !== '<' || !type) return
+  let args: Arg[]
+  if (right.type === 'record_literal') {
+    args = named(right).filter(item => item.type === 'record_field').map(item => {
+      const [first, ...rest] = named(item)
+      return first?.type === 'label' ? { name: first.text.replace(/:$/, ''), nodes: rest } : { nodes: named(item) }
+    })
+  } else if (right.type === 'parenthesized_expression') args = [{ nodes: named(right) }]
+  else return
+  return { head: node, name: name.text, steps: [{ kind: 'call', name: '', args, typeArgs: type.text, node: right }], nodes: [node] }
+}
+
 /** The chain an expression is, through awaits and parentheses. */
 export function chainOf(nodes: DartNode[]): Chain | undefined {
   if (!nodes.length) return
   if (nodes.length === 1 && wrappers.has(nodes[0].type)) return chainOf(named(nodes[0]))
+  if (nodes.length === 1) { const generic = genericCall(nodes[0]); if (generic) return generic }
   const [head, ...rest] = nodes
   if (head.type === 'selector' || rest.some(item => !selectorLike.has(item.type))) return
   return make(nodes)
@@ -73,7 +95,9 @@ export function chainsInList(kids: readonly DartNode[], each: (chain: Chain) => 
       let j = i + 1
       while (j < nodes.length && selectorLike.has(nodes[j].type)) j++
       const special = nodes[i].type === 'const_object_expression' || nodes[i].type === 'new_expression'
-      if (j - i > 1 || special) each(make(nodes.slice(i, j)))
+      const generic = genericCall(nodes[i])
+      if (generic) each(generic)
+      else if (j - i > 1 || special) each(make(nodes.slice(i, j)))
       for (let k = i; k < j; k++) visit(named(nodes[k]))
       i = j
     }
