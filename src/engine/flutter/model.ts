@@ -5,7 +5,7 @@ export interface Import { module: string; alias?: string; exported?: boolean }
 export interface Field { name: string; type?: string; init: DartNode[]; cls?: Cls; file: string; line: number }
 export interface Param { name: string; type?: string }
 /** A function, method, getter or closure. `body` holds the nodes that make up what it does. */
-export interface Fn { name: string; cls?: Cls; file: string; line: number; node: DartNode; body: DartNode[]; params: Param[]; source: DartFile }
+export interface Fn { getter?: true; name: string; cls?: Cls; file: string; line: number; node: DartNode; body: DartNode[]; params: Param[]; source: DartFile }
 export interface Cls {
   name: string; file: string; line: number; node: DartNode; source: DartFile
   superName?: string; widgetOf?: string; annotations: { name: string; args: DartNode | null }[]
@@ -117,7 +117,7 @@ function readClass(node: DartNode, source: DartFile): Cls | undefined {
       const method = signature?.childForFieldName('name')?.text
       const bodyNode = kids[i + 1]
       if (method && bodyNode?.type === 'function_body') {
-        cls.methods.set(method, { name: method, cls, file: source.path, line: lineOf(item), node: bodyNode, body: named(bodyNode), params: paramsOf(named(signature!).find(c => c.type === 'formal_parameter_list')), source })
+        cls.methods.set(method, { ...(signature?.type === 'getter_signature' && { getter: true as const }), name: method, cls, file: source.path, line: lineOf(item), node: bodyNode, body: named(bodyNode), params: paramsOf(named(signature!).find(c => c.type === 'formal_parameter_list')), source })
       }
     }
   }

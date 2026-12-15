@@ -431,7 +431,15 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
     const property = (name: string, node: DartNode) => {
       if (val?.t === 'sb' && /^(?:auth|storage|functions|realtime|rest)$/.test(name)) { unknown(node, 'supabase.query', `Pabalu doesn't follow Supabase ${name}`, true); val = undefined }
       else if (val?.t === 'context' && /^(?:router|tabsRouter|stackRouter)$/.test(name) && imports('auto_route')) val = { t: 'auto' }
-      else if (val?.t === 'obj') val = valueOfName(name, { cls: val.cls, source: val.cls.source, nodes: [], params: [] }, 0, depth + 1)
+      else if (val?.t === 'obj') {
+        const getter = methodOf(val.cls, name)
+        if (getter?.getter && getter.body.some(item => item.type === 'block') && !val.cls.fields.has(name)) {
+          // A getter that does work (a database read held in a getter) runs where it is used.
+          const result = valueOfName(name, { cls: val.cls, source: val.cls.source, nodes: [], params: [] }, 0, depth + 1)
+          if (!result) { follow(getter, node, run, depth); val = { t: 'future' }; return }
+          val = result
+        } else val = valueOfName(name, { cls: val.cls, source: val.cls.source, nodes: [], params: [] }, 0, depth + 1)
+      }
     }
 
     for (; i < steps.length && val; i++) {
@@ -454,7 +462,7 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
           break
         }
         case 'ref': {
-          const model = val.path?.join('/') ?? ''
+          const model: string = val.path?.join('/') ?? ''
           const merge = /merge\s*:\s*true|SetOptions\(\s*merge/.test(args.map(item => item.nodes.map(n => n.text).join('')).join(','))
           if (filters.has(method) && !val.doc) break
           if (method === 'doc' && !val.doc) { val = { t: 'ref', ...(val.path && { path: val.path }), doc: true }; if (args[0] && (constString(args[0].nodes, scope) ?? '').includes('/')) { unknown(step.node, 'firestore.target', "Pabalu can't tell which Firestore collection this uses", true); val = undefined } break }
@@ -470,7 +478,7 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
           else if (method === 'update' && val.doc) store('write', model, 'update', step.node, { store: 'firestore' })
           else if (method === 'delete' && val.doc) store('write', model, 'delete', step.node, { store: 'firestore' })
           else unknown(step.node, 'firestore.call', `Pabalu doesn't follow Firestore ${method}`, true)
-          val = { t: 'future' }
+          val = method === 'add' && !val.doc && model ? { t: 'ref', ...(val.path && { path: val.path }), doc: true } : { t: 'future' }
           break
         }
         case 'sb': {
@@ -655,6 +663,11 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
       for (const method of inheritedMethods(cls)) {
         const scope: Scope = { cls: method.cls ?? cls, source: method.source, nodes: method.body, params: method.params }
         if (method.name === 'initState' || method.name === 'didChangeDependencies') loads.push({ nodes: method.body, scope })
+        // Statements written straight in build() run on every build, so they load data the screen shows.
+        if (method.name === 'build' && method.body.length === 1 && method.body[0].type === 'block') {
+          const direct = named(method.body[0]).filter(item => item.type === 'expression_statement')
+          if (direct.length) loads.push({ nodes: direct, scope })
+        }
         chainsInList(method.body, chain => {
           const projectCall = !!chain.name && !!classNamed(project, chain.name, method.source)
           for (const step of chain.steps) {
@@ -662,10 +675,16 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
             for (const arg of step.args) {
               if (arg.name === 'stream' || arg.name === 'future') loads.push({ nodes: arg.nodes, scope })
               if (!arg.name || !(tapName.test(arg.name) || (projectCall && callbackName.test(arg.name))) || /^(?:onGenerateRoute|onUnknownRoute|onGenerateInitialRoutes)$/.test(arg.name)) continue
-              const handler = handlerOf(arg, scope, cls)
-              if (!handler) continue
-              const shownLabel = label(chain)
-              ids.push(record(handler.nodes, handler.scope, handler.name || (shownLabel ? 'Press ' + shownLabel : `${arg.name} on line ${handler.line}`), handler.site, handler.line, handler.scope.source, 'screen-action', shownLabel, handler.key))
+              // `cond ? onA : onB` hands over either function, so each branch is a tap of its own.
+              const branches = arg.nodes.length === 1 && arg.nodes[0].type === 'conditional_expression'
+                ? [arg.nodes[0].childForFieldName('consequence'), arg.nodes[0].childForFieldName('alternative')].filter((item): item is DartNode => !!item).map(item => ({ ...arg, nodes: [item] }))
+                : [arg]
+              for (const branch of branches) {
+                const handler = handlerOf(branch, scope, cls)
+                if (!handler) continue
+                const shownLabel = label(chain)
+                ids.push(record(handler.nodes, handler.scope, handler.name || (shownLabel ? 'Press ' + shownLabel : `${arg.name} on line ${handler.line}`), handler.site, handler.line, handler.scope.source, 'screen-action', shownLabel, handler.key))
+              }
             }
           }
         })
