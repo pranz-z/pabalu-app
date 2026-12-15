@@ -386,6 +386,9 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
     }
     if (!val) {
       // A receiver Pabalu can't read, calling something that moves or reaches data.
+      for (let n = 0; n < steps.length - 2; n++) {
+        if (imports('cloud_firestore') && steps[n].name === 'reference' && steps[n + 1].kind === 'member' && /^(?:set|update|delete)$/.test(steps[n + 1].name) && steps[n + 2].kind === 'call') { unknown(steps[n].node, 'flutter.call', "Writes to Firestore through an object Pabalu can't read", true); return }
+      }
       for (let n = 0; n < steps.length - 1; n++) {
         if (steps[n].kind !== 'member' || steps[n + 1].kind !== 'call') continue
         const method = steps[n].name
