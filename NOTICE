@@ -12,3 +12,8 @@ Their license texts are in licenses/libpg-query.txt.
 
 Pabalu depends on yaml (ISC, Copyright Eemeli Aro), which reads GitHub Actions workflow files.
 Its license text is in licenses/yaml.txt.
+
+Pabalu depends on web-tree-sitter (MIT, Copyright (c) 2018 Max Brunsfeld), which reads Dart files.
+Its license text is in licenses/web-tree-sitter.txt.
+Pabalu ships a build of the tree-sitter-dart grammar (MIT, Copyright (c) 2020-2022 UserNobody14 and others), taken from the tree-sitter-wasms 0.1.13 package.
+Its license text is in licenses/tree-sitter-dart.txt.

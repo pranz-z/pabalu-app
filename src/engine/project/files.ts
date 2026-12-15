@@ -3,6 +3,7 @@ import { constants } from 'node:fs'
 import { isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import ignore, { type Ignore } from 'ignore'
 import type { Diagnostic } from '../../shared/index.js'
+import { flutterSource } from '../flutter/index.js'
 import { laravelSource } from '../laravel/index.js'
 import { postgresMigration, supabaseSql } from '../supabase/files.js'
 import { sqlMigration } from '../sqlmigrations/index.js'
@@ -30,7 +31,7 @@ function firestoreSetup(text: string, folder: string): string[] | undefined {
   }
 }
 
-const skip = new Set(['.git', 'node_modules', '.next', '.output', '.nuxt', '.turbo', '.vercel', '.pabalu', 'dist', 'build', 'out', 'coverage'])
+const skip = new Set(['.dart_tool', '.git', 'node_modules', '.next', '.output', '.nuxt', '.turbo', '.vercel', '.pabalu', 'dist', 'build', 'out', 'coverage'])
 
 export function inside(root: string, target: string) {
   const path = relative(root, target)
@@ -148,7 +149,7 @@ export async function discover(root: string, diagnostics: Diagnostic[], fixedRoo
             named.push(...paths)
           } else if (others.length < unparsedLimit) others.push(path)
         }
-        else if (entry.isFile() && (sourceExtension.test(path) || path.endsWith('.prisma') || supabaseSql(path) || postgresMigration.test(path) || (sqlMigration.test(path) && !/^(?:supabase|prisma|drizzle)\//i.test(path)) || /(?:^|\/)supabase\/migrations\/[^/]+\.sql$/i.test(path) || path === 'tsconfig.json' || path === 'jsconfig.json' || path === 'package.json' || path === 'composer.json' || laravelSource.test(path))) {
+        else if (entry.isFile() && (sourceExtension.test(path) || path.endsWith('.prisma') || supabaseSql(path) || postgresMigration.test(path) || (sqlMigration.test(path) && !/^(?:supabase|prisma|drizzle)\//i.test(path)) || /(?:^|\/)supabase\/migrations\/[^/]+\.sql$/i.test(path) || path === 'tsconfig.json' || path === 'jsconfig.json' || path === 'package.json' || path === 'composer.json' || path === 'pubspec.yaml' || laravelSource.test(path) || flutterSource.test(path))) {
           const content = await read(path)
           if (content !== undefined) files.set(path, content)
         } else if (entry.isFile() && ((prefix.split('/').length <= 2 && (configName.test(lower) || envExample.test(lower))) || path === 'supabase/config.toml' || workflowFile.test(path))) {
