@@ -3,7 +3,7 @@ import type { CauseCode } from '../../shared/causes.js'
 import type { Diagnostic, Feature, FlowNode, Link, Model, Page, Write } from '../../shared/index.js'
 import { classNamed, functionNamed, lineage, parseProject, usesPackage, variableNamed, type Cls, type DartFile, type Fn, type Param, type Project } from './model.js'
 import { dartParser, named, type DartNode } from './parse.js'
-import { chainOf, chainsInList, firstError, lineOf, stringOf, type Arg, type Chain } from './syntax.js'
+import { chainOf, chainsIn, chainsInList, firstError, lineOf, stringOf, type Arg, type Chain } from './syntax.js'
 
 /** How many project widgets one screen is followed into, and how deep a call is followed. */
 const treeLimit = 80
@@ -284,7 +284,8 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
       else if (own !== undefined) {
         const parent = parentOf(item)
         const base = parent ? full(parent) : '/'
-        result = base === undefined ? undefined : (base.endsWith('/') ? base : base + '/') + own
+        // An empty path (an initial child) is the parent's own address.
+        result = base === undefined ? undefined : own === '' ? base : (base.endsWith('/') ? base : base + '/') + own
       }
       memo.set(item, result)
       return result
@@ -303,7 +304,7 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
   }
   const autoFull = composed(autoRoutes, item => {
     const arg = argOf(item.chain, 'path')
-    return (arg && constString(arg.nodes, item.scope)) ?? (item.initial ? '/' : undefined)
+    return (arg && constString(arg.nodes, item.scope)) ?? (item.initial ? '' : undefined)
   })
   for (const item of autoRoutes) {
     const cls = item.page ? autoNames.get(item.page) : undefined
@@ -734,6 +735,27 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
     else if (chain.steps.length === 1 && chain.steps[0].kind === 'member' && (chain.name === 'this' || chain.name === 'widget')) fn = methodOf(chain.name === 'widget' ? (scope.cls && widgetClass(scope.cls.widgetOf, scope.cls.source)) : scope.cls ?? cls, chain.steps[0].name)
     if (!fn) return
     return { key: fn.node, name: fn.name, nodes: fn.body, scope: { cls: fn.cls, source: fn.source, nodes: fn.body, params: fn.params }, site: fn.node, line: fn.line }
+  }
+
+  // A move written where no screen reaches it (an app-level listener, a route guard) is said, never dropped.
+  const covered = new Map<string, number[]>()
+  for (const feature of features) for (const item of [...feature.opens ?? [], ...feature.unknowns]) covered.set(item.file, [...covered.get(item.file) ?? [], item.line])
+  const navigatorMoves = new Set(['push', 'pushNamed', 'pushReplacement', 'pushReplacementNamed', 'pushAndRemoveUntil', 'pushNamedAndRemoveUntil', 'popAndPushNamed'])
+  const guardMoves = new Set(['redirectUntil', 'redirect'])
+  for (const file of project.files) {
+    if (!/package:(?:go_router|auto_route)\/|package:flutter\/(?:material|cupertino|widgets)\.dart/.test(file.imports.map(item => item.module).join('\n'))) continue
+    chainsIn(file.root, chain => {
+      for (let n = 0; n < chain.steps.length - 1; n++) {
+        const step = chain.steps[n]
+        if (step.kind !== 'member' || chain.steps[n + 1].kind !== 'call' || !chain.steps[n + 1].args.length) continue
+        const viaRouter = /context|ctx|router|navigator|resolver/i.test(chain.name) || chain.name === 'Navigator' || chain.name === 'GoRouter' || chain.steps.slice(0, n).some(item => /router|navigator/i.test(item.name))
+        const moves = (chain.name === 'Navigator' ? navigatorMoves : new Set([...goMoves, ...autoMoves, ...guardMoves]))
+        if (!viaRouter || !moves.has(step.name)) continue
+        const line = lineOf(step.node)
+        if ((covered.get(file.path) ?? []).some(other => Math.abs(other - line) <= 3)) continue
+        diagnostics.push({ file: file.path, line, message: "Moves to another screen here, but no screen's load or tap reaches it, so the move isn't drawn" })
+      }
+    })
   }
 
   return { models: [...models.values()], pages: pages.sort((a, b) => a.route.localeCompare(b.route, 'en')), features, symbolHashes }

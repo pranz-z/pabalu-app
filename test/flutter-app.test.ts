@@ -112,3 +112,40 @@ test('quirks: generic builders, long closures, same-named classes, getters, run-
   expect(facts.features.map(feature => feature.name)).not.toContain('Press Go')
   expect(facts.pages.map(page => page.route).sort()).toEqual(['/, /a', '/b'])
 })
+
+test('auto_route: an initial child takes its parent address, and a move no screen reaches is flagged', async () => {
+  const facts = await scan({
+    'pubspec.yaml': 'name: guarded\ndependencies:\n  flutter:\n    sdk: flutter\n  auto_route: ^7.0.0\n',
+    'lib/router.dart': `import 'package:auto_route/auto_route.dart';
+import 'pages.dart';
+
+@AutoRouterConfig()
+class AppRouter extends RootStackRouter {
+  List<AutoRoute> get routes => [
+    AutoRoute(page: LoginRoute.page, initial: true),
+    AutoRoute(page: ShellRoute.page, path: '/shell', children: [AutoRoute(page: HomeRoute.page, initial: true)]),
+  ];
+}
+
+class Guard extends AutoRouteGuard {
+  void onNavigation(NavigationResolver resolver, StackRouter router) {
+    resolver.redirectUntil(const LoginRoute(), replace: true);
+  }
+}
+`,
+    'lib/pages.dart': `import 'package:flutter/material.dart';
+import 'package:auto_route/auto_route.dart';
+
+@RoutePage()
+class LoginPage extends StatelessWidget { Widget build(BuildContext c) => Text('a'); }
+@RoutePage()
+class ShellPage extends StatelessWidget { Widget build(BuildContext c) => Text('b'); }
+@RoutePage()
+class HomePage extends StatelessWidget { Widget build(BuildContext c) => Text('c'); }
+`,
+  })
+  expect(facts.pages.map(page => page.route)).toContain('/shell')
+  expect(facts.pages.map(page => page.route)).toContain('/')
+  expect(facts.pages.map(page => page.route)).not.toContain('HomePage')
+  expect(facts.diagnostics.map(item => item.file + ':' + item.line)).toContain('lib/router.dart:14')
+})
