@@ -345,8 +345,20 @@ class BScreen extends StatelessWidget {
 import 'package:quirk/db.dart';
 
 class Body extends StatelessWidget {
+  final _pages = const <Widget>[Pane()];
   Widget build(BuildContext context) {
-    return FlatButton(onPressed: () => Db().search(true, 'q'), child: Text('Search'));
+    return Column(children: [
+      FlatButton(onPressed: () => Db().search(true, 'q'), child: Text('Search')),
+      Text.rich(TextSpan(text: 'Back', recognizer: TapGestureRecognizer()..onTap = () => Navigator.pushNamed(context, '/a'))),
+      _pages[0],
+    ]);
+  }
+}
+
+class Pane extends StatelessWidget {
+  const Pane();
+  Widget build(BuildContext context) {
+    return FlatButton(onPressed: () => Db().rename('y'), child: Text('Pane'));
   }
 }
 `,

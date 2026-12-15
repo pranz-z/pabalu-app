@@ -624,7 +624,11 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
     return id
   }
 
-  const inheritedMethods = (cls: Cls) => lineage(project, cls).flatMap(item => [...item.methods.values()])
+  /** What a class does when built: its methods, plus fields set to a value (a list of pages held in a field is part of the screen). */
+  const inheritedMethods = (cls: Cls): Fn[] => lineage(project, cls).flatMap(item => [
+    ...item.methods.values(),
+    ...[...item.fields.values()].filter(field => field.init.length).map((field): Fn => ({ name: field.name, cls: item, file: field.file, line: field.line, node: field.init[0], body: field.init, params: [], source: item.source })),
+  ])
 
   for (const screen of [...routesOf.keys()].sort((a, b) => a.name.localeCompare(b.name) || a.file.localeCompare(b.file))) {
     const name = screen.name
@@ -645,7 +649,6 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
         })
       }
     }
-    if (process.env.PABALU_FLUTTER_DEBUG) console.log('TREE', name, classes.map(item => item.name + '@' + item.file.split('/').pop()).join(' '))
     const ids: string[] = []
     const loads: { nodes: DartNode[]; scope: Scope }[] = []
     for (const cls of classes) {
@@ -655,7 +658,7 @@ function read(project: Project, diagnostics: Diagnostic[]): FlutterRead {
         chainsInList(method.body, chain => {
           const projectCall = !!chain.name && !!classNamed(project, chain.name, method.source)
           for (const step of chain.steps) {
-            if (step.kind !== 'call') continue
+            if (step.kind !== 'call' && !(step.kind === 'member' && step.args.length)) continue
             for (const arg of step.args) {
               if (arg.name === 'stream' || arg.name === 'future') loads.push({ nodes: arg.nodes, scope })
               if (!arg.name || !(tapName.test(arg.name) || (projectCall && callbackName.test(arg.name))) || /^(?:onGenerateRoute|onUnknownRoute|onGenerateInitialRoutes)$/.test(arg.name)) continue

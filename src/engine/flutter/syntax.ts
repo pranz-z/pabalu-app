@@ -32,7 +32,9 @@ function stepsOf(selector: DartNode): Step[] {
   if (selector.type === 'cascade_section') {
     const name = named(selector).find(item => item.type === 'cascade_selector')?.text ?? ''
     const call = named(selector).find(item => item.type === 'argument_part')
-    return [{ kind: 'member', name, args: [], node: selector }, ...(call ? [{ kind: 'call' as const, name: '', args: argsOf(named(call).find(item => item.type === 'arguments')), node: call }] : [])]
+    // `..onTap = () => ...` hands over a function the same way a named argument does.
+    const value = !call ? named(selector).filter(item => item.type !== 'cascade_selector') : []
+    return [{ kind: 'member', name, args: value.length ? [{ name, nodes: value }] : [], node: selector }, ...(call ? [{ kind: 'call' as const, name: '', args: argsOf(named(call).find(item => item.type === 'arguments')), node: call }] : [])]
   }
   if (!first) return [{ kind: 'other', name: selector.text, args: [], node: selector }]
   if (first.type.endsWith('assignable_selector')) return [{ kind: 'member', name: named(first).at(-1)?.text ?? '', args: [], node: selector }]

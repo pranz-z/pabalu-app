@@ -104,6 +104,9 @@ test('quirks: generic builders, long closures, same-named classes, getters, run-
   expect(s.features['Press Rename']).toEqual({ ...none, writes: ['items'] })
   // A query held in a variable that two branches fill is not guessed.
   expect(s.features['Press Search']).toEqual({ ...none, unknowns: ['firestore.target'] })
+  // A page held in a field is part of the screen, and a tap set with a cascade (..onTap = ...) is a tap.
+  expect(s.features['Press Pane']).toEqual({ ...none, writes: ['items'] })
+  expect(Object.values(s.features).filter(feature => feature.opens.includes('/a'))).toHaveLength(1)
   // Code the Dart reader cannot read is said so (a note with its place), never drawn as if it were read.
   expect(facts.diagnostics.map(item => item.file + ':' + item.line)).toContain('lib/broken.dart:4')
   expect(facts.features.map(feature => feature.name)).not.toContain('Press Go')
