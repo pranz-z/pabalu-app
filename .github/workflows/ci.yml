@@ -1,9 +1,19 @@
 name: CI
 
-on: [push, pull_request]
+# One run per change: pull requests run on their own event, and push runs only on main.
+# Before this, every PR branch push also ran as a push, which doubled the minutes.
+on:
+  push:
+    branches: [main]
+  pull_request:
 
 permissions:
   contents: read
+
+# A newer commit on the same PR or branch cancels the run still going for the older one.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
@@ -11,6 +21,7 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
