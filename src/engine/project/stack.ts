@@ -114,6 +114,10 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
   } catch {
     // Invalid Composer files provide no dependency evidence.
   }
+  // A Flutter app declares the Flutter SDK in its pubspec.
+  const pubspec = files.get('pubspec.yaml')
+  const sdk = pubspec && /^\s{2}flutter:\s*\r?\n\s{4}sdk:\s*flutter\b/m.exec(pubspec)
+  if (pubspec && sdk) add('flutter', { file: 'pubspec.yaml', line: pubspec.slice(0, sdk.index).split('\n').length, kind: 'dependency', detail: 'flutter' })
   // A web app can carry React Native packages, so only a project without Next.js counts.
   if (!found.has('nextjs')) {
     for (const [id, name] of [['react-native', 'react-native'], ['expo', 'expo']] as const) {
@@ -149,7 +153,7 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
   }
   // Drizzle reads MySQL and SQLite itself, so its project keeps that reader.
   if (found.has('drizzle')) { found.delete('mysql'); found.delete('sqlite') }
-  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'typeorm', 'mysql', 'sqlite', 'laravel', 'react-native', 'expo'] as const).flatMap(id => {
+  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'typeorm', 'mysql', 'sqlite', 'laravel', 'react-native', 'expo', 'flutter'] as const).flatMap(id => {
     const evidence = found.get(id)
     return evidence ? [{ id, evidence }] : []
   })

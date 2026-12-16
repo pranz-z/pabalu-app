@@ -21,7 +21,7 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json && vite build --config web/vite.config.ts && node scripts/bundle-sample.mjs",
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-wasm.mjs && vite build --config web/vite.config.ts && node scripts/bundle-sample.mjs",
     "check": "npm run typecheck && npm test && npm run build",
     "desktop:setup": "npm --prefix desktop ci --ignore-scripts && node desktop/node_modules/electron/install.js",
     "desktop": "npm run build && node desktop/build.js"
@@ -34,6 +34,7 @@
     "libpg-query": "18.2.4",
     "tar": "7.5.23",
     "ts-morph": "28.0.0",
+    "web-tree-sitter": "0.25.10",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   },
