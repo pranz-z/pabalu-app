@@ -271,6 +271,7 @@ function read(project: Project, diagnostics: Diagnostic[]): SwiftRead {
     return methodsOf(scope.cls, chain.name) ?? (project.functions.get(chain.name) ? [functionNamed(project, chain.name, scope.source)].flatMap(item => item ? [item] : []) : undefined)
   }
 
+  const holderClasses = new Set<Cls>()
   /** The views a piece of code builds at its top level, going through helper methods that return views. */
   function viewsIn(nodes: readonly SwiftNode[], scope: Scope, depth = 0): Cls[] {
     const found: Cls[] = []
@@ -287,7 +288,7 @@ function read(project: Project, diagnostics: Diagnostic[]): SwiftRead {
           if (!chain.steps.length && chain.name) wanted.push(chain.name)
           for (const name of fns ? [] : wanted) {
             const holders = project.all.map(cls => cls.props.get(name)).filter((prop): prop is Prop => !!prop?.computed)
-            if (holders.length && holders.length <= 3) for (const holder of holders) for (const item of viewsIn(holder.computed!, { cls: holder.cls, source: holder.source, nodes: holder.computed!, params: [] }, depth + 1)) if (!found.includes(item)) found.push(item)
+            if (holders.length && holders.length <= 3) for (const holder of holders) for (const item of (holder.cls && holderClasses.add(holder.cls), viewsIn(holder.computed!, { cls: holder.cls, source: holder.source, nodes: holder.computed!, params: [] }, depth + 1))) if (!found.includes(item)) found.push(item)
           }
         }
       },
@@ -350,12 +351,14 @@ function read(project: Project, diagnostics: Diagnostic[]): SwiftRead {
     const type = prop?.type ? classNamed(project, prop.type, scope.source) : undefined
     return type?.kind === 'enum' && type.cases.size >= 2
   }
+  const chooserNames = new Set<string>()
   const reach: Cls[] = [...routesOf.keys()]
   for (let at = 0; at < reach.length && reach.length < 600; at++) {
     const cls = reach[at]
     for (const fn of membersOf(cls)) {
       const scope: Scope = { cls, source: fn.source, nodes: fn.body, params: fn.params }
       for (const item of viewsIn(fn.body, scope)) if (!reach.includes(item)) reach.push(item)
+      for (const holder of holderClasses) if (!reach.includes(holder)) reach.push(holder)
       // Every `if` and `switch` over one enum property in a method, together: `if screen == .a { A() }` and `if screen == .b { B() }`.
       const byValue = new Map<string, Cls[]>()
       for (const node of fn.body) for (const statement of [...(['switch_statement', 'if_statement'].includes(node.type) ? [node] : []), ...node.descendantsOfType(['switch_statement', 'if_statement'])]) {
@@ -368,7 +371,7 @@ function read(project: Project, diagnostics: Diagnostic[]): SwiftRead {
         for (const view of viewsIn([statement], scope, 3)) if (!list.includes(view)) list.push(view)
         byValue.set(name, list)
       }
-      for (const views of byValue.values()) if (views.length >= 2) for (const view of views) { if (!reach.includes(view)) reach.push(view); addRoute(view) }
+      for (const [name, views] of byValue) if (views.length >= 2) { chooserNames.add(name); for (const view of views) { if (!reach.includes(view)) reach.push(view); addRoute(view) } }
     }
   }
   // A navigation link names its screen where it is written, so it is a screen too.
@@ -844,13 +847,13 @@ function read(project: Project, diagnostics: Diagnostic[]): SwiftRead {
   const covered = new Map<string, number[]>()
   for (const feature of features) for (const item of [...feature.opens ?? [], ...feature.unknowns]) covered.set(item.file, [...covered.get(item.file) ?? [], item.line])
   const bindingNames = new Set(presentations.filter(item => item.kind === 'binding').map(item => item.name))
-  const flag = (file: string, node: SwiftNode) => {
+  const flag = (file: string, node: SwiftNode, message = "Moves to another screen here, but no screen's load or tap reaches it, so the move isn't drawn") => {
     const line = lineOf(node)
     if ((covered.get(file) ?? []).some(other => Math.abs(other - line) <= 3)) return
     if (diagnostics.some(item => item.file === file && item.line === line)) return
-    diagnostics.push({ file, line, message: "Moves to another screen here, but no screen's load or tap reaches it, so the move isn't drawn" })
+    diagnostics.push({ file, line, message })
   }
-  if (presentations.length) for (const file of project.files) {
+  if (presentations.length || chooserNames.size) for (const file of project.files) {
     visit([file.root], {
       chain: chain => {
         const last = chain.steps.length - 1
@@ -865,6 +868,8 @@ function read(project: Project, diagnostics: Diagnostic[]): SwiftRead {
         const tail = item.target.steps.at(-1)
         const name = (path ?? (tail?.kind === 'member' ? tail.name : item.target.name))?.replace(/^_/, '')
         if (name && bindingNames.has(name)) flag(file.path, item.node)
+        // A value that picks which screen shows (`phase = .main`) changes the screen when it is set, and that is not drawn as a move.
+        else if (name && chooserNames.has(name)) flag(file.path, item.node, "Changes which screen is shown here by setting a value, which Pabalu doesn't draw as a move")
       },
     })
   }

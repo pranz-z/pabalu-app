@@ -127,4 +127,6 @@ test('a coordinator picks the root, an enum picks the tab and the sign-in step, 
   expect(facts.pages.map(page => page.route)).not.toContain('/')
   // A view model passed in builds with its screen, so its init is the screen's load. A shared store that reaches data is said.
   expect(s.features['HomeView loads']).toEqual({ ...none, reads: ['featured'], unknowns: ['swift.state'] })
+  // Setting the value that picks the screen changes the screen. That is not drawn as a move, and is said.
+  expect(facts.diagnostics.map(item => item.file + ':' + item.line)).toContain('Coordinator.swift:13')
 })
