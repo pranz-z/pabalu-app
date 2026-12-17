@@ -282,10 +282,13 @@ function read(project: Project, diagnostics: Diagnostic[]): SwiftRead {
           const fns = helperOf(chain, scope)
           for (const fn of fns ?? []) for (const item of viewsIn(fn.body, { cls: fn.cls, source: fn.source, nodes: fn.body, params: fn.params }, depth + 1)) if (!found.includes(item)) found.push(item)
           // A computed property that holds a view (`appDelegate.rootView`), when up to three properties of that name exist.
-          const last = chain.steps.at(-1)
-          const wanted = last ? (last.kind === 'member' ? last.name : undefined) : chain.name
-          const holders = wanted ? project.all.map(cls => cls.props.get(wanted)).filter((prop): prop is Prop => !!prop?.computed) : []
-          if (holders.length && holders.length <= 3 && !fns) for (const holder of holders) for (const item of viewsIn(holder.computed!, { cls: holder.cls, source: holder.source, nodes: holder.computed!, params: [] }, depth + 1)) if (!found.includes(item)) found.push(item)
+          // Any step that is read, not called, can be one (`coordinator.rootView.environmentObject(...)`).
+          const wanted = chain.steps.flatMap((step, index) => step.kind === 'member' && chain.steps[index + 1]?.kind !== 'call' ? [step.name] : [])
+          if (!chain.steps.length && chain.name) wanted.push(chain.name)
+          for (const name of fns ? [] : wanted) {
+            const holders = project.all.map(cls => cls.props.get(name)).filter((prop): prop is Prop => !!prop?.computed)
+            if (holders.length && holders.length <= 3) for (const holder of holders) for (const item of viewsIn(holder.computed!, { cls: holder.cls, source: holder.source, nodes: holder.computed!, params: [] }, depth + 1)) if (!found.includes(item)) found.push(item)
+          }
         }
       },
     })
@@ -305,7 +308,9 @@ function read(project: Project, diagnostics: Diagnostic[]): SwiftRead {
       chain: chain => {
         const call = chain.steps[0]?.kind === 'call' ? chain.steps[0] : undefined
         if (call && chain.name === 'WindowGroup') {
-          for (const closure of call.closures) for (const view of viewsIn([closure.node], scope)) addRoute(view, '/')
+          // One root view is the app's "/". A root that picks between several is not any one of them.
+          const roots = call.closures.flatMap(closure => viewsIn([closure.node], scope))
+          for (const view of roots) addRoute(view, roots.length === 1 ? '/' : undefined)
         } else if (call && containers.has(chain.name)) {
           for (const closure of call.closures) for (const view of viewsIn([closure.node], scope)) addRoute(view)
         } else if (call && chain.name === 'UIHostingController') {
@@ -338,6 +343,33 @@ function read(project: Project, diagnostics: Diagnostic[]): SwiftRead {
         })
       },
     })
+  }
+  // A view that picks between screens by an enum it holds (an app coordinator's root, a custom tab bar, a sign-in flow) shows each of them.
+  const enumTyped = (name: string | undefined, scope: Scope) => {
+    const prop = name ? propOf(scope.cls, name) : undefined
+    const type = prop?.type ? classNamed(project, prop.type, scope.source) : undefined
+    return type?.kind === 'enum' && type.cases.size >= 2
+  }
+  const reach: Cls[] = [...routesOf.keys()]
+  for (let at = 0; at < reach.length && reach.length < 600; at++) {
+    const cls = reach[at]
+    for (const fn of membersOf(cls)) {
+      const scope: Scope = { cls, source: fn.source, nodes: fn.body, params: fn.params }
+      for (const item of viewsIn(fn.body, scope)) if (!reach.includes(item)) reach.push(item)
+      // Every `if` and `switch` over one enum property in a method, together: `if screen == .a { A() }` and `if screen == .b { B() }`.
+      const byValue = new Map<string, Cls[]>()
+      for (const node of fn.body) for (const statement of [...(['switch_statement', 'if_statement'].includes(node.type) ? [node] : []), ...node.descendantsOfType(['switch_statement', 'if_statement'])]) {
+        if (!statement) continue
+        const head = statement.type === 'switch_statement' ? statement.childForFieldName('expr')?.text : statement.text.slice(0, (statement.children.find(child => child && !child.isNamed && child.text === '{')?.startIndex ?? statement.startIndex + 200) - statement.startIndex)
+        const name = head && (/=\s*(?:self\.)?(\w+)\s*$/.exec(head.trim()) ?? /(\w+)\s*(?:==|!=)\s*\.?\w/.exec(head) ?? /(\w+)\s*$/.exec(head.trim()))?.[1]
+        if (!name || !enumTyped(name, scope)) continue
+        const list = byValue.get(name) ?? []
+        // Only views built right there count. A state enum whose cases call helpers (`loadedView()`) is a loading state, not a choice of screens.
+        for (const view of viewsIn([statement], scope, 3)) if (!list.includes(view)) list.push(view)
+        byValue.set(name, list)
+      }
+      for (const views of byValue.values()) if (views.length >= 2) for (const view of views) { if (!reach.includes(view)) reach.push(view); addRoute(view) }
+    }
   }
   // A navigation link names its screen where it is written, so it is a screen too.
   const linkTargets = new Map<string, Cls[]>()
@@ -717,6 +749,16 @@ function read(project: Project, diagnostics: Diagnostic[]): SwiftRead {
         for (const attr of prop.attrs) {
           const reason = /^@Query\b/.test(attr) ? phone('SwiftData') : /^@FetchRequest\b/.test(attr) ? phone('Core Data') : /^@(?:AppStorage|SceneStorage)\b/.test(attr) ? phone('UserDefaults') : undefined
           if (reason) extra.push({ kind: 'outside', reason, file: prop.file, line: prop.line })
+        }
+        // A view model handed in by whoever builds the screen (`@StateObject var viewModel: HomeViewModel`) is built with the screen, so its init runs with it.
+        if (!prop.init && !prop.computed && prop.attrs.some(attr => /^@(?:StateObject|ObservedObject)\b/.test(attr))) {
+          const model = classNamed(project, prop.type ?? '', prop.source)
+          if (model && model.kind !== 'protocol' && !isView(model)) for (const init of model.methods.get('init') ?? []) loads.push({ nodes: init.body, scope: { cls: model, source: init.source, nodes: init.body, params: init.params } })
+        }
+        // A screen that shows what a shared store holds (`@EnvironmentObject var data: DataManager`) is said to, when that store reaches data.
+        if (prop.attrs.some(attr => /^@EnvironmentObject\b/.test(attr))) {
+          const store = classNamed(project, prop.type ?? '', prop.source)
+          if (store && /\.from\(|\.rpc\(|\.collection\(|\.collectionGroup\(|URLSession|AF\.request/.test(store.node.text)) extra.push({ kind: 'unknown', cause: 'swift.state', reason: `Shows data held by a shared store (${store.name}), which Pabalu doesn't follow`, dataReach: true, file: prop.file, line: prop.line })
         }
       }
       for (const method of inheritedMembers(cls)) {

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { scanProject } from '../src/engine/index.js'
 import { fixture } from './fixture.js'
-import { navigationApp, quirkApp, supabaseApp } from './swift-fixtures.js'
+import { coordinatorApp, navigationApp, quirkApp, supabaseApp } from './swift-fixtures.js'
 
 const scan = (files: Record<string, string>) => scanProject(fixture(files), undefined, false, { workers: 1 })
 type Facts = Awaited<ReturnType<typeof scan>>
@@ -116,4 +116,15 @@ test('a value appended to a NavigationPath opens the one screen the app has for 
   }))
   expect(s.features['Open c']).toEqual({ ...none, opens: ['Details'] })
   expect(s.features['When routing.countryCode changes']).toEqual({ ...none, opens: ['Details'] })
+})
+
+test('a coordinator picks the root, an enum picks the tab and the sign-in step, and a view model is built with its screen', async () => {
+  const facts = await scan(coordinatorApp)
+  const s = summary(facts)
+  // Every screen the root, the sign-in flow and the tab bar choose between is a screen. A loading state is not a choice of screens.
+  expect(Object.keys(s.screens).sort()).toEqual(['CartView', 'CodeStep', 'EmailStep', 'HomeView', 'MainView', 'SignInView', 'SplashView'])
+  // Several roots are not any one of them, so none is called "/".
+  expect(facts.pages.map(page => page.route)).not.toContain('/')
+  // A view model passed in builds with its screen, so its init is the screen's load. A shared store that reaches data is said.
+  expect(s.features['HomeView loads']).toEqual({ ...none, reads: ['featured'], unknowns: ['swift.state'] })
 })
