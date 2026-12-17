@@ -123,9 +123,9 @@ export interface Feature extends Location {
   ai?: AiMark
 }
 
-/** A React Native or Flutter app: its pages are screens and its features start from taps. */
+/** A React Native, Flutter or Swift app: its pages are screens and its features start from taps. */
 export function isMobile(facts: Pick<ProjectFacts, 'stack'>) {
-  return !!facts.stack?.some(item => item.id === 'react-native' || item.id === 'expo' || item.id === 'flutter')
+  return !!facts.stack?.some(item => item.id === 'react-native' || item.id === 'expo' || item.id === 'flutter' || item.id === 'swift')
 }
 
 export function framesFor(feature: Feature, node: FlowNode): CallFrame[] {
@@ -178,7 +178,7 @@ export interface Page extends Location {
 }
 
 export interface StackDetection {
-  id: 'nextjs' | 'prisma' | 'supabase' | 'pg' | 'neon' | 'drizzle' | 'firestore' | 'mongodb' | 'typeorm' | 'mysql' | 'sqlite' | 'laravel' | 'react-native' | 'expo' | 'flutter'
+  id: 'nextjs' | 'prisma' | 'supabase' | 'pg' | 'neon' | 'drizzle' | 'firestore' | 'mongodb' | 'typeorm' | 'mysql' | 'sqlite' | 'laravel' | 'react-native' | 'expo' | 'flutter' | 'swift'
   evidence: (Location & { kind: 'dependency' | 'import' | 'schema' | 'config'; detail: string })[]
 }
 
