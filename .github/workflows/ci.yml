@@ -6,6 +6,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Lets a run be started by hand, for example after Actions was paused.
+  workflow_dispatch:
 
 permissions:
   contents: read
