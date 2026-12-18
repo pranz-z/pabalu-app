@@ -3,6 +3,7 @@ import type { StackDetection } from '../../shared/index.js'
 import { postgresMigration, supabaseSql } from '../supabase/files.js'
 import { location } from './compiler.js'
 import { supabaseModule } from './supabase.js'
+import { swiftApp, swiftIgnored } from '../swift/index.js'
 
 type Id = StackDetection['id']
 type Evidence = StackDetection['evidence'][number]
@@ -118,6 +119,12 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
   const pubspec = files.get('pubspec.yaml')
   const sdk = pubspec && /^\s{2}flutter:\s*\r?\n\s{4}sdk:\s*flutter\b/m.exec(pubspec)
   if (pubspec && sdk) add('flutter', { file: 'pubspec.yaml', line: pubspec.slice(0, sdk.index).split('\n').length, kind: 'dependency', detail: 'flutter' })
+  // A Swift app is a SwiftUI app: a file that imports SwiftUI and defines an App or a View.
+  for (const [path, text] of files) {
+    if (!/\.swift$/i.test(path) || swiftIgnored(path)) continue
+    const hit = swiftApp(text)
+    if (hit) { add('swift', { file: path, line: text.slice(0, hit.index).split('\n').length + (hit[0].startsWith('\n') ? 1 : 0), kind: 'import', detail: 'SwiftUI' }); break }
+  }
   // A web app can carry React Native packages, so only a project without Next.js counts.
   if (!found.has('nextjs')) {
     for (const [id, name] of [['react-native', 'react-native'], ['expo', 'expo']] as const) {
@@ -153,7 +160,7 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
   }
   // Drizzle reads MySQL and SQLite itself, so its project keeps that reader.
   if (found.has('drizzle')) { found.delete('mysql'); found.delete('sqlite') }
-  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'typeorm', 'mysql', 'sqlite', 'laravel', 'react-native', 'expo', 'flutter'] as const).flatMap(id => {
+  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'typeorm', 'mysql', 'sqlite', 'laravel', 'react-native', 'expo', 'flutter', 'swift'] as const).flatMap(id => {
     const evidence = found.get(id)
     return evidence ? [{ id, evidence }] : []
   })

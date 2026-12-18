@@ -7,6 +7,7 @@ import { Walker, context } from './analysis/walker.js'
 import { scanLaravel } from './laravel/index.js'
 import { discoverEntries } from './entries/index.js'
 import { readFlutter } from './flutter/index.js'
+import { readSwift } from './swift/index.js'
 import { discoverScreens } from './reactnative/index.js'
 import { compiler, location } from './project/compiler.js'
 import { discover, sourceExtension } from './project/files.js'
@@ -221,6 +222,12 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
     pages.push(...flutter.pages)
     Object.assign(symbolHashes, flutter.symbolHashes)
   }
+  const swift = enabled.has('swift') ? await readSwift(files, diagnostics) : undefined
+  if (swift) {
+    models.push(...swift.models.filter(model => !models.some(item => item.name === model.name)))
+    pages.push(...swift.pages)
+    Object.assign(symbolHashes, swift.symbolHashes)
+  }
   const analysis = context(project, prisma.models, generated, supabase, enabled.has('supabase'), postgres)
   analysis.drizzle = drizzle
   if (firestore) analysis.firestore = { paths: firestore.paths }
@@ -243,7 +250,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   } : undefined
   hooks.skeleton?.({
     facts: {
-      models: [...models, ...(laravel?.models ?? [])], declaredRelations, possibleRelations, pages: flutter ? pages.map(page => flutter.pages.includes(page) ? { ...page, featureIds: [] } : page) : pages,
+      models: [...models, ...(laravel?.models ?? [])], declaredRelations, possibleRelations, pages: flutter || swift ? pages.map(page => flutter?.pages.includes(page) || swift?.pages.includes(page) ? { ...page, featureIds: [] } : page) : pages,
       schemaFiles: [...schemaFiles, ...(laravel?.schemaFiles ?? [])], ...(stack.length && { stack }), diagnostics,
     },
     entries: entries.map(({ id, name, file, line, route, method, kind }) => ({ id, name, file, line, ...(route !== undefined && { route }), ...(method !== undefined && { method }), ...(kind && { kind }) })),
@@ -311,7 +318,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
     ran, index: visible.map(item => item.at),
     ...(drizzleDatabase && { drizzleDatabase }),
     facts: {
-      features: [...visible.map(item => item.feature), ...(extras ? laravel?.features ?? [] : []), ...(extras ? flutter?.features ?? [] : [])], models: [...models, ...(laravel?.models ?? [])],
+      features: [...visible.map(item => item.feature), ...(extras ? laravel?.features ?? [] : []), ...(extras ? flutter?.features ?? [] : []), ...(extras ? swift?.features ?? [] : [])], models: [...models, ...(laravel?.models ?? [])],
       declaredRelations, possibleRelations, pages, schemaFiles: [...schemaFiles, ...(laravel?.schemaFiles ?? [])],
       ...(stack.length && { stack }), symbolHashes: { ...schemaHashes, ...symbolHashes, ...laravel?.symbolHashes }, diagnostics,
     },
