@@ -116,6 +116,8 @@ export function mergeFrames(paths: Frame[], overflow: (path: Frame) => void): Fr
       ...previous,
       writes:new Set([...previous.writes].filter(write => path.writes.has(write))),
       mayWrites:new Set([...previous.mayWrites, ...path.mayWrites]),
+      // A query counts as run after the join only when it ran on both paths.
+      ran:previous.ran && path.ran ? new Set([...previous.ran].filter(item => path.ran!.has(item))) : undefined,
       objects:new Map(previous.objects),
       predecessors:new Map(),
       edge:undefined,

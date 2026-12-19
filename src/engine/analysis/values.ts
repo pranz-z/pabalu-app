@@ -86,6 +86,8 @@ export interface Frame {
   receiver?: Value
   stack: Node[]
   displayFrames?: import('../../shared/index.js').CallFrame[]
+  /** MongoDB queries and cursors already run on this path. Replaced, never changed in place, so paths can share it. */
+  ran?: ReadonlySet<Value>
 }
 
 export function clone(frame: Frame, patch: Partial<Frame> = {}): Frame {

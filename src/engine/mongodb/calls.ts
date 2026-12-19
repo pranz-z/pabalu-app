@@ -4,6 +4,7 @@ import { joinValues } from '../analysis/join.js'
 import { transactionDisplay } from '../analysis/queries.js'
 import { withDisplayFrame } from '../analysis/teaching.js'
 import { alternatives, clone, data, empty, external, primitive, promise, properties, settle, unknown, type Frame, type Value } from '../analysis/values.js'
+import { sharedReason } from './collections.js'
 import { collectionOf, staticHandle, staticModel } from './handles.js'
 import { firedHooks } from './hooks.js'
 import type { Hook } from './schema.js'
@@ -140,6 +141,8 @@ function effect(walk: Walker, site: Node, model: string, op: string, frame: Fram
 /** The model a collection name is stored as, or the reason it has none. */
 function stored(walk: Walker, name: string | undefined): { model?: string; problem?: string } {
   if (name === undefined) return { problem: 'Cannot resolve the MongoDB collection' }
+  const owners = walk.context.mongodb?.shared.get(name)
+  if (owners) return { problem: sharedReason(name, owners) }
   const model = walk.context.mongodb?.collections.get(name)
   return model ? { model } : { problem: `Pabalu found the collection ${name} only while tracing` }
 }
@@ -222,6 +225,9 @@ export function executeMongo(walk: Walker, query: Query | Cursor, frame: Frame, 
 }
 
 function runQuery(walk: Walker, query: Query | Cursor, frame: Frame, site: Node): Frame[] {
+  // A query or cursor runs once on a path: awaiting or exec-ing it again reads nothing more (Mongoose refuses to run a query twice).
+  if (frame.ran?.has(query)) return [settle(frame, resultOf(query, frame))]
+  frame = { ...frame, ran: new Set([...frame.ran ?? [], query]) }
   const failure = frame.capture && clone(frame, { kind: 'throw', value: external, edge: 'query failed' })
   walk.covered.add(site)
   const read = query.kind === 'mongo-cursor' || query.read
@@ -230,9 +236,14 @@ function runQuery(walk: Walker, query: Query | Cursor, frame: Frame, site: Node)
   const extra = query.kind === 'mongo-query' ? [...query.populate, ...query.lookups] : query.lookups
   for (const model of new Set(extra)) effect(walk, site, model, 'findMany', frame)
   for (const reason of new Set(query.problems)) walk.reportData(site, 'mongo.call', reason, frame)
-  const docs = query.kind === 'mongo-query' && query.model ? query.docs : undefined
-  const result = docs === 'one' ? maybeDoc(query.model!, frame) : docs === 'many' ? { kind: 'array', entries: [{ kind: 'mongo-doc', model: query.model!, origin: 'read' }], open: true } as Value : data
+  const result = resultOf(query, frame)
   return failure ? [settle(frame, result), failure] : [settle(frame, result)]
+}
+
+/** What a query resolves to: Mongoose documents unless `lean()`, otherwise plain data. */
+function resultOf(query: Query | Cursor, frame: Frame): Value {
+  const docs = query.kind === 'mongo-query' && query.model ? query.docs : undefined
+  return docs === 'one' ? maybeDoc(query.model!, frame) : docs === 'many' ? { kind: 'array', entries: [{ kind: 'mongo-doc', model: query.model!, origin: 'read' }], open: true } as Value : data
 }
 
 /** A write that runs at the call: a promise of `result` and, where failures are caught, a rejected one. */

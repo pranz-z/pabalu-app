@@ -6,6 +6,8 @@ import { modelCall } from './schema.js'
 export type Handle = 'client' | 'db' | 'collection'
 
 const limit = 8
+/** `=` and the logical assignments (`??=`, `||=`, `&&=`): each can give the variable the right-hand value. */
+const assigning = new Set([SyntaxKind.EqualsToken, SyntaxKind.QuestionQuestionEqualsToken, SyntaxKind.BarBarEqualsToken, SyntaxKind.AmpersandAmpersandEqualsToken])
 const globalNames = new Set(['global', 'globalThis'])
 
 /** `global`, `globalThis`, or a `const` alias of one (`const g = global as typeof globalThis & {...}`). */
@@ -34,7 +36,7 @@ function globalAssignments(project: Project, name: string): Expression[] {
   for (const source of project.getSourceFiles()) {
     if (source.isDeclarationFile() || !source.getFullText().includes(name)) continue
     for (const binary of source.getDescendantsOfKind(SyntaxKind.BinaryExpression)) {
-      if (binary.getOperatorToken().getKind() !== SyntaxKind.EqualsToken) continue
+      if (!assigning.has(binary.getOperatorToken().getKind())) continue
       const left = strip(binary.getLeft())
       if (Node.isPropertyAccessExpression(left) && left.getName() === name && isGlobal(left.getExpression())) found.push(binary.getRight())
     }
@@ -55,7 +57,7 @@ function remembered<T>(cache: WeakMap<Node, { value: T }>, node: Node, find: () 
   return value
 }
 
-/** Every value a `let` or `var` gets: its initializer and each `name = value` anywhere. */
+/** Every value a `let` or `var` gets: its initializer and each `name = value` (or `??=`, `||=`, `&&=`) anywhere. */
 function assignments(declaration: import('ts-morph').VariableDeclaration): Expression[] {
   const known = assigned.get(declaration)
   if (known) return known
@@ -67,7 +69,7 @@ function assignments(declaration: import('ts-morph').VariableDeclaration): Expre
   if (!Node.isIdentifier(name)) return found
   for (const reference of name.findReferencesAsNodes()) {
     const parent = reference.getParent()
-    if (Node.isBinaryExpression(parent) && parent.getOperatorToken().getKind() === SyntaxKind.EqualsToken && strip(parent.getLeft()) === reference) found.push(parent.getRight())
+    if (Node.isBinaryExpression(parent) && assigning.has(parent.getOperatorToken().getKind()) && strip(parent.getLeft()) === reference) found.push(parent.getRight())
   }
   return found
 }
