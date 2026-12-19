@@ -71,6 +71,7 @@ export class Walker {
   usedPostgres = false
   usedSql = false
   usedTypeorm = false
+  usedFirestore = false
   readonly builtQueries: Query[] = []
   readonly otherInvocations = new Set<Node>()
   readonly externalCalls = new Set<Node>()
