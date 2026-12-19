@@ -520,6 +520,14 @@ export const scanCoverage = 'Pabalu traces server actions, route handlers, and s
 const stackNames = { nextjs: 'Next.js', prisma: 'Prisma', supabase: 'Supabase', pg: 'node-postgres', neon: 'Neon', drizzle: 'Drizzle', firestore: 'Firestore', mongodb: 'MongoDB', typeorm: 'TypeORM', mysql: 'MySQL', sqlite: 'SQLite', laravel: 'Laravel', 'react-native': 'React Native', expo: 'Expo', flutter: 'Flutter', swift: 'Swift' }
 
 export const firestoreNote = 'Firestore has no schema. Pabalu lists the fields it saw in your code and index file.'
+/** The warning shown when no model was found. It speaks of Firestore only when the project uses Firestore. */
+export function schemaBanner(facts: Pick<ProjectFacts, 'models' | 'stack'>): string | undefined {
+  if (facts.models.length) return
+  return facts.stack?.some(item => item.id === 'firestore')
+    ? 'No Firestore collections found. Pabalu lists collections from firestore.rules and from fixed collection() and doc() paths in your code.'
+    : 'No database schema found. Pabalu reads Prisma schemas, SQL migrations for Supabase and PostgreSQL, and supported Laravel migrations.'
+}
+
 export const mongoNote = 'These MongoDB collections have no schema in your code. Pabalu lists the fields it saw.'
 
 export const mobileCoverage = 'Pabalu traces what each screen loads, what each tap does and which screens they open.'

@@ -20,3 +20,13 @@ test('explains real rules, source comments and data effects in plain English', a
   expect(write.concept).toBe('Database write')
   expect(featureSummary(feature).join(' ')).toContain('Booking')
 })
+
+test('the no-schema banner speaks of Firestore only when the project uses Firestore', async () => {
+  const { schemaBanner } = await import('../src/explain/index.js')
+  const plain = { models: [], stack: [] } as unknown as Parameters<typeof schemaBanner>[0]
+  expect(schemaBanner(plain)).toBe('No database schema found. Pabalu reads Prisma schemas, SQL migrations for Supabase and PostgreSQL, and supported Laravel migrations.')
+  expect(schemaBanner(plain)).not.toMatch(/Firestore/)
+  const firestore = { models: [], stack: [{ id: 'firestore', evidence: [] }] } as unknown as Parameters<typeof schemaBanner>[0]
+  expect(schemaBanner(firestore)).toMatch(/Firestore/)
+  expect(schemaBanner({ ...firestore, models: [{ name: 'orders' }] } as unknown as Parameters<typeof schemaBanner>[0])).toBeUndefined()
+})
