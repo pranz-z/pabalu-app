@@ -251,11 +251,26 @@ export class Walker {
     if (unknown) unknown.dataReach = true
   }
 
-  recordTail(paths: Frame[]) {
-    // Only redirects matter here; running a MongoDB query again would record its reads twice, and it can't redirect.
+  /** Keeps the entry's last statement's outcomes when every one redirects; gives the paths that go on. */
+  recordTail(paths: Frame[]): Frame[] {
     const pending = (path: Frame) => alternatives(path.value).some(value => value.kind === 'mongo-query')
-    const outcomes = paths.flatMap(path => path.kind === 'return' ? pending(path) ? [{...path,kind:'next' as const}] : this.observe({...path,kind:'next'}) : [path])
+    const outcomes: Frame[] = [], forward: Frame[] = []
+    for (const path of paths) {
+      if (path.kind !== 'return') {
+        outcomes.push(path)
+        forward.push(path)
+      } else if (!pending(path)) {
+        outcomes.push(...this.observe({...path,kind:'next'}))
+        forward.push(path)
+      } else {
+        // A returned MongoDB query runs here, once: its middleware can redirect, and what it gives goes on instead of the query, so it isn't run again.
+        const ran = this.observe({...path,kind:'next'})
+        outcomes.push(...ran)
+        forward.push(...ran.map(done => done.kind === 'next' ? {...done,kind:'return' as const} : done))
+      }
+    }
     if (outcomes.length && outcomes.every(path => path.kind === 'terminate' && path.label === 'redirect')) this.tails.push(...outcomes)
+    return forward
   }
 
   terminate(node: Node, frame: Frame, name: string, stopTarget?: string) {

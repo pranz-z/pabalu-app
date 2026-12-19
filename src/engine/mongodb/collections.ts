@@ -12,6 +12,8 @@ export interface MongoContext {
   mongoose: Map<string, MongooseModel>
   /** Mongoose model name → model name shown (with " (MongoDB)" when another reader has the name). */
   names: Map<string, string>
+  /** Collection name → the Mongoose model names that store it, when more than one does: driver calls on it have no model. */
+  shared: Map<string, string[]>
   /** Mongoose model names defined more than once. */
   duplicates: Set<string>
   /** Calls that only make a client, database or collection handle (`client.connect()`): the trace follows handles from here. */
@@ -35,6 +37,12 @@ function keys(node: Node | undefined, operators = false): string[] {
     if (!key.startsWith('$')) return [key]
     return operators && Node.isPropertyAssignment(item) ? keys(item.getInitializerOrThrow()) : []
   })
+}
+
+/** Why driver calls on a collection that several Mongoose models store have no model. */
+export function sharedReason(collection: string, owners: string[]): string {
+  const count = owners.length === 2 ? 'two' : String(owners.length)
+  return `The MongoDB collection ${collection} is stored by ${count} Mongoose models, ${owners.slice(0, -1).join(', ')} and ${owners.at(-1)}`
 }
 
 /** Mongoose models and driver collections, named and given fields before the walk. */
@@ -95,11 +103,18 @@ export function readMongo(project: Project, diagnostics: Diagnostic[], taken: Re
   }
   const collections = new Map<string, string>()
   const models: Model[] = []
+  const shared = new Map<string, string[]>()
   for (const model of mongoose) {
     const at = location(model.site)
     const name = shown(model.name, at)
     names.set(model.name, name)
-    collections.set(model.collection, name)
+    const others = mongoose.filter(item => item.collection === model.collection)
+    if (others.length > 1) {
+      // Which model a driver call on the collection means can't be told, so none is drawn; the models themselves still resolve.
+      const owners = others.map(item => item.name)
+      shared.set(model.collection, owners)
+      if (model === others[1]) diagnostics.push({ ...at, message: sharedReason(model.collection, owners) + '. Pabalu draws no edge for driver calls on it.' })
+    } else collections.set(model.collection, name)
     models.push({ name, kind: 'model', store: 'mongodb', ...at, fields: model.fields })
   }
   for (const item of order) {
@@ -118,5 +133,5 @@ export function readMongo(project: Project, diagnostics: Diagnostic[], taken: Re
     }
     relations.push({ from: names.get(model.name)!, field, to: names.get(to)!, file: at.file, line: at.line })
   }
-  return { models, relations, context: { collections, mongoose: new Map(mongoose.map(model => [model.name, model])), names, duplicates, setup } }
+  return { models, relations, context: { collections, shared, mongoose: new Map(mongoose.map(model => [model.name, model])), names, duplicates, setup } }
 }

@@ -82,6 +82,33 @@ A fresh review of the whole branch found three problems, fixed in `8606656` with
 
 After these fixes the two real apps and the holdout give identical results, and the 7 recorded projects are identical to `main` (the table above).
 
+## Deferred minors fixed
+
+Four minor problems left over from the reader's review, fixed 2026-12-19. Each has a test in `test/mongodb-minors.test.ts`, and each test failed before its fix:
+
+- **Two Mongoose models on one collection.** A driver call on that collection used whichever model was defined last, with no diagnostic. Pabalu can't tell which model a driver call means, so it now draws no edge. The call gets the unknown "The MongoDB collection people is stored by two Mongoose models, Admin and Member". A diagnostic at the second model's definition names both models. Calls through the models themselves still resolve.
+- **A query awaited twice recorded two reads.** Each path now remembers the queries and cursors it has run. Awaiting or `exec()`-ing the same query object again records nothing more; Mongoose itself refuses to run a query twice. When paths join, a query counts as run only if it ran on both paths. Two separate queries are still two reads.
+- **`??=`, `||=` and `&&=` didn't count as handle assignments**, so `client ??= new MongoClient(uri)` and `global._mongo ||= client.connect()` gave no handle. They now count like `=`. A logical assignment of something that isn't a handle still makes the variable untrusted.
+- **The redirect check skipped a final `return` that returns a query.** The check decides whether an action only ever redirects, and so whether its writes are unconditional. It skipped such a query so that the query's reads wouldn't be recorded twice. A Mongoose `pre` hook on that query could redirect, and that redirect was missed. The returned query now runs once at the `return`, the check sees its outcomes, and the result is passed on, so the query is not run a second time. Before the fix, the test passed only by accident: the hook's body ran after the action returned and was mistaken for the action's own last statement. The test now uses a hook whose last statement isn't the redirect.
+
+The class-getter singleton client stays a known limit.
+
+Recorded projects, measured the same way as the table above, on the same machine with Node 26.13.1. `main` is a build of `cfa2a27`; `branch` is this fix. The source copies were made again for this run, so the hashes differ from the table above. The counts match it.
+
+| Project | main s | branch s | Features | Reads | Writes | Unknowns | Full facts SHA-256 (main = branch) |
+|---|---:|---:|---:|---:|---:|---:|---|
+| resort-booking | 96.9 | 61.6 | 66 | 0 | 0 | 11230 | identical `2f9f6886ae7e6e5a…` |
+| medical-clinic-web | 26.0 | 27.0 | 38 | 0 | 0 | 2266 | identical `afd3a5bf559a3b12…` |
+| medical-store | 22.9 | 24.6 | 102 | 34 | 22 | 1720 | identical `1a8c7d7a9a6e0994…` |
+| rental-dress | 17.1 | 16.7 | 101 | 303 | 220 | 591 | identical `299b915c047783ec…` |
+| valley-portfolio | 10.3 | 11.0 | 22 | 24 | 11 | 114 | identical `0d3da0ce31210d5a…` |
+| bz-fitness-hub | 4.9 | 4.6 | 41 | 136 | 49 | 27 | identical `6eb8c8fc3e6d8d29…` |
+| lfg-platform | 3.3 | 3.3 | 26 | 24 | 19 | 8 | identical `c53320682ae0f89a…` |
+
+None of these projects uses MongoDB, so no fact was expected to change, and none did. The resort-booking times differ because of machine load: the `main` scan ran first, straight after `npm run check`. They don't measure the change. The two real apps and the holdout were not scanned again.
+
+`npm run check` on this fix: 108 of 108 test files and 846 of 846 tests passed, and the build passed.
+
 ## Fixture
 
 `test/mongodb-app.test.ts` holds a small blog app with an answer key written before its first run (commit `34bcbee`): four Mongoose models with a `ref`, a nested schema and timestamps, a driver-only collection (`stats`), a collection used by both styles (`users`), a `pre('save')` hook that writes another model, a transaction, `populate`, an upsert, and a collection name only known at runtime. The scan matches the key exactly, and `workers: 1` and `workers: 3` give the same JSON.
