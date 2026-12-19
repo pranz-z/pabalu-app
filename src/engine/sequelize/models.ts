@@ -291,8 +291,10 @@ export function readModels(project: Project, diagnostics: Diagnostic[], reserved
   }
 
   const modelOf = (node: Node | undefined) => node && resolveModel(catalog, node)
-  // Associations, hooks and scopes added by calls on a model.
-  for (const source of sources) {
+  // Associations, hooks and scopes added by calls on a model, in any file: one that only imports the models
+  // (`models/index.js`) need not mention Sequelize at all.
+  const callers = project.getSourceFiles().filter(source => !source.isDeclarationFile() && /\.(?:belongsTo|hasMany|hasOne|belongsToMany|addHook|hook|before[A-Z]|after[A-Z]|addScope)\b/.test(source.getFullText()))
+  for (const source of callers) {
     for (const call of source.getDescendantsOfKind(SyntaxKind.CallExpression)) {
       const callee = unwrap(call.getExpression())
       if (!Node.isPropertyAccessExpression(callee)) continue
@@ -478,4 +480,22 @@ function readTypescriptLinks(catalog: SequelizeCatalog, typed: { cls: ClassDecla
 /** Imported from a Sequelize package: decorators, data types and operators read or write nothing by themselves. */
 export function sequelizeDataFree(specifier: string, _name?: string) {
   return specifier === 'sequelize' || specifier === 'sequelize-typescript' || specifier === '@sequelize/core'
+}
+
+/** A database driver handed to Sequelize as `dialectModule`: Sequelize talks to the database through it, and the reader follows Sequelize. */
+export function sequelizeDriver(site: Node): boolean {
+  const assignment = site.getParent()
+  if (!assignment || !Node.isPropertyAssignment(assignment) || staticKey(assignment.getNameNode()) !== 'dialectModule' || unwrap(assignment.getInitializer()!) !== site) return false
+  const options = assignment.getParent()
+  const call = options?.getParent()
+  return !!call && Node.isNewExpression(call) && isSequelizeConstruct(call)
+}
+
+/** `A.hasMany(B)`, `A.init(...)` and the like on a model: they set the model up and read or write nothing. */
+export function sequelizeSetup(catalog: Pick<SequelizeCatalog, 'defines' | 'classes'>, node: Node): boolean {
+  if (!Node.isCallExpression(node)) return false
+  const callee = unwrap(node.getExpression())
+  if (!Node.isPropertyAccessExpression(callee)) return false
+  const name = callee.getName()
+  return (associations.has(name as AssociationKind) || name === 'init' || name === 'removeAttribute') && resolveModel(catalog, callee.getExpression()) !== undefined
 }

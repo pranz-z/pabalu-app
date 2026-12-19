@@ -93,3 +93,18 @@ test('sequelize-typescript classes', async () => {
   expect(facts.models.find(model => model.name === 'Player')!.fields[0].foreignKey).toBe(true)
   expect(facts.declaredRelations.map(link => link.from + '>' + link.to).sort()).toEqual(['Deal>Sponsor', 'Deal>Team', 'Player>Team'])
 })
+
+test('associations in a file that only imports the models, and a driver given as dialectModule', async () => {
+  // Both found by the blind holdout: the relation was missed without a word, and the `require` was a false unknown.
+  const facts = await scan({
+    'config/database.js': "import { Sequelize } from 'sequelize'\nconst sequelize = new Sequelize('db', 'u', 'p', { dialect: 'mysql', dialectModule: require('mysql2') })\nexport default sequelize\n",
+    'models/recipe.js': "import { DataTypes } from 'sequelize'\nimport sequelize from '../config/database.js'\nconst Recipe = sequelize.define('Recipe', { title: DataTypes.STRING }, { tableName: 'Recipe' })\nexport default Recipe\n",
+    'models/restaurant.js': "import { DataTypes } from 'sequelize'\nimport sequelize from '../config/database.js'\nconst Restaurant = sequelize.define('Restaurant', { name: DataTypes.STRING })\nexport default Restaurant\n",
+    'models/index.js': "import Recipe from './recipe.js'\nimport Restaurant from './restaurant.js'\nRecipe.belongsTo(Restaurant, { foreignKey: 'restaurant_id', as: 'restaurant' })\nRestaurant.hasMany(Recipe, { foreignKey: 'restaurant_id', as: 'recipes' })\nexport { Recipe, Restaurant }\n",
+    'app/api/recipes/route.js': "import { Recipe, Restaurant } from '../../../models'\nexport async function GET() { return Response.json(await Recipe.findAll({ include: [{ model: Restaurant, as: 'restaurant' }] })) }\n",
+  }, { next: '15', sequelize: '6', mysql2: '3' })
+  expect(facts.declaredRelations.map(link => link.from + '>' + link.to + ':' + link.field)).toEqual(['Recipe>Restaurant:restaurant_id'])
+  const route = facts.features.find(item => item.method === 'GET')!
+  expect([...new Set(route.nodes.filter(node => node.kind === 'read').map(node => node.model))].sort()).toEqual(['Recipe', 'Restaurant'])
+  expect(route.unknowns).toEqual([])
+})

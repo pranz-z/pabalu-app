@@ -10,6 +10,7 @@ import { postgresFactory, sqlModule } from '../project/stack.js'
 import { sqlCall, sqlConstruct } from './sqlclient.js'
 import { typeormCall, typeormConstruct, typeormMember } from './typeormclient.js'
 import { modelClass, sequelizeCall, sequelizeConstruct, sequelizeMember } from '../sequelize/calls.js'
+import { sequelizeDriver } from '../sequelize/models.js'
 import { drizzleFactory, expressionHelper } from '../drizzle/client.js'
 import { drizzleCall, drizzleQueryCall, embedded, executeDrizzle, relationalQuery } from '../drizzle/queries.js'
 import { postgresCall, observePostgres } from './postgres.js'
@@ -207,6 +208,10 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
     if (found) return found
   }
   if (walk.context.sequelize) {
+    if (Node.isCallExpression(site) && site.getExpression().getText() === 'require' && sequelizeDriver(site)) {
+      walk.covered.add(site)
+      return [settle(frame, external)]
+    }
     const found = sequelizeConstruct(walk, target, args, site, frame, construct)
     if (found) return found
     const defined = walk.context.sequelize.defines.get(site)
