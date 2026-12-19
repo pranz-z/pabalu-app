@@ -13,6 +13,7 @@ import { renderResult } from './render.js'
 import { observePostgres } from './postgres.js'
 import { executeDrizzle, embedded } from '../drizzle/queries.js'
 import { executeMongo } from '../mongodb/calls.js'
+import { awaitQuery, runsWhenAwaited } from '../querybuilder/client.js'
 import { reportUnsent, sendValue, type Query } from './supabase.js'
 import type { Catalog } from '../supabase/catalog.js'
 import { bindPattern, resolveDeclaration } from './bindings.js'
@@ -40,6 +41,8 @@ export interface Context {
   /** Sequelize models and associations. */
   sequelize?: import('../sequelize/models.js').SequelizeCatalog
   sql?: Partial<Record<'mysql' | 'sqlite', import('../sqlmigrations/index.js').SqlCatalog>>
+  /** Knex and Kysely tables, read from migrations and Kysely's `DB` type. */
+  querybuilder?: import('../querybuilder/schema.js').QueryCatalog
 }
 
 function globalAlias(node: Node, seen = new Set<Node>()): boolean {
@@ -77,6 +80,7 @@ export class Walker {
   usedTypeorm = false
   usedFirestore = false
   usedSequelize = false
+  usedQueryBuilder = false
   readonly builtQueries: Query[] = []
   readonly otherInvocations = new Set<Node>()
   readonly externalCalls = new Set<Node>()
@@ -191,11 +195,13 @@ export class Walker {
       if (value.kind === 'drizzle-query') return executeDrizzle(this,value,path,execution)
       if (value.kind === 'mongo-query') return executeMongo(this,value,path,execution)
       if (value.kind === 'postgres-query') return observePostgres(this, value, path)
+      if (runsWhenAwaited(value)) return awaitQuery(this, value, path, execution)
       if (value.kind !== 'promise') return [settle(path,value)]
       const outcome: Frame = { ...path, kind:value.terminator ? 'terminate' : value.rejected ? 'throw' : 'next',
         label:value.terminator, value:value.value, writes:new Set([...frame.writes,...value.writes]) }
       if (outcome.kind === 'next' && outcome.value.kind === 'drizzle-query') return executeDrizzle(this,outcome.value,outcome,execution)
       if (outcome.kind === 'next' && outcome.value.kind === 'mongo-query') return executeMongo(this,outcome.value,outcome,execution)
+      if (outcome.kind === 'next' && runsWhenAwaited(outcome.value)) return awaitQuery(this, outcome.value, outcome, execution)
       return outcome.kind === 'next' && outcome.value.kind === 'postgres-query'
         ? observePostgres(this, outcome.value, outcome) : [outcome]
     })

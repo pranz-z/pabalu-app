@@ -5,6 +5,7 @@ import { location } from './compiler.js'
 import { supabaseModule } from './supabase.js'
 import { swiftApp, swiftIgnored } from '../swift/index.js'
 import { firebasePaths } from '../firestore/rules.js'
+import { queryModule } from '../querybuilder/modules.js'
 
 type Id = StackDetection['id']
 type Evidence = StackDetection['evidence'][number]
@@ -77,6 +78,7 @@ function packageStack(name: string): Id | undefined {
   if (sqlModule(name)) return sqlModule(name)
   if (name === 'typeorm') return 'typeorm'
   if (name === 'sequelize' || name === 'sequelize-typescript' || name === '@sequelize/core') return 'sequelize'
+  if (queryModule(name)) return queryModule(name)
   if (name === 'next' || name.startsWith('next/')) return 'nextjs'
   if (name === 'prisma' || name === '@prisma/client' || name.startsWith('@prisma/client/')) return 'prisma'
   if (supabaseModule(name)) return 'supabase'
@@ -164,7 +166,7 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
   }
   // Drizzle reads MySQL and SQLite itself, so its project keeps that reader.
   if (found.has('drizzle')) { found.delete('mysql'); found.delete('sqlite') }
-  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'typeorm', 'sequelize', 'mysql', 'sqlite', 'laravel', 'react-native', 'expo', 'flutter', 'swift'] as const).flatMap(id => {
+  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'typeorm', 'sequelize', 'knex', 'kysely', 'mysql', 'sqlite', 'laravel', 'react-native', 'expo', 'flutter', 'swift'] as const).flatMap(id => {
     const evidence = found.get(id)
     return evidence ? [{ id, evidence }] : []
   })
