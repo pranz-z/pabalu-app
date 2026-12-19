@@ -86,6 +86,8 @@ function packageStack(name: string): Id | undefined {
   if (name === '@neondatabase/serverless') return 'neon'
 }
 
+const knexMigration = /\.schema\s*\.\s*(?:createTable|createTableIfNotExists|alterTable|table)\s*\(\s*['"`][^'"`]+['"`]\s*,\s*(?:async\s+)?(?:function\b|\(?\s*\w*\s*\)?\s*=>)/
+
 export function detectStack(files: ReadonlyMap<string, string>, project: Project): StackDetection[] {
   const found = new Map<Id, Evidence[]>()
   function add(id: Id | undefined, evidence: Evidence) {
@@ -160,6 +162,12 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
     if (file === firestoreFiles.rules) add('firestore', { ...at, kind: 'schema' })
     if (file === firestoreFiles.indexes) add('firestore', { ...at, kind: 'config' })
     if (supabaseSql(file)) add('supabase', { ...at, kind: 'schema' })
+    // A Knex migration (`exports.up = knex => knex.schema.createTable('t', t => …)`) is Knex even when only a wrapper package is listed.
+    if (/(?:^|\/)migrations\/[^/]+\.[cm]?[jt]s$/.test(file)) {
+      const text = files.get(file) ?? ''
+      const hit = knexMigration.exec(text)
+      if (hit && /\b(?:exports\.up|export\s+(?:async\s+)?function\s+up|up\s*[:=])/.test(text)) add('knex', { file, line: text.slice(0, hit.index).split('\n').length, kind: 'schema', detail: file })
+    }
     if (postgresMigration.test(file)) {
       for (const id of ['pg', 'neon'] as const) if (found.has(id)) add(id, { ...at, kind: 'schema' })
     }

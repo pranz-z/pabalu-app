@@ -3,7 +3,7 @@ import type { CauseCode } from '../../shared/causes.js'
 import { alternatives, clone, data, external, promise, properties, settle, type Frame, type Value } from '../analysis/values.js'
 import type { Walker } from '../analysis/walker.js'
 import { queryFactory, type QueryLibrary } from './modules.js'
-import { keyOf, type QueryCatalog } from './schema.js'
+import { keyOf, snakeOf, type QueryCatalog } from './schema.js'
 
 type Op = 'select' | 'create' | 'update' | 'delete' | 'upsert'
 
@@ -167,7 +167,9 @@ function tableNamed(walk: Walker, lib: QueryLibrary, text: string, ctes: Record<
   const name = text.trim().split(/\s+as\s+/i)[0].trim()
   if (Object.hasOwn(ctes, name)) return { reads: ctes[name], problems: [] }
   const tables = catalog(walk)?.tables
-  const key = [keyOf(name), keyOf(name.split('.').pop()!)].find(item => tables?.has(item))
+  const last = name.split('.').pop()!
+  const names = lib === 'kysely' && catalog(walk)?.camelCase ? [snakeOf(name), snakeOf(last)] : [name, last]
+  const key = names.map(keyOf).find(item => tables?.has(item))
   if (key) return { table: catalog(walk)!.label(key), reads: [], problems: [] }
   return { reads: [], problems: [`The table ${name} isn't in the schema Pabalu read`] }
 }

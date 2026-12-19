@@ -16,7 +16,12 @@ export interface QueryCatalog {
   relations: Relation[]
   schemaFiles: string[]
   symbolHashes: Record<string, string>
+  /** Kysely's CamelCasePlugin is in use: the code names tables and columns in camelCase. */
+  camelCase: boolean
 }
+
+/** `userSession` → `user_session`, as Kysely's CamelCasePlugin maps names. */
+export const snakeOf = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
 
 export const keyOf = (name: string) => name.toLowerCase()
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value) ?? '').digest('hex')
@@ -306,7 +311,7 @@ export function readQuerySchema(project: Project, diagnostics: Diagnostic[], tak
       else if (modifier.name === 'unique') column.unique = true
       else if (modifier.name === 'notNullable') column.notNull = true
       else if (modifier.name === 'nullable') column.notNull = false
-      else if (modifier.name === 'defaultTo') column.default = defaultText(value)
+      else if (modifier.name === 'defaultTo' || modifier.name === 'default') column.default = defaultText(value)
       else if (modifier.name === 'references' || modifier.name === 'inTable' || modifier.name === 'onDelete' || modifier.name === 'onUpdate' && rest.length) rest.push(modifier)
       else if (knexQuiet.has(modifier.name)) continue
       else unreadable(modifier.call, table)
@@ -460,6 +465,7 @@ export function readQuerySchema(project: Project, diagnostics: Diagnostic[], tak
   }
 
   // Kysely's `DB` type: one property per table, whose type's properties are the columns.
+  const camelCase = libraries.has('kysely') && sources.some(source => source.getDescendantsOfKind(SyntaxKind.NewExpression).some(item => item.getExpression().getText() === 'CamelCasePlugin'))
   if (libraries.has('kysely')) {
     for (const { node, type } of databaseTypes(sources)) {
       files.add(location(node).file)
@@ -468,7 +474,7 @@ export function readQuerySchema(project: Project, diagnostics: Diagnostic[], tak
       const declared = type.getSymbol()?.getDeclarations()[0] ?? type.getAliasSymbol()?.getDeclarations()[0] ?? node
       if (open) diagnostics.push({ ...location(declared), message: "Pabalu can't read all of this Kysely DB type" })
       for (const property of type.getProperties()) {
-        const name = property.getName()
+        const name = camelCase ? snakeOf(property.getName()) : property.getName()
         if (tables.has(keyOf(name))) continue
         const declaration = property.getDeclarations()[0]
         if (!declaration) continue
@@ -483,7 +489,7 @@ export function readQuerySchema(project: Project, diagnostics: Diagnostic[], tak
           const typeNode = Node.isPropertySignature(place) ? place.getTypeNode() : undefined
           const text = typeNode?.getText() ?? column.getTypeAtLocation(place).getText(place)
           const optional = (Node.isPropertySignature(place) && place.hasQuestionToken()) || /\bnull\b/.test(text)
-          table.columns.push({ name: column.getName(), type: text, notNull: !optional, primary: false, unique: false, file: where.file, line: where.line })
+          table.columns.push({ name: camelCase ? snakeOf(column.getName()) : column.getName(), type: text, notNull: !optional, primary: false, unique: false, file: where.file, line: where.line })
           files.add(where.file)
         }
         tables.set(table.key, table)
@@ -523,7 +529,7 @@ export function readQuerySchema(project: Project, diagnostics: Diagnostic[], tak
   }
   const relations: Relation[] = foreignKeys.flatMap(link => tables.has(link.from) && tables.has(link.to) && link.columns.length
     ? [{ file: link.file, line: link.line, from: label(link.from), field: link.columns[0], to: label(link.to) }] : [])
-  return { tables, foreignKeys, label, models, relations, schemaFiles: [...files].sort(), symbolHashes }
+  return { tables, foreignKeys, label, models, relations, schemaFiles: [...files].sort(), symbolHashes, camelCase }
 }
 
 /** The type arguments of `new Kysely<DB>()`, `createKysely<DB>()` and `Kysely<DB>` annotations. */
