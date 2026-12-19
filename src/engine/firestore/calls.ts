@@ -93,6 +93,7 @@ const each = (refs: Value[], op: string) => refs.map((ref): Effect => [ref, op])
 
 /** Records reads (`op` "read") and writes on references. */
 function record(walk: Walker, effects: Effect[], site: Node, frame: Frame) {
+  walk.usedFirestore = true
   walk.covered.add(site)
   walk.queryCalls.add(site)
   const before = new Set(frame.writes)

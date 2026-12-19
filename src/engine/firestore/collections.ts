@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { Node, SyntaxKind, type CallExpression, type Project, type SourceFile } from 'ts-morph'
 import type { Field, Model, ProjectFacts, Relation } from '../../shared/index.js'
 import { location } from '../project/compiler.js'
@@ -27,7 +28,10 @@ export function isHandle(node: Node, depth = 0): boolean {
   const value = strip(Node.isAwaitExpression(unwrap(node)) ? (unwrap(node) as import('ts-morph').AwaitExpression).getExpression() : node)
   if (Node.isIdentifier(value)) {
     const init = constInitializer(value)
-    return !!init && isHandle(init, depth + 1)
+    if (init) return isHandle(init, depth + 1)
+    // A `let` whose every value is a handle, such as a lazily filled singleton. An empty start (`null`) is not a value.
+    const values = letValues(value)
+    return !!values?.length && values.every(item => isHandle(item, depth + 1))
   }
   if (Node.isCallExpression(value)) {
     const callee = strip(value.getExpression())
@@ -39,12 +43,54 @@ export function isHandle(node: Node, depth = 0): boolean {
       const base = moduleSite(strip(callee.getExpression()))
       return base?.module === 'firebase-admin' && (base.name === 'default' || base.name === '*')
     }
+    // A local getter such as `getDb()`, when every value it returns is a handle.
+    const returns = !site && returnsOf(callee)
+    return !!returns && returns.length > 0 && returns.every(item => isHandle(item, depth + 1))
   }
   if (Node.isNewExpression(value)) {
     const site = moduleSite(strip(value.getExpression()))
-    return site?.module === '@google-cloud/firestore' && site.name === 'Firestore'
+    return !!site && adminModules.has(site.module) && site.name === 'Firestore'
   }
   return false
+}
+
+const empty = (node: Node) => Node.isNullLiteral(node) || (Node.isIdentifier(node) && node.getText() === 'undefined')
+
+/** Every value a `let` or `var` gets, its empty start left out; nothing for a `const` or anything else. */
+const letCache = new WeakMap<Node, Node[] | undefined>()
+function letValues(name: Node): Node[] | undefined {
+  const declaration = definition(name)
+  if (!declaration || !Node.isVariableDeclaration(declaration) || declaration.getSourceFile().isDeclarationFile()) return
+  if (letCache.has(declaration)) return letCache.get(declaration)
+  letCache.set(declaration, undefined)
+  const id = declaration.getNameNode()
+  if (!Node.isIdentifier(id)) return
+  const found: Node[] = []
+  const init = declaration.getInitializer()
+  if (init && !empty(unwrap(init))) found.push(init)
+  for (const reference of id.findReferencesAsNodes()) {
+    const parent = reference.getParent()
+    if (!Node.isBinaryExpression(parent) || strip(parent.getLeft()) !== reference) continue
+    const operator = parent.getOperatorToken().getKind()
+    if (operator === SyntaxKind.EqualsToken || operator === SyntaxKind.QuestionQuestionEqualsToken || operator === SyntaxKind.BarBarEqualsToken) found.push(parent.getRight())
+    else return
+  }
+  letCache.set(declaration, found)
+  return found
+}
+
+/** The values a function declared in the project returns, when the callee names one. */
+function returnsOf(callee: Node): Node[] | undefined {
+  let target: Node | undefined = Node.isIdentifier(callee) ? definition(callee) : undefined
+  if (target && Node.isVariableDeclaration(target)) target = target.getInitializer()
+  if (!target || !(Node.isFunctionDeclaration(target) || Node.isArrowFunction(target) || Node.isFunctionExpression(target))) return
+  if (target.getSourceFile().isDeclarationFile()) return
+  const body = target.getBody()
+  if (!body) return
+  if (!Node.isBlock(body)) return [body]
+  return body.getDescendantsOfKind(SyntaxKind.ReturnStatement)
+    .filter(item => item.getFirstAncestor(node => Node.isFunctionLikeDeclaration(node) || Node.isArrowFunction(node)) === target)
+    .map(item => item.getExpression() ?? item)
 }
 
 /** Adds path parts to a base path. Collection names must be static; document ids become `{id}`. */
@@ -224,7 +270,10 @@ export function readFirestore(project: Project, files: ReadonlyMap<string, strin
     const [file, line] = places[0].split(/:(?=\d+$)/)
     diagnostics.push({ file, line: Number(line), message: `${places.length} Firestore calls run in client code. Pabalu follows server code, so their reads and writes aren't shown. ${places.slice(0, 5).join(', ')}` })
   }
-  return { models, relations, paths, calls, schemaFiles: [where.rules, where.indexes].filter((item): item is string => !!item) }
+  // A collection's hash is its path and the fields seen for it, so an added or dropped field changes it and a moved line does not.
+  const symbolHashes: Record<string, string> = Object.create(null)
+  for (const model of models) symbolHashes[model.file + '#' + model.name] = createHash('sha256').update(JSON.stringify([model.name, model.fields.map(field => [field.name, field.seen])])).digest('hex')
+  return { models, relations, paths, calls, symbolHashes, schemaFiles: [where.rules, where.indexes].filter((item): item is string => !!item) }
 }
 
 /**

@@ -60,3 +60,14 @@ test('firebase.json can name the rules and index files', () => {
     .toEqual({ rules: 'firestore.rules', indexes: 'firestore.indexes.json' })
   expect(firebasePaths(new Map())).toEqual({})
 })
+
+test('an index field without fieldPath does not shift the lines of the fields after it', () => {
+  const text = JSON.stringify({
+    indexes: [{ collectionGroup: 'orders', fields: [{ order: 'ASCENDING' }, { fieldPath: 'status' }] }],
+    fieldOverrides: [{ collectionGroup: 'products', indexes: [] }, { collectionGroup: 'products', fieldPath: 'tags' }],
+  }, null, 2)
+  const lines = text.split('\n')
+  const lineOf = (name: string) => lines.findIndex(line => line.includes(`"fieldPath": "${name}"`)) + 1
+  expect(readIndexes(text, 'firestore.indexes.json').fields.map(({ field, line }) => [field, line]))
+    .toEqual([['status', lineOf('status')], ['tags', lineOf('tags')]])
+})

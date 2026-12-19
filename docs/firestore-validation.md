@@ -89,6 +89,36 @@ A fresh review of the whole branch found three problems, fixed in `06e655b` with
 
 After these fixes the two real apps give the same results as above, the holdout is still 11 of 11 exact, and the 7 recorded projects are still identical to `main`.
 
+## Deferred minors fixed
+
+Measured 2026-12-19 on the same machine with Node 26.13.1. `main` is a build of `cfa2a27`; `branch` is this branch. The seven minors deferred from the Firestore reader's review (PR #7), each with a test that failed first, except item 4:
+
+1. **A getter function that returns the handle** (`getDb()`) wasn't followed before the trace, so its collections showed as "found only while tracing". The collection list now follows a local function whose every return is a handle, and a `let` whose every value is one, such as `let db = null; function getDb() { if (!db) db = getFirestore(); return db }` (the empty `null` start is left out). A getter that may return something else is still not a handle. Tests: `test/firestore-collections.test.ts`.
+2. **`new Firestore()` from `firebase-admin/firestore`** was a handle while tracing but not before. The collection list now accepts it from either `@google-cloud/firestore` or `firebase-admin/firestore`. Test: `test/firestore-collections.test.ts`.
+3. **Firestore was missing from the schema hashes.** Each Firestore collection now has a `file#name` hash of its path and the fields seen for it, like the other readers' models. A feature that runs a Firestore read or write now also changes its hash when `firestore.rules` or `firestore.indexes.json` changes, so "what changed since the last scan" counts it as edited; a feature that doesn't touch Firestore keeps its hash. Test: `test/firestore-collections.test.ts`.
+4. **"No Laravel name check"** (Firestore collection names weren't checked against Laravel model names): not a bug, no code change. The Laravel reader runs after the Firestore reader and is given every model name found before it, Firestore collections included; a Laravel model whose name is taken is shown as `laravel.<name>` (`src/engine/laravel/index.ts`). A test now pins this: a Firestore `records` collection and a Laravel `records` migration give `records` (Firestore) and `laravel.records`. It passed before any change.
+5. **A nested `firestore.rules` turned Firestore on without being read.** Stack detection now uses the same file lookup as the reader: `firestore.rules` and `firestore.indexes.json` at the root, or the paths `firebase.json` names. A rules or index file in another folder (say `functions/firestore.rules`) neither turns Firestore on nor is read, which is what the [reader design](superpowers/specs/2026-12-03-firestore-reader-design.md) says. Test: `test/firestore-stack.test.ts`.
+6. **Index field lines drifted** when an index field or field override had no `fieldPath`: it took the next field's line, and every later field shifted by one. Only an entry with a `fieldPath` now takes one from the text. Test: `test/firestore-rules.test.ts`.
+7. **The "No database schema found" banner** listed only Prisma, SQL and Laravel, even for a Firestore project where no collection resolved. When Firestore is detected and no model is found, the banner now reads "No Firestore collections found. Pabalu lists collections from firestore.rules and from fixed collection() and doc() paths in your code." Every other project keeps the old text. The text moved to `schemaBanner` in `src/explain/index.ts`. Test: `test/explain.test.ts`.
+
+### Recorded projects
+
+`node scripts/measure-scan.mjs <dist> <copy> 1` on fresh sanitized copies of the 7 recorded projects (no `node_modules`, `.git`, `.next`, `dist`, `build`, `.vercel` or `.env*`). None of them uses Firestore, so no difference was expected and none was found. The hashes differ from the table above because the engine and these projects have changed since 2026-12-03; what matters is that `main` and `branch` agree.
+
+| Project | Features | Reads | Writes | Unknowns | Full facts SHA-256 (main = branch) |
+|---|---:|---:|---:|---:|---|
+| resort-booking | 66 | 0 | 0 | 11230 | identical `2f9f6886ae7e6e5a…` |
+| medical-clinic-web | 38 | 0 | 0 | 2266 | identical `afd3a5bf559a3b12…` |
+| medical-store | 102 | 34 | 22 | 1720 | identical `1a8c7d7a9a6e0994…` |
+| rental-dress | 101 | 303 | 220 | 591 | identical `299b915c047783ec…` |
+| valley-portfolio | 22 | 24 | 11 | 114 | identical `0d3da0ce31210d5a…` |
+| bz-fitness-hub | 41 | 136 | 49 | 27 | identical `6eb8c8fc3e6d8d29…` |
+| lfg-platform | 26 | 24 | 19 | 8 | identical `c53320682ae0f89a…` |
+
+Intended differences, none of which these projects reach: Firestore projects gain `symbolHashes` entries for their collections and new hashes for features that touch Firestore; a nested rules file alone no longer adds Firestore to the stack; Firestore apps that use a getter or `new Firestore()` from `firebase-admin/firestore` list their collections without the "found only while tracing" note; index field lines can move to the right line; the empty-schema banner text changes for Firestore projects.
+
+`npm run check`: 107 of 107 test files and 850 of 850 tests passed, 8 of them new; the bundled sample reports 35 checked facts. An earlier full run, made while the 14 measurement scans ran alongside, had `test/mcp-workspace.test.ts` time out at 120 s; alone it passed in 64 s, and the final run was green.
+
 ## Fixture
 
 `test/firestore-app.test.ts` holds a small app with an answer key written before its first run: rules, an index file, both SDK styles, a transaction, a batch, a collection group, a client component and one runtime path. The scan matches the key exactly, and `workers: 1` and `workers: 3` give the same JSON.
