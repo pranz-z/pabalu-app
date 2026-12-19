@@ -39,12 +39,12 @@ Endings where `inflection` has special rules are left alone: the model gets no t
 
 ## Associations
 
-`A.hasMany(B, opts)`, `A.hasOne(B, opts)`, `A.belongsTo(B, opts)` and `A.belongsToMany(B, { through })`, anywhere in the project, where `A` and `B` resolve statically to models in the catalog. An association whose sides can't be resolved is a diagnostic.
+`A.hasMany(B, opts)`, `A.hasOne(B, opts)`, `A.belongsTo(B, opts)` and `A.belongsToMany(B, { through })`, anywhere in the project (a file that only imports the models counts too), where `A` and `B` resolve statically to models in the catalog. An association whose sides can't be resolved is a diagnostic.
 
 - `belongsTo`: A holds the foreign key. Relation `A → B`.
 - `hasMany`, `hasOne`: B holds it. Relation `B → A`.
-- `belongsToMany`: with `through` a model, relations `through → A` and `through → B`. With `through` a string that names no model, no relation is drawn.
-- The relation's field is `foreignKey` when it is a literal (or `{ name }`), else `as`, else the target's model name. `A.hasMany(B)` and `B.belongsTo(A)` with the same field draw one relation.
+- `belongsToMany`: with `through` a model (or a string naming one), relations `through → A` and `through → B`. With `through` a string that names no model, no relation is drawn, and reads or writes through it are unknowns.
+- The relation's field is `foreignKey` when it is a literal (or `{ name }`). Without one it is, for `belongsTo`, `as` or else the target's name; for `hasMany` and `hasOne`, the source's name; for `belongsToMany`, the side's model name (`otherKey` names the second side). Two associations that draw the same pair with the same field draw one relation; a defaulted field is dropped when the same pair is drawn again.
 - `as` is kept for `include` and accessor methods. `onDelete: 'CASCADE'` is kept for cascading deletes.
 
 ## Calls
