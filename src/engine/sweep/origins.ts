@@ -3,6 +3,7 @@ import { annotatedTransaction, prismaModule } from '../project/prisma.js'
 import { annotatedClient, factoryReference, usesSupabase } from '../project/supabase.js'
 import { importedFactory } from '../project/supabase.js'
 import { sqlFactory, typeormFactory } from '../project/stack.js'
+import { isSequelizeConstruct } from '../sequelize/models.js'
 import { drizzleFactory } from '../drizzle/client.js'
 import { firestoreFactoryCall } from '../firestore/client.js'
 import { modelsObject, staticHandle, staticModel } from '../mongodb/handles.js'
@@ -25,9 +26,11 @@ export interface OriginOptions {
   mongodb?: boolean
   sql?: boolean
   typeorm?: boolean
+  /** Sequelize models: a model class, a `define` call or a `new Sequelize` is a capability. */
+  sequelize?: import('../sequelize/models.js').SequelizeCatalog
 }
 
-export function buildOrigins(project: Project, generated: ReadonlySet<string>, { searchLimit = 30_000, reuse = true, mongodb = false, sql = false, typeorm = false }: OriginOptions = {}) {
+export function buildOrigins(project: Project, generated: ReadonlySet<string>, { searchLimit = 30_000, reuse = true, mongodb = false, sql = false, typeorm = false, sequelize }: OriginOptions = {}) {
   const assignments = new Map<Node, Node[]>()
   const argumentsByParameter = new Map<Node, {call:Node; argument:Node}[]>()
   const members = new Map<string, Node[]>()
@@ -166,6 +169,7 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>, {
         if (Node.isCallExpression(node) && importedFactory(node.getExpression(),drizzleFactory)) return { found: true, seen }
         if (firestoreFactoryCall(node)) return { found: true, seen }
         if (typeorm && (Node.isCallExpression(node) || Node.isNewExpression(node)) && importedFactory(node.getExpression(), (module, name) => module === 'typeorm' && !!typeormFactory(module, name))) return { found: true, seen }
+        if (sequelize && (sequelize.classes.has(node) || sequelize.defines.has(node) || isSequelizeConstruct(node))) return { found: true, seen }
         if (sql && (Node.isCallExpression(node) || Node.isNewExpression(node)) && importedFactory(node.getExpression(), sqlFactory)) return { found: true, seen }
         if (mongodb && (Node.isCallExpression(node) || Node.isNewExpression(node) || Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node)) &&
           (staticModel(node) !== undefined || staticHandle(node) !== undefined || mongooseConnection(node) || mongooseLookup(node))) return { found: true, seen }

@@ -36,6 +36,11 @@ export function identifier(walk: Walker, site: Node, frame: Frame): Frame[] {
     const required = specifier ? undefined : requireSite(site)
     if (required && mongoModule(required.module)) return [settle(frame, { kind: 'external', ...required })]
   }
+  if (walk.context.sequelize && !specifier) {
+    // `const { Sequelize } = require('sequelize')` reads like an import.
+    const required = requireSite(site)
+    if (required && /^(?:sequelize|sequelize-typescript|@sequelize\/core)$/.test(required.module)) return [settle(frame, { kind: 'external', ...required })]
+  }
   if (walk.context.firestore && !specifier) {
     // `const { getFirestore } = require('firebase-admin/firestore')` reads like an import.
     const required = requireSite(site)

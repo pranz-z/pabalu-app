@@ -517,7 +517,7 @@ function externalStory(feature: Feature) {
 
 export const scanCoverage = 'Pabalu traces server actions, route handlers, and supported backend work in page renders, shared layouts, and dynamic metadata.'
 
-const stackNames = { nextjs: 'Next.js', prisma: 'Prisma', supabase: 'Supabase', pg: 'node-postgres', neon: 'Neon', drizzle: 'Drizzle', firestore: 'Firestore', mongodb: 'MongoDB', typeorm: 'TypeORM', mysql: 'MySQL', sqlite: 'SQLite', laravel: 'Laravel', 'react-native': 'React Native', expo: 'Expo', flutter: 'Flutter', swift: 'Swift' }
+const stackNames = { nextjs: 'Next.js', prisma: 'Prisma', supabase: 'Supabase', pg: 'node-postgres', neon: 'Neon', drizzle: 'Drizzle', firestore: 'Firestore', mongodb: 'MongoDB', typeorm: 'TypeORM', sequelize: 'Sequelize', mysql: 'MySQL', sqlite: 'SQLite', laravel: 'Laravel', 'react-native': 'React Native', expo: 'Expo', flutter: 'Flutter', swift: 'Swift' }
 
 export const firestoreNote = 'Firestore has no schema. Pabalu lists the fields it saw in your code and index file.'
 export const mongoNote = 'These MongoDB collections have no schema in your code. Pabalu lists the fields it saw.'
