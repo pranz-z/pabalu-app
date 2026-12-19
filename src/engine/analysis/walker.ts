@@ -35,6 +35,8 @@ export interface Context {
   /** MySQL and SQLite catalogs, read from the migrations. */
   /** TypeORM entities, read from `@Entity` classes. */
   typeorm?: import('../typeorm/entities.js').EntityCatalog
+  /** Sequelize models and associations. */
+  sequelize?: import('../sequelize/models.js').SequelizeCatalog
   sql?: Partial<Record<'mysql' | 'sqlite', import('../sqlmigrations/index.js').SqlCatalog>>
 }
 
@@ -71,6 +73,7 @@ export class Walker {
   usedPostgres = false
   usedSql = false
   usedTypeorm = false
+  usedSequelize = false
   readonly builtQueries: Query[] = []
   readonly otherInvocations = new Set<Node>()
   readonly externalCalls = new Set<Node>()
@@ -237,7 +240,7 @@ export class Walker {
 
   report(node: Node, cause: Cause, reason: string, frame?: Frame) {
     // Use database-neutral wording for projects with non-Prisma clients.
-    const text = (this.context.usesSupabase || this.context.postgres || this.context.drizzle || this.context.firestore || this.context.mongodb || this.context.sql || this.context.typeorm) && !this.models.size ? reason.replace(/\bPrisma\b/g, 'database') : reason
+    const text = (this.context.usesSupabase || this.context.postgres || this.context.drizzle || this.context.firestore || this.context.mongodb || this.context.sql || this.context.typeorm || this.context.sequelize) && !this.models.size ? reason.replace(/\bPrisma\b/g, 'database') : reason
     const id = this.flow.step(node, 'unknown', text, frame)
     const unknown = this.flow.unknownByNodeId.get(id)
     // The first reason at a call is the one shown, so its cause is the one kept.

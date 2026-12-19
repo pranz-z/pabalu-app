@@ -19,6 +19,7 @@ import { readDrizzleSchema } from './drizzle/schema.js'
 import { readFirestore } from './firestore/collections.js'
 import { readMongo } from './mongodb/collections.js'
 import { readEntities } from './typeorm/entities.js'
+import { readModels as readSequelize } from './sequelize/models.js'
 import { migrationsFor, readSql, type SqlCatalog } from './sqlmigrations/index.js'
 import { readSupabase } from './supabase/catalog.js'
 import { detectStack } from './project/stack.js'
@@ -204,10 +205,12 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   const sqlRead = Object.values(sqlCatalogs)
   const typeorm = enabled.has('typeorm') ? readEntities(project, diagnostics, new Set(models.map(model => model.name))) : undefined
   if (typeorm) models.push(...typeorm.models)
+  const sequelize = enabled.has('sequelize') ? readSequelize(project, diagnostics, new Set(models.map(model => model.name))) : undefined
+  if (sequelize) models.push(...sequelize.models)
   const laravel = enabled.has('laravel') ? scanLaravel(files, diagnostics, new Set(models.map(model => model.name))) : undefined
-  const declaredRelations = [...prisma.declaredRelations, ...supabase.relations, ...(postgres?.relations ?? []), ...(drizzle?.relations ?? []), ...(firestore?.relations ?? []), ...(mongo?.relations ?? []), ...sqlRead.flatMap(item => item.relations), ...(typeorm?.relations ?? [])]
-  const schemaFiles = [...prisma.schemaFiles, ...supabase.schemaFiles, ...(postgres?.schemaFiles ?? []), ...(drizzle?.schemaFiles ?? []), ...(firestore?.schemaFiles ?? []), ...sqlRead.flatMap(item => item.schemaFiles), ...(typeorm?.schemaFiles ?? [])]
-  const schemaHashes = { ...prisma.symbolHashes, ...supabase.symbolHashes, ...postgres?.symbolHashes, ...drizzle?.symbolHashes, ...Object.assign({}, ...sqlRead.map(item => item.symbolHashes)), ...typeorm?.symbolHashes }
+  const declaredRelations = [...prisma.declaredRelations, ...supabase.relations, ...(postgres?.relations ?? []), ...(drizzle?.relations ?? []), ...(firestore?.relations ?? []), ...(mongo?.relations ?? []), ...sqlRead.flatMap(item => item.relations), ...(typeorm?.relations ?? []), ...(sequelize?.relations ?? [])]
+  const schemaFiles = [...prisma.schemaFiles, ...supabase.schemaFiles, ...(postgres?.schemaFiles ?? []), ...(drizzle?.schemaFiles ?? []), ...(firestore?.schemaFiles ?? []), ...sqlRead.flatMap(item => item.schemaFiles), ...(typeorm?.schemaFiles ?? []), ...(sequelize?.schemaFiles ?? [])]
+  const schemaHashes = { ...prisma.symbolHashes, ...supabase.symbolHashes, ...postgres?.symbolHashes, ...drizzle?.symbolHashes, ...Object.assign({}, ...sqlRead.map(item => item.symbolHashes)), ...typeorm?.symbolHashes, ...sequelize?.symbolHashes }
   const { entries, pages, symbolHashes } = discoverEntries(project)
   const mobile = enabled.has('react-native') || enabled.has('expo')
   if (mobile) {
@@ -234,16 +237,17 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   if (mongo) analysis.mongodb = mongo.context
   if (sqlDialects.length) analysis.sql = sqlCatalogs
   if (typeorm) analysis.typeorm = typeorm
+  if (sequelize) analysis.sequelize = sequelize
   analysis.mobile = mobile
-  const sweep = createSweep(project, generated, !!mongo, sqlDialects.length > 0, !!typeorm)
+  const sweep = createSweep(project, generated, !!mongo, sqlDialects.length > 0, !!typeorm, sequelize)
   const sourceHashes = new Map<string, string>()
   const fingerprint = (file: string) => {
     if (!sourceHashes.has(file)) sourceHashes.set(file, createHash('sha256').update(files.get(file) ?? '').digest('hex'))
     return sourceHashes.get(file)
   }
-  const foreignUse = foreignData(generated, enabled.has('firestore'), !!mongo, sqlDialects.length > 0, !!typeorm, mobile)
+  const foreignUse = foreignData(generated, enabled.has('firestore'), !!mongo, sqlDialects.length > 0, !!typeorm, mobile, !!sequelize)
   // Nothing below depends on the features, so it runs before them and the skeleton is complete.
-  detectUnsupported(project.getSourceFiles(), diagnostics, !!mongo, !!typeorm)
+  detectUnsupported(project.getSourceFiles(), diagnostics, !!mongo, !!typeorm, !!sequelize)
   const drizzleDatabase: InfraItem | undefined = drizzle?.dialect && drizzle.dialectEvidence ? {
     id:'drizzle:' + drizzle.dialect, label:({postgresql:'PostgreSQL',sqlite:'SQLite',mysql:'MySQL',turso:'Turso'})[drizzle.dialect] + ' via Drizzle',
     evidence:[drizzle.dialectEvidence],
@@ -292,7 +296,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
         else walker.reportData(found.node, found.cause, found.reason)
       }
     }
-    if (!entry.kind && !models.length && !supabase.schemaFiles.length && !postgres?.schemaFiles.length && !firestore && !mongo && !sqlDialects.length && !typeorm) walker.report(entry.site, 'schema.none', noSchemaReason)
+    if (!entry.kind && !models.length && !supabase.schemaFiles.length && !postgres?.schemaFiles.length && !firestore && !mongo && !sqlDialects.length && !typeorm && !sequelize) walker.report(entry.site, 'schema.none', noSchemaReason)
     const { reads, writes, nodes, edges, unknowns, exits, frameTable } = walker.flow
     const mayRead = [...walker.flow.mayRead].sort()
     const { id, name, file, line, triggers, route, method } = entry
@@ -301,6 +305,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
     symbolHashes[id] = createHash('sha256').update(JSON.stringify([symbolHashes[id],
       ...(walker.builtQueries.length || [...writes.values()].some(write => write.attempt) ? [supabase.symbolHashes] : []),
       ...(walker.usedTypeorm ? [typeorm?.schemaFiles.map(path => [path, fingerprint(path)])] : []),
+      ...(walker.usedSequelize ? [sequelize?.schemaFiles.map(path => [path, fingerprint(path)])] : []),
       ...(walker.usedSql ? [sqlRead.flatMap(item => item.schemaFiles).map(path => [path, fingerprint(path)])] : []),
       ...(walker.usedPostgres ? [postgres?.schemaFiles.map(path => [path, fingerprint(path)])] : []),
       [...dependencies].filter(path => files.has(path)).sort().map(path => [path, fingerprint(path)])])).digest('hex')
@@ -325,7 +330,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   }
 }
 
-function detectUnsupported(sources: import('ts-morph').SourceFile[], diagnostics: ProjectFacts['diagnostics'], mongodb = false, typeorm = false) {
+function detectUnsupported(sources: import('ts-morph').SourceFile[], diagnostics: ProjectFacts['diagnostics'], mongodb = false, typeorm = false, sequelize = false) {
   const reported = new Set<string>()
   for (const source of sources) {
     source.forEachDescendant(node => {
@@ -337,7 +342,7 @@ function detectUnsupported(sources: import('ts-morph').SourceFile[], diagnostics
       const module = imported.module
       const name = root ? accessedKey(target) ?? imported.name : imported.name
       // Mongoose is read when MongoDB is detected.
-      const unknownOrm = /^(?:typeorm$|sequelize$|@mikro-orm\/|mongoose$|knex$)/.test(module) && !(mongodb && module === 'mongoose') && !(typeorm && module === 'typeorm') &&
+      const unknownOrm = /^(?:typeorm$|sequelize$|@mikro-orm\/|mongoose$|knex$)/.test(module) && !(mongodb && module === 'mongoose') && !(typeorm && module === 'typeorm') && !(sequelize && module === 'sequelize') &&
         /^(?:drizzle|DataSource|Sequelize|MikroORM|connect|createConnection|createPool|default|knex)$/.test(name)
       const framework = /^(?:express|fastify|koa|@nestjs\/core|@sveltejs\/kit|nuxt|hono)$/.test(module) &&
         /^(?:default|fastify|Hono|NestFactory|create|defineNuxtConfig)$/.test(name)

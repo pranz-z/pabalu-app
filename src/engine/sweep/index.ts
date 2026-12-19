@@ -26,8 +26,8 @@ function deferredRenderReference(node: Node) {
     accessedKey(node.getExpression()) === 'bind' && node.getArguments().every(arg => Node.isLiteralExpression(arg) || Node.isNullLiteral(arg))
 }
 
-export function createSweep(project: Project, generated: ReadonlySet<string>, mongodb = false, sql = false, typeorm = false) {
-  const origins = buildOrigins(project, generated, { mongodb, sql, typeorm })
+export function createSweep(project: Project, generated: ReadonlySet<string>, mongodb = false, sql = false, typeorm = false, sequelize?: import('../sequelize/models.js').SequelizeCatalog) {
+  const origins = buildOrigins(project, generated, { mongodb, sql, typeorm, sequelize })
   function scan(entry: Entry, coverage: Coverage, report: (node: Node, cause: CauseCode, reason: string, dataReach?: true) => void, inspect?: (node: Node) => void) {
     const calls: { node:Node; target:Node; args:Node[]; eager:boolean }[] = []
     const inspected: Node[] = []

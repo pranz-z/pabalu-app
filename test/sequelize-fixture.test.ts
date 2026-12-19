@@ -145,7 +145,7 @@ test('the Sequelize fixture app matches its answer key', async () => {
     ['GET', 'app/api/authors/route.ts'], ['POST', 'app/api/authors/route.ts'], ['GET', 'app/api/authors/[id]/route.ts'], ['DELETE', 'app/api/authors/[id]/route.ts'],
     ['GET', 'app/api/books/route.ts'], ['POST', 'app/api/books/route.ts'], ['POST', 'app/api/loans/route.ts'], ['POST', 'app/api/loans/[id]/return/route.ts'],
     ['GET', 'app/api/members/[id]/loans/route.ts'], ['POST', 'app/api/tags/route.ts'], ['PUT', 'app/api/tags/route.ts'],
-  ]) expect(reasons(method, file), method + ' ' + file).toEqual([])
+  ]) expect(feature(method, file).unknowns, method + ' ' + file).toEqual([])
   expect(action('renameAuthor').unknowns).toEqual([])
   expect(action('overdue').unknowns).toEqual([])
 })

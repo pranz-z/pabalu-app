@@ -9,6 +9,7 @@ import { isModelQuery, prismaCall } from './queries.js'
 import { postgresFactory, sqlModule } from '../project/stack.js'
 import { sqlCall, sqlConstruct } from './sqlclient.js'
 import { typeormCall, typeormConstruct, typeormMember } from './typeormclient.js'
+import { modelClass, sequelizeCall, sequelizeConstruct, sequelizeMember } from '../sequelize/calls.js'
 import { drizzleFactory, expressionHelper } from '../drizzle/client.js'
 import { drizzleCall, drizzleQueryCall, embedded, executeDrizzle, relationalQuery } from '../drizzle/queries.js'
 import { postgresCall, observePostgres } from './postgres.js'
@@ -29,6 +30,7 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
     const found = typeormMember(walk, receiver, key as string, site, frame)
     if (found) return found
   }
+  if (receiver.kind === 'sequelize') return sequelizeMember(walk, receiver, key, site, frame)
   if (isMongo(receiver)) return mongoMember(walk, receiver, key, site, frame)
   if (walk.context.mongodb && receiver.kind === 'external' && receiver.module === 'mongoose') {
     if (receiver.name === 'default' || receiver.name === '*') {
@@ -104,6 +106,8 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
         if (fn) return [settle(frame,{ ...functionValue(fn,frame), receiver })]
         return walk.resolve(candidate, {...frame,receiver}).map(path => ({...path,receiver:frame.receiver}))
       }
+      const model = walk.context.sequelize && modelClass(walk, receiver.node)
+      if (model) return sequelizeMember(walk, model, key, site, frame)
       break
     }
     case 'namespace': {
@@ -202,6 +206,20 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
     const found = typeormConstruct(walk, target, args, site, frame, construct)
     if (found) return found
   }
+  if (walk.context.sequelize) {
+    const found = sequelizeConstruct(walk, target, args, site, frame, construct)
+    if (found) return found
+    const defined = walk.context.sequelize.defines.get(site)
+    if (defined) {
+      walk.covered.add(site)
+      return [settle(frame, { kind: 'sequelize', role: 'model', model: defined })]
+    }
+    const model = target.kind === 'class' && construct ? modelClass(walk, target.node) : undefined
+    if (model) {
+      walk.covered.add(site)
+      return [settle(frame, { ...model, role: 'instance', origin: 'new' })]
+    }
+  }
   if (walk.context.sql && target.kind === 'external') {
     const found = sqlConstruct(walk, target, args, site, frame, construct)
     if (found) return found
@@ -257,6 +275,7 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
     }
     if (base.kind === 'postgres') return postgresCall(walk, base, name, args, site, frame)
     if (base.kind === 'typeorm') return typeormCall(walk, base, name, args, site, frame, observe)
+    if (base.kind === 'sequelize') return sequelizeCall(walk, base, name, args, site, frame, observe)
     if (base.kind === 'sql') return sqlCall(walk, base, name, args, site, frame, observe)
     if (base.kind === 'postgres-query' && ['then', 'catch', 'finally'].includes(name)) {
       return observePostgres(walk, base, frame).flatMap(path =>
