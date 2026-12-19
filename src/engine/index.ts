@@ -230,6 +230,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   }
   const analysis = context(project, prisma.models, generated, supabase, enabled.has('supabase'), postgres)
   analysis.drizzle = drizzle
+  analysis.prismaActions = prisma.referentialActions
   if (firestore) analysis.firestore = { paths: firestore.paths }
   if (mongo) analysis.mongodb = mongo.context
   if (sqlDialects.length) analysis.sql = sqlCatalogs
