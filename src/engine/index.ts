@@ -207,7 +207,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   const laravel = enabled.has('laravel') ? scanLaravel(files, diagnostics, new Set(models.map(model => model.name))) : undefined
   const declaredRelations = [...prisma.declaredRelations, ...supabase.relations, ...(postgres?.relations ?? []), ...(drizzle?.relations ?? []), ...(firestore?.relations ?? []), ...(mongo?.relations ?? []), ...sqlRead.flatMap(item => item.relations), ...(typeorm?.relations ?? [])]
   const schemaFiles = [...prisma.schemaFiles, ...supabase.schemaFiles, ...(postgres?.schemaFiles ?? []), ...(drizzle?.schemaFiles ?? []), ...(firestore?.schemaFiles ?? []), ...sqlRead.flatMap(item => item.schemaFiles), ...(typeorm?.schemaFiles ?? [])]
-  const schemaHashes = { ...prisma.symbolHashes, ...supabase.symbolHashes, ...postgres?.symbolHashes, ...drizzle?.symbolHashes, ...Object.assign({}, ...sqlRead.map(item => item.symbolHashes)), ...typeorm?.symbolHashes }
+  const schemaHashes = { ...prisma.symbolHashes, ...supabase.symbolHashes, ...postgres?.symbolHashes, ...drizzle?.symbolHashes, ...firestore?.symbolHashes, ...Object.assign({}, ...sqlRead.map(item => item.symbolHashes)), ...typeorm?.symbolHashes }
   const { entries, pages, symbolHashes } = discoverEntries(project)
   const mobile = enabled.has('react-native') || enabled.has('expo')
   if (mobile) {
@@ -303,6 +303,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
       ...(walker.usedTypeorm ? [typeorm?.schemaFiles.map(path => [path, fingerprint(path)])] : []),
       ...(walker.usedSql ? [sqlRead.flatMap(item => item.schemaFiles).map(path => [path, fingerprint(path)])] : []),
       ...(walker.usedPostgres ? [postgres?.schemaFiles.map(path => [path, fingerprint(path)])] : []),
+      ...(walker.usedFirestore ? [firestore?.schemaFiles.map(path => [path, fingerprint(path)])] : []),
       [...dependencies].filter(path => files.has(path)).sort().map(path => [path, fingerprint(path)])])).digest('hex')
     const entryNode = nodes.find(node => node.kind === 'entry')
     if (entryNode) {

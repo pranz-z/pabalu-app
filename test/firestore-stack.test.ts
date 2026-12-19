@@ -55,3 +55,9 @@ test('firebase.json joins the files only for a Firestore setup, with the rules p
   }), [])
   expect([...custom.files.keys()]).toEqual(expect.arrayContaining(['firebase.json', 'config/app.rules', 'config/idx.json']))
 })
+
+test('a rules or index file turns Firestore on only where the reader reads it', () => {
+  expect(detect({ 'functions/firestore.rules': '', 'tools/firestore.indexes.json': '{}' })).toBeUndefined()
+  expect(detect({ 'firebase.json': JSON.stringify({ firestore: { rules: 'config/firestore.rules' } }), 'config/firestore.rules': '' })?.evidence)
+    .toContainEqual({ file: 'config/firestore.rules', line: 1, kind: 'schema', detail: 'config/firestore.rules' })
+})

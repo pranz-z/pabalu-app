@@ -98,3 +98,60 @@ test('an awaited reference still gives its written fields', () => {
   const result = read({ 'lib/db.ts': admin + "export async function f(id: string) {\n  const ref = await adb.collection('games').doc(id)\n  await ref.update({ state: 1 })\n}" })
   expect(result.fields('games')).toEqual([['state', 'code']])
 })
+
+test('a getter function that returns the handle is a handle before tracing', () => {
+  const result = read({ 'lib/db.ts': [
+    "import { getFirestore, Firestore } from 'firebase-admin/firestore'",
+    'export function getDb() { return getFirestore() }',
+    'export const getDb2 = () => getFirestore()',
+    'let cached: Firestore | null = null',
+    'export function getDb3() { if (!cached) cached = getFirestore(); return cached }',
+    "export const a = getDb().collection('orders')",
+    "export const b = getDb2().collection('users')",
+    "export const c = getDb3().collection('games').doc('x').collection('moves')",
+  ].join('\n') })
+  expect(result.names).toEqual(['orders', 'users', 'games', 'games/{id}/moves'])
+})
+
+test('a getter that may return something else is not a handle', () => {
+  const result = read({ 'lib/db.ts': [
+    "import { getFirestore } from 'firebase-admin/firestore'",
+    'export function getDb(fake: boolean) { if (fake) return { collection: (name: string) => name }; return getFirestore() }',
+    "export const a = getDb(false).collection('orders')",
+  ].join('\n') })
+  expect(result.names).toEqual([])
+})
+
+test('new Firestore() from firebase-admin/firestore is a handle before tracing', () => {
+  const result = read({ 'lib/db.ts': "import { Firestore } from 'firebase-admin/firestore'\nconst db = new Firestore()\nexport const a = db.collection('orders')" })
+  expect(result.names).toEqual(['orders'])
+})
+
+test('a Firestore collection and a Laravel model with the same name stay apart', async () => {
+  const facts = await scanProject(fixture({
+    'composer.json': '{"require":{"laravel/framework":"^12.0"}}',
+    'database/migrations/2024_01_01_000000_create_records_table.php': "<?php\nuse Illuminate\\Database\\Migrations\\Migration;\nuse Illuminate\\Database\\Schema\\Blueprint;\nuse Illuminate\\Support\\Facades\\Schema;\nreturn new class extends Migration {\n    public function up(): void {\n        Schema::create('records', function (Blueprint $table) {\n            $table->id();\n        });\n    }\n};",
+    'package.json': '{}',
+    'lib/db.ts': admin + "export const a = adb.collection('records')",
+  }), undefined, false, { workers: 1 })
+  const names = facts.models.map(model => model.name)
+  expect(new Set(names).size).toBe(names.length)
+  expect(facts.models.filter(model => model.store === 'firestore').map(model => model.name)).toEqual(['records'])
+  expect(names).toContain('laravel.records')
+})
+
+test('Firestore models have schema hashes, and a feature that uses Firestore changes when the rules change', async () => {
+  const rules = (extra: string) => `rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /orders/{id} { allow read; }${extra}\n  }\n}\n`
+  const app = (extra: string) => ({
+    'package.json': '{}',
+    'firestore.rules': rules(extra),
+    'lib/db.ts': admin,
+    'app/actions.ts': "'use server'\nimport { adb } from '../lib/db'\nexport async function list() { return adb.collection('orders').get() }\nexport async function other() { return 1 }",
+  })
+  const before = await scanProject(fixture(app('')), undefined, false, { workers: 1 })
+  const after = await scanProject(fixture(app('\n    match /users/{id} { allow read; }')), undefined, false, { workers: 1 })
+  expect(before.symbolHashes['firestore.rules#orders']).toEqual(expect.any(String))
+  const hash = (facts: typeof before, name: string) => facts.symbolHashes[facts.features.find(feature => feature.name === name)!.id]
+  expect(hash(after, 'list')).not.toBe(hash(before, 'list'))
+  expect(hash(after, 'other')).toBe(hash(before, 'other'))
+})

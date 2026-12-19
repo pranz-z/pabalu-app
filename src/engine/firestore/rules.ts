@@ -90,6 +90,8 @@ export function readIndexes(text: string, file: string): { fields: IndexField[];
     return text.slice(0, at).split('\n').length
   }
   const add = (collectionId: unknown, field: unknown) => {
+    // Only an entry that has a `fieldPath` key takes one from the text, so one without it can't shift the lines after it.
+    if (field === undefined) return
     const line = lineOf()
     if (typeof collectionId === 'string' && typeof field === 'string' && field) fields.push({ collectionId, field, line })
   }

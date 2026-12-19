@@ -4,6 +4,7 @@ import { postgresMigration, supabaseSql } from '../supabase/files.js'
 import { location } from './compiler.js'
 import { supabaseModule } from './supabase.js'
 import { swiftApp, swiftIgnored } from '../swift/index.js'
+import { firebasePaths } from '../firestore/rules.js'
 
 type Id = StackDetection['id']
 type Evidence = StackDetection['evidence'][number]
@@ -146,13 +147,15 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
       }
     }
   }
+  const firestoreFiles = firebasePaths(files)
   for (const file of files.keys()) {
     const at = { file, line: 1, detail: file }
     if (/^drizzle\.config\.(?:ts|js|mjs|cjs)$/.test(file)) add('drizzle', { ...at, kind: 'config' })
     if (/^next\.config\.[cm]?[jt]s$/i.test(file)) add('nextjs', { ...at, kind: 'config' })
     if (file.endsWith('.prisma')) add('prisma', { ...at, kind: 'schema' })
-    if (/(?:^|\/)firestore\.rules$/.test(file)) add('firestore', { ...at, kind: 'schema' })
-    if (/(?:^|\/)firestore\.indexes\.json$/.test(file)) add('firestore', { ...at, kind: 'config' })
+    // The rules and index files the Firestore reader reads: at the root, or where `firebase.json` says.
+    if (file === firestoreFiles.rules) add('firestore', { ...at, kind: 'schema' })
+    if (file === firestoreFiles.indexes) add('firestore', { ...at, kind: 'config' })
     if (supabaseSql(file)) add('supabase', { ...at, kind: 'schema' })
     if (postgresMigration.test(file)) {
       for (const id of ['pg', 'neon'] as const) if (found.has(id)) add(id, { ...at, kind: 'schema' })
