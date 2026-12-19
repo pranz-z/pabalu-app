@@ -213,15 +213,14 @@ function absorb(walk: Walker, lib: QueryLibrary, args: Value[], site: Node, fram
           if (item.text === undefined) problems.push(`Pabalu couldn't read the ${libName(lib)} raw SQL`)
           else if (tableWords.test(item.text)) problems.push(`Pabalu doesn't follow ${libName(lib)} raw SQL that may name other tables`)
         }
-      } else if (depth < 2 && item.kind === 'array') item.entries.forEach(entry => take(entry, depth + 1))
+      } else if (item.kind === 'fn') callbacks.push(item)
+      else if (depth < 2 && item.kind === 'array') item.entries.forEach(entry => take(entry, depth + 1))
       else if (depth < 2 && item.kind === 'object') properties(item, frame).forEach(entry => take(entry, depth + 1))
     }
   }
+  // Callbacks among the arguments, or in an array or object argument (Kysely's `select([..., eb => ...])`).
   const callbacks: Value[] = []
-  for (const arg of args) {
-    if (alternatives(arg).some(item => item.kind === 'fn')) callbacks.push(...alternatives(arg).filter(item => item.kind === 'fn'))
-    take(arg)
-  }
+  for (const arg of args) take(arg)
   if (!callbacks.length) return then(reads, problems, frame)
   let paths: { frame: Frame; reads: string[]; problems: string[] }[] = [{ frame, reads, problems }]
   for (const callback of callbacks) {
@@ -382,6 +381,7 @@ function kyselyClient(walk: Walker, client: QbValue, name: string, args: Value[]
   if (name === 'startTransaction') return [settle(frame, { kind: 'qb', lib: 'kysely', role: 'tx', q: { ...fresh(), op: 'select' } })]
   if (name === 'withSchema' || name === 'withPlugin' || name === 'withoutPlugins' || name === 'withTables') return [settle(frame, client)]
   if (name === 'destroy') return [settle(frame, promise(frame, data))]
+  if (name === 'getExecutor') return [settle(frame, data)]
   if (name === 'commit' || name === 'rollback' || name === 'savepoint' || name === 'releaseSavepoint' || name === 'rollbackToSavepoint') return [settle(frame, { kind: 'qb', lib: 'kysely', role: 'noop', q: fresh() })]
   if (name === 'executeQuery') { walk.rawSqlCovered.add(site); return problem(walk, 'kysely', 'raw', "Pabalu doesn't follow Kysely raw SQL", site, frame) }
   return problem(walk, 'kysely', 'call', `Pabalu doesn't follow the Kysely method ${name}`, site, frame)

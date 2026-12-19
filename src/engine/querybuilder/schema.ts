@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { Node, SyntaxKind, type CallExpression, type Project, type SourceFile, type Type } from 'ts-morph'
 import type { Diagnostic, Model, Relation } from '../../shared/index.js'
 import { location } from '../project/compiler.js'
-import { importSite, staticString, unwrap } from '../project/syntax.js'
+import { definition, importSite, staticString, unwrap } from '../project/syntax.js'
 import type { Column, ForeignKey, Key, Table } from '../sqlmigrations/schema.js'
 import { queryFactory, type QueryLibrary } from './modules.js'
 
@@ -76,6 +76,16 @@ function paramChain(expression: Node, param: string): { name: string; call: Call
     at = unwrap(target.getExpression())
   }
   return Node.isIdentifier(at) && at.getText() === param && chain.length ? chain : undefined
+}
+
+/** A callback written inline, or a `const` or function declaration it names. */
+function callback(node: Node): Node {
+  const value = unwrap(node)
+  if (!Node.isIdentifier(value)) return value
+  const found = definition(value)
+  if (Node.isFunctionDeclaration(found)) return found
+  const init = Node.isVariableDeclaration(found) ? found.getInitializer() : undefined
+  return init ? unwrap(init) : value
 }
 
 function literal(node: Node | undefined): string | undefined {
@@ -219,20 +229,22 @@ export function readQuerySchema(project: Project, diagnostics: Diagnostic[], tak
 
   /** `createTable(name, t => { ... })` and `table(name, t => { ... })`. */
   function knexTable(method: string, call: CallExpression, file: string) {
-    const [nameArg, body] = call.getArguments()
+    const [nameArg, builder] = call.getArguments()
     const name = literal(nameArg)
     const existing = name !== undefined ? tables.get(keyOf(name)) : undefined
     if (name === undefined) return unreadable(call)
     const table = method.startsWith('create') ? newTable(name, call, 'knex') : existing
     if (!table) return unreadable(call, undefined, `Pabalu can't find the table ${name} this changes`)
     if (method === 'createTableLike') return unreadable(call, table)
-    const fn = body && unwrap(body)
-    if (!fn || !(Node.isArrowFunction(fn) || Node.isFunctionExpression(fn))) return unreadable(call, table)
+    const fn = builder && callback(builder)
+    if (!fn || !(Node.isArrowFunction(fn) || Node.isFunctionExpression(fn) || Node.isFunctionDeclaration(fn))) return unreadable(call, table)
     const param = fn.getParameters()[0]?.getName()
     if (!param) return
-    const statements = Node.isBlock(fn.getBody()) ? (fn.getBody() as import('ts-morph').Block).getStatements() : [fn.getBody()]
+    const body = fn.getBody()
+    if (!body) return unreadable(call, table)
+    const statements = Node.isBlock(body) ? body.getStatements() : [body]
     for (const statement of statements) {
-      const expression = Node.isExpressionStatement(statement) ? statement.getExpression() : Node.isBlock(fn.getBody()) ? undefined : statement
+      const expression = Node.isExpressionStatement(statement) ? statement.getExpression() : Node.isBlock(body) ? undefined : statement
       const chain = expression && paramChain(expression, param)
       if (!chain) { unreadable(statement, table); continue }
       knexStatement(table, chain, file)
@@ -397,7 +409,7 @@ export function readQuerySchema(project: Project, diagnostics: Diagnostic[], tak
 
   /** `cb => cb.onDelete('cascade').onUpdate('restrict')`. */
   function kyselyRules(node: Node, table: Draft): { onDelete?: string; onUpdate?: string } {
-    const fn = unwrap(node)
+    const fn = callback(node)
     const found: { onDelete?: string; onUpdate?: string } = {}
     if (!(Node.isArrowFunction(fn) || Node.isFunctionExpression(fn))) { unreadable(node, table); return found }
     const param = fn.getParameters()[0]?.getName()
@@ -420,9 +432,10 @@ export function readQuerySchema(project: Project, diagnostics: Diagnostic[], tak
     const column: Column = { name, type: type.toLowerCase(), notNull: false, primary: false, unique: false, file, line: location(call).line }
     let reference: { target: string; column: string } | undefined, onDelete: string | undefined, onUpdate: string | undefined
     if (build) {
-      const fn = unwrap(build)
-      const param = (Node.isArrowFunction(fn) || Node.isFunctionExpression(fn)) ? fn.getParameters()[0]?.getName() : undefined
-      const body = param && (Node.isArrowFunction(fn) || Node.isFunctionExpression(fn)) ? fn.getBody() : undefined
+      const fn = callback(build)
+      const named = Node.isArrowFunction(fn) || Node.isFunctionExpression(fn) || Node.isFunctionDeclaration(fn)
+      const param = named ? fn.getParameters()[0]?.getName() : undefined
+      const body = param && named ? fn.getBody() : undefined
       const chain = param && body && !Node.isBlock(body) ? paramChain(body, param) : param && body && Node.isBlock(body) && body.getStatements().length === 1 && Node.isReturnStatement(body.getStatements()[0])
         ? paramChain((body.getStatements()[0] as import('ts-morph').ReturnStatement).getExpressionOrThrow(), param) : undefined
       if (!chain) unreadable(build, table)
@@ -450,6 +463,10 @@ export function readQuerySchema(project: Project, diagnostics: Diagnostic[], tak
   if (libraries.has('kysely')) {
     for (const { node, type } of databaseTypes(sources)) {
       files.add(location(node).file)
+      // An index signature (often `Omit<Generated, ...>` whose source isn't in the project) may hide tables or columns.
+      const open = !!type.getStringIndexType()
+      const declared = type.getSymbol()?.getDeclarations()[0] ?? type.getAliasSymbol()?.getDeclarations()[0] ?? node
+      if (open) diagnostics.push({ ...location(declared), message: "Pabalu can't read all of this Kysely DB type" })
       for (const property of type.getProperties()) {
         const name = property.getName()
         if (tables.has(keyOf(name))) continue
@@ -458,6 +475,7 @@ export function readQuerySchema(project: Project, diagnostics: Diagnostic[], tak
         const at = location(declaration)
         const table: Draft = { key: keyOf(name), name, kind: 'table', file: at.file, line: at.line, columns: [], keys: [], library: 'kysely' }
         const columnsType = property.getTypeAtLocation(declaration)
+        if (open || columnsType.getStringIndexType() || columnsType.isAny()) table.uncertain = location(open ? declared : declaration)
         for (const column of columnsType.getProperties()) {
           const place = column.getDeclarations()[0]
           if (!place) continue
