@@ -13,9 +13,9 @@ export function sequence(walk: Walker, statements: AstNode[], paths: Frame[], en
       walk.markDead(node)
       continue
     }
-    const advancing = paths.filter(path => path.kind === 'next').flatMap(path => walk.exec(node,path))
+    let advancing = paths.filter(path => path.kind === 'next').flatMap(path => walk.exec(node,path))
     if (entryBody && node === statements.at(-1) && (Node.isExpressionStatement(node) || Node.isReturnStatement(node))) {
-      walk.recordTail(advancing)
+      advancing = walk.recordTail(advancing)
     }
     const completions = advancing.map(path => path.kind === 'next' ? settle(path,empty) : path)
     paths = walk.merge(node,[...paths.filter(path => path.kind !== 'next'),...completions])
