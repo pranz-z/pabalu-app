@@ -6,6 +6,9 @@ import type { getSchema as ParseSchema, Value, KeyValue, PrismaParser as Parser,
 import { getSchema as parseEsm, PrismaParser, VisitorClassFactory } from '@mrleebo/prisma-ast/dist/prisma-ast.esm.js'
 import type { Diagnostic, Model, Relation } from '../../shared/index.js'
 
+/** What deleting a row of `to` does to rows of `from` that point at it, by Prisma's rules. */
+export interface ReferentialAction { from: string; to: string; onDelete: string }
+
 const parse: typeof ParseSchema = parseEsm
 const parser: Parser = new PrismaParser({ nodeLocationTracking: 'full' })
 const makeVisitor: typeof VisitorFactory = VisitorClassFactory
@@ -56,6 +59,8 @@ export function readSchema(files: Map<string, string>, diagnostics: Diagnostic[]
   const models: Model[] = []
   const generated = new Set<string>()
   const owningFields = new Map<Model, Set<string>>()
+  const relationNames = new Map<Model, Map<string, string | undefined>>()
+  const onDeletes = new Map<Model, Map<string, string>>()
   let userModels = 0
   const foreignKeys = new Map<Model, Set<string>>()
   const symbolHashes: Record<string, string> = Object.create(null)
@@ -85,13 +90,24 @@ export function readSchema(files: Map<string, string>, diagnostics: Diagnostic[]
         foreignKeys.set(model, usedScalars)
         const owners = new Set<string>()
         owningFields.set(model, owners)
+        const names = new Map<string, string | undefined>()
+        relationNames.set(model, names)
+        const actions = new Map<string, string>()
+        onDeletes.set(model, actions)
         if (model.kind === 'model' && model.name === 'User') userModels++
         const mapping = block.properties.find(item => item.type === 'attribute' && item.name === 'map')
         if (mapping?.type === 'attribute' && mapping.args[0]) model.mappedName = unquote(format(mapping.args[0].value))
         for (const property of block.properties) {
           if (property.type !== 'field') continue
-          for (const argument of property.attributes?.find(attr => attr.name === 'relation')?.args ?? []) {
+          const relationArgs = property.attributes?.find(attr => attr.name === 'relation')?.args ?? []
+          // The name is the first unnamed argument or `name:`; it pairs the two sides of a relation.
+          const named = relationArgs.map(argument => argument.value).map(value => typeof value === 'string' ? value
+            : value && typeof value === 'object' && !Array.isArray(value) && value.type === 'keyValue' && value.key === 'name' ? format(value.value) : undefined)
+            .find(value => value !== undefined)
+          names.set(property.name, named === undefined ? undefined : unquote(named))
+          for (const argument of relationArgs) {
             const item = argument.value
+            if (item && typeof item === 'object' && !Array.isArray(item) && item.type === 'keyValue' && item.key === 'onDelete') actions.set(property.name, format(item.value))
             if (!item || typeof item !== 'object' || Array.isArray(item) || item.type !== 'keyValue' || item.key !== 'fields') continue
             owners.add(property.name)
             const value = item.value
@@ -137,12 +153,18 @@ export function readSchema(files: Map<string, string>, diagnostics: Diagnostic[]
   const actorColumns = /^(?:author|owner|creator|reporter|assignee|created_?by|updated_?by)$/i
   const declaredRelations: Relation[] = []
   const possibleRelations: Relation[] = []
+  const referentialActions: ReferentialAction[] = []
   for (const model of tables.values()) {
     for (const field of model.fields) {
       const target = tables.get(field.type.toLowerCase())
       if (target) {
-        if (!owningFields.get(model)?.has(field.name)) continue
-        declaredRelations.push({ file: field.file, line: field.line, from: model.name, field: field.name, to: target.name })
+        if (owningFields.get(model)?.has(field.name)) {
+          declaredRelations.push({ file: field.file, line: field.line, from: model.name, field: field.name, to: target.name })
+          // Prisma's default is SetNull for an optional relation and Restrict for a required one.
+          referentialActions.push({ from: model.name, to: target.name, onDelete: onDeletes.get(model)?.get(field.name) ?? (field.optional ? 'SetNull' : 'Restrict') })
+        } else if (field.list && implicitSide(model, field.name, target)) {
+          declaredRelations.push({ file: field.file, line: field.line, from: model.name, field: field.name, to: target.name })
+        }
       } else if (!field.list && field.name !== 'id') {
         const name = field.name.replace(/(?:Id|_id)$/, '').toLowerCase()
         const possible = (name !== field.name.toLowerCase() ? tables.get(name) : undefined) ?? (actorColumns.test(name) ? user : undefined)
@@ -152,7 +174,17 @@ export function readSchema(files: Map<string, string>, diagnostics: Diagnostic[]
       }
     }
   }
-  return { models, generated, declaredRelations, possibleRelations, schemaFiles, symbolHashes }
+  return { models, generated, declaredRelations, possibleRelations, referentialActions, schemaFiles, symbolHashes }
+
+  // An implicit many-to-many has a list field on both sides and no `fields:` on either. Its join table
+  // `_AToB` is shown as one relation, from A: the model whose name sorts first, or for a self-relation the field.
+  function implicitSide(model: Model, field: string, target: Model) {
+    const name = relationNames.get(model)?.get(field)
+    const partners = target.fields.filter(other => other.list && other.type === model.name && relationNames.get(target)?.get(other.name) === name &&
+      !owningFields.get(target)?.has(other.name) && !(target === model && other.name === field))
+    if (partners.length !== 1) return false
+    return model === target ? field < partners[0].name : model.name < target.name
+  }
 }
 
 function blockText(source: string, raw: string, start: number) {

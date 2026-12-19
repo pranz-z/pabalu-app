@@ -35,6 +35,8 @@ export interface Context {
   /** MySQL and SQLite catalogs, read from the migrations. */
   /** TypeORM entities, read from `@Entity` classes. */
   typeorm?: import('../typeorm/entities.js').EntityCatalog
+  /** Prisma's onDelete for each relation, so a delete can follow what the database does next. */
+  prismaActions?: import('../schema/index.js').ReferentialAction[]
   sql?: Partial<Record<'mysql' | 'sqlite', import('../sqlmigrations/index.js').SqlCatalog>>
 }
 
