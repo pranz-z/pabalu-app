@@ -1,5 +1,6 @@
 import type { Node } from 'ts-morph'
 import type { Model } from '../../shared/index.js'
+import type { ReferentialAction } from '../schema/index.js'
 import { callFrame, describe, queryDetail, withDisplayFrame } from './teaching.js'
 import type { Walker } from './walker.js'
 import { alternatives, clone, data, empty, external, promise, shape, type Frame, type Value } from './values.js'
@@ -52,6 +53,9 @@ export function prismaCall(walk: Walker, op: Extract<Value,{ kind:'operation' }>
   const query = describe(() => queryDetail(op.name, args, frame))
   const queryId = reads.has(op.name) ? walk.flow.read(site, model.name, op.name, frame, { query })
     : walk.flow.write(site, model.name, op.name, frame, query)
+  if (op.name === 'delete' || op.name === 'deleteMany') {
+    for (const [table, effect] of cascades(walk.context.prismaActions ?? [], model.name)) walk.flow.write(site, table, effect, frame, undefined, { via: 'cascade' })
+  }
   for (const argument of args[0] ? alternatives(args[0]) : []) {
     const options = shape(argument, frame)
     if (!options) walk.reportData(site, 'prisma.query', 'Cannot determine Prisma query options', frame)
@@ -67,6 +71,28 @@ export function prismaCall(walk: Walker, op: Extract<Value,{ kind:'operation' }>
   const result: Frame[] = [{ ...frame, value: promise(frame,data) }]
   if (failure) result.push({ ...failure, predecessors: frame.predecessors, value: promise(failure,external,true) })
   return result
+}
+
+// Rows the database deletes or clears after a delete of `model`: Cascade deletes and goes on, SetNull and SetDefault update.
+function cascades(actions: readonly ReferentialAction[], model: string) {
+  const found: [string, 'delete' | 'update'][] = []
+  const deleted = new Set([model]), updated = new Set<string>()
+  const queue = [model]
+  while (queue.length) {
+    const current = queue.shift()!
+    for (const action of actions) {
+      if (action.to !== current) continue
+      if (action.onDelete === 'Cascade' && !deleted.has(action.from)) {
+        deleted.add(action.from)
+        found.push([action.from, 'delete'])
+        queue.push(action.from)
+      } else if ((action.onDelete === 'SetNull' || action.onDelete === 'SetDefault') && !updated.has(action.from)) {
+        updated.add(action.from)
+        found.push([action.from, 'update'])
+      }
+    }
+  }
+  return found
 }
 
 function isAbsent(value: Value) {
