@@ -39,3 +39,48 @@ test('a plain Node project without express gets no server routes', async () => {
   }), undefined, false, { workers: 1 })
   expect(facts.features).toEqual([])
 })
+
+test('a CommonJS Express app with a route table follows require into its handlers', async () => {
+  const facts = await scanProject(fixture({
+    'package.json': JSON.stringify({ dependencies: { express: '4.21.0', '@prisma/client': '6.0.0', 'http-status': '1.7.0' } }),
+    'prisma/schema.prisma': schema,
+    'src/db.js': "const { PrismaClient } = require('@prisma/client')\nconst prisma = new PrismaClient()\nmodule.exports = { prisma }\n",
+    'src/utils/catchAsync.js': 'const catchAsync = (fn) => (req, res, next) => { Promise.resolve(fn(req, res, next)).catch((err) => next(err)) }\nmodule.exports = catchAsync\n',
+    'src/services/user.service.js': [
+      "const { prisma } = require('../db')",
+      'const listUsers = () => prisma.user.findMany()',
+      "const addUser = (email) => prisma.user.create({ data: { email } })",
+      'module.exports = { listUsers, addUser }',
+    ].join('\n'),
+    'src/services/index.js': "module.exports.userService = require('./user.service')\n",
+    'src/controllers/user.controller.js': [
+      "const httpStatus = require('http-status')",
+      "const catchAsync = require('../utils/catchAsync')",
+      "const { userService } = require('../services')",
+      'const getUsers = catchAsync(async (req, res) => { res.send(await userService.listUsers()) })',
+      'const createUser = catchAsync(async (req, res) => { res.status(httpStatus.CREATED).send(await userService.addUser(req.body.email)) })',
+      'module.exports = { getUsers, createUser }',
+    ].join('\n'),
+    'src/routes/v1/user.route.js': [
+      "const express = require('express')",
+      "const userController = require('../../controllers/user.controller')",
+      'const router = express.Router()',
+      "router.route('/').get(userController.getUsers).post(userController.createUser)",
+      'module.exports = router',
+    ].join('\n'),
+    'src/routes/v1/index.js': [
+      "const express = require('express')",
+      "const userRoute = require('./user.route')",
+      'const router = express.Router()',
+      "const defaultRoutes = [{ path: '/users', route: userRoute }]",
+      'defaultRoutes.forEach((route) => { router.use(route.path, route.route) })',
+      'module.exports = router',
+    ].join('\n'),
+    'src/app.js': "const express = require('express')\nconst routes = require('./routes/v1')\nconst app = express()\napp.use('/v1', routes)\nmodule.exports = app\n",
+  }), undefined, false, { workers: 1 })
+  // The safety sweep counts every function of an object it reaches, so the other service function is a "may reach".
+  expect(summary(facts)).toEqual({
+    'GET /v1/users': { file: 'src/routes/v1/user.route.js', reads: ['User'], writes: [], unknowns: ['sweep.reference'] },
+    'POST /v1/users': { file: 'src/routes/v1/user.route.js', reads: [], writes: ['User.create'], unknowns: ['sweep.reference'] },
+  })
+})

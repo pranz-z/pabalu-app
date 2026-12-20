@@ -1,6 +1,6 @@
 import { Node, SyntaxKind, type CallExpression, type Project, type SourceFile } from 'ts-morph'
 import { definition, functionNode, importSite, staticString, unwrap } from '../project/syntax.js'
-import { projectPath } from '../project/compiler.js'
+import { moduleExports, requiredModule, requiredSource } from '../project/commonjs.js'
 import { joinPath, routeEntry, type RouteNote } from './routes.js'
 import type { Entry } from '../entries/index.js'
 
@@ -39,37 +39,6 @@ function expressName(node: Node, depth = 0): 'default' | 'Router' | undefined {
   }
 }
 
-function requiredModule(node: Node) {
-  if (!Node.isCallExpression(node) || node.getExpression().getText() !== 'require') return
-  const [argument] = node.getArguments()
-  return argument && (Node.isStringLiteral(argument) || Node.isNoSubstitutionTemplateLiteral(argument)) ? argument.getLiteralText() : undefined
-}
-
-/** `require('./file')` gives the project file it names. */
-function requiredSource(call: CallExpression): SourceFile | undefined {
-  const specifier = requiredModule(call)
-  if (!specifier?.startsWith('.')) return
-  const base = projectPath(call.getSourceFile().getDirectoryPath(), specifier)
-  if (!base) return
-  const project = call.getProject()
-  for (const candidate of [base, ...['.ts', '.tsx', '.js', '.cjs', '.mjs', '.jsx'].map(ext => base + ext), ...['/index.ts', '/index.js'].map(ext => base + ext)]) {
-    const found = project.getSourceFile(candidate)
-    if (found) return found
-  }
-}
-
-/** The value a CommonJS file exports with `module.exports = …`. */
-function moduleExports(source: SourceFile): Node | undefined {
-  for (const statement of source.getStatements()) {
-    if (!Node.isExpressionStatement(statement)) continue
-    const expression = statement.getExpression()
-    if (Node.isBinaryExpression(expression) && expression.getOperatorToken().getKind() === SyntaxKind.EqualsToken &&
-        expression.getLeft().getText() === 'module.exports') return expression.getRight()
-  }
-  const assignment = source.getExportAssignments().find(item => !item.isExportEquals()) ?? source.getExportAssignments()[0]
-  return assignment?.getExpression()
-}
-
 export function discoverExpress(project: Project, symbolHashes: Record<string, string>): Entry[] {
   const handles = new Map<CallExpression, Handle>()
 
@@ -94,7 +63,8 @@ export function discoverExpress(project: Project, symbolHashes: Record<string, s
       const property = base?.getProperty(node.getName())
       if (Node.isPropertyAssignment(property)) return handleOf(property.getInitializer(), depth + 1)
       if (Node.isShorthandPropertyAssignment(property)) return handleOf(property.getNameNode(), depth + 1)
-      return handleOf(definition(node), depth + 1)
+      // `routes.users` on `import * as routes`; a property found only through its type is not trusted.
+      return importSite(node.getExpression())?.name === '*' ? handleOf(definition(node), depth + 1) : undefined
     }
     if (Node.isIdentifier(node)) {
       const parent = node.getParent()
@@ -168,12 +138,14 @@ export function discoverExpress(project: Project, symbolHashes: Record<string, s
       const args = node.getArguments()
       if (method === 'use') {
         if (routePath) return
-        const first = args[0]
-        const literal = first && staticString(first)
-        const pathLike = first && (literal !== undefined || (args.length > 1 && !handleOf(first) && !callable(first)))
-        const items = (pathLike ? args.slice(1) : args).flatMap(flatten).map(item => ({ node: item, handle: Node.isSpreadElement(item) ? undefined : handleOf(item) }))
-        const use: Use = { kind: 'use', path: pathLike ? literal ?? null : undefined, call: node, items }
-        handle.items.push(use)
+        // `routes.forEach(route => router.use(route.path, route.route))` over a constant table mounts each row.
+        for (const row of tableRows(node) ?? [args]) {
+          const first = row[0]
+          const literal = first && staticString(first)
+          const pathLike = first && (literal !== undefined || (row.length > 1 && !handleOf(first) && !callable(first)))
+          const items = (pathLike ? row.slice(1) : row).flatMap(flatten).map(item => ({ node: item, handle: Node.isSpreadElement(item) ? undefined : handleOf(item) }))
+          handle.items.push({ kind: 'use', path: pathLike ? literal ?? null : undefined, call: node, items })
+        }
         return
       }
       const pathNode = routePath ?? args[0]
@@ -262,6 +234,47 @@ export function discoverExpress(project: Project, symbolHashes: Record<string, s
     }
   }
   return entries
+}
+
+/**
+ * For a call inside `table.forEach(row => …)` or `.map`, where `table` is a constant array of object literals:
+ * the call's arguments with `row.key` (or a destructured `key`) replaced by each row's value.
+ */
+function tableRows(call: CallExpression): Node[][] | undefined {
+  const callback = call.getFirstAncestor(item => Node.isArrowFunction(item) || Node.isFunctionExpression(item))
+  if (!callback || !(Node.isArrowFunction(callback) || Node.isFunctionExpression(callback))) return
+  const loop = callback.getParent()
+  if (!Node.isCallExpression(loop) || loop.getArguments()[0] !== callback) return
+  const member = loop.getExpression()
+  if (!Node.isPropertyAccessExpression(member) || !['forEach', 'map'].includes(member.getName())) return
+  const table = unwrap(member.getExpression())
+  const declaration = Node.isIdentifier(table) ? definition(table) : undefined
+  const init = Node.isVariableDeclaration(declaration) ? declaration.getInitializer() : Node.isArrayLiteralExpression(table) ? table : undefined
+  const list = init && unwrap(init)
+  if (!list || !Node.isArrayLiteralExpression(list)) return
+  const rows = list.getElements().map(item => unwrap(item))
+  if (!rows.every(Node.isObjectLiteralExpression)) return
+  const parameter = callback.getParameters()[0]
+  if (!parameter) return
+  const name = parameter.getNameNode()
+  const keyOf = (node: Node): string | undefined => {
+    const value = unwrap(node)
+    if (Node.isPropertyAccessExpression(value) && Node.isIdentifier(name) && value.getExpression().getText() === name.getText()) return value.getName()
+    if (Node.isIdentifier(value) && Node.isObjectBindingPattern(name)) {
+      const element = name.getElements().find(item => item.getName() === value.getText())
+      return element && (element.getPropertyNameNode()?.getText() ?? element.getName())
+    }
+  }
+  const args = call.getArguments()
+  if (!args.some(arg => keyOf(arg) !== undefined)) return
+  return rows.map(row => args.map(arg => {
+    const key = keyOf(arg)
+    if (key === undefined) return arg
+    const property = (row as import('ts-morph').ObjectLiteralExpression).getProperty(key)
+    if (Node.isPropertyAssignment(property)) return property.getInitializerOrThrow()
+    if (Node.isShorthandPropertyAssignment(property)) return property.getNameNode()
+    return arg
+  }))
 }
 
 function flatten(node: Node): Node[] {

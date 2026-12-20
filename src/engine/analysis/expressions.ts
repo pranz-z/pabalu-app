@@ -1,3 +1,4 @@
+import { required } from './require.js'
 import { Node, SyntaxKind, ts, type Node as AstNode } from 'ts-morph'
 import { accessedKey, functionNode, isWriteOperator, staticKey, unwrap } from '../project/syntax.js'
 import { joinValues } from './join.js'
@@ -91,6 +92,8 @@ function expression(walk: Walker, input: AstNode, frame: Frame, observe: boolean
     }
     const args = tag ? [node.getTemplate()] : node.getArguments()
     if (walk.context.mobile && Node.isCallExpression(node) && args[0] && /^(?:React\.)?useCallback$/.test(target.getText())) return walk.eval(args[0], frame)
+    const module = Node.isCallExpression(node) && target.getText() === 'require' ? required(walk, node, frame) : undefined
+    if (module) return module
     return walk.eval(target, frame).flatMap(path => {
       if (path.kind !== 'next') return [path]
       const optional = Node.isCallExpression(node) && ts.isOptionalChain(node.compilerNode)
