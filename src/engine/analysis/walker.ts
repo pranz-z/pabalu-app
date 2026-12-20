@@ -17,6 +17,7 @@ import { awaitQuery, runsWhenAwaited } from '../querybuilder/client.js'
 import { reportUnsent, sendValue, type Query } from './supabase.js'
 import type { Catalog } from '../supabase/catalog.js'
 import { bindPattern, resolveDeclaration } from './bindings.js'
+import { walkServer } from '../server/walk.js'
 import { alternatives, capabilities, clone, empty, hasPendingEdge, settle, unknown, type Frame, type Value } from './values.js'
 
 export interface Context {
@@ -142,7 +143,7 @@ export class Walker {
       this.report(entry.site, 'call.unresolved', 'Unresolved entry ' + entry.name, frame)
       return
     }
-    const paths = this.merge(entry.site, roots.flatMap(root => {
+    const paths = entry.server ? walkServer(this, entry, entry.server, frame) : this.merge(entry.site, roots.flatMap(root => {
       const start = clone(frame)
       const targets = Node.isExportAssignment(root) ? this.eval(root.getExpression(), start) : this.resolve(root, start)
       return targets.flatMap(path => {

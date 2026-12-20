@@ -1,9 +1,11 @@
 import { optionsFor, virtualRoot } from '../project/compiler.js'
 import { drizzleFactory } from '../drizzle/client.js'
 import { tableKey } from '../drizzle/schema.js'
-import { Node, type BindingName, type BindingElement, type ArrayBindingPattern, type ObjectBindingPattern } from 'ts-morph'
+import { Node, SyntaxKind, type BindingName, type BindingElement, type ArrayBindingPattern, type ObjectBindingPattern } from 'ts-morph'
 import { annotatedTransaction, prismaModule } from '../project/prisma.js'
-import { accessedKey, bindingSource, functionNode, importSite, references, staticKey, type FunctionNode } from '../project/syntax.js'
+import { accessedKey, bindingSource, functionNode, importSite, references, staticKey, unwrap, type FunctionNode } from '../project/syntax.js'
+import { requiredModule, requiredSource } from '../project/commonjs.js'
+import { dataFreeModule } from '../sweep/foreign.js'
 import { postgresFactory, sqlFactory, typeormFactory, typeormHelper } from '../project/stack.js'
 import { queryModule } from '../querybuilder/modules.js'
 import { firebasePackage, requireSite } from '../firestore/modules.js'
@@ -51,6 +53,9 @@ export function identifier(walk: Walker, site: Node, frame: Frame): Frame[] {
   const drizzle = walk.context.drizzle && importedFactory(site, drizzleFactory)
   if (drizzle) return [settle(frame, { kind:'external', ...drizzle })]
   if (rawFactory) return [settle(frame, { kind:'external', ...rawFactory })]
+  // `const x = require('./file')` is an alias to TypeScript, which often can't follow it: read the `require` itself.
+  const viaRequire = requiredBinding(site, walk.context.generated)
+  if (viaRequire) return walk.resolve(viaRequire, frame)
   const decls = references(site).filter(node => node.getSourceFile().getFilePath().startsWith(virtualRoot + '/'))
   if (decls.length) {
     const selected = decls.find(decl => frame.env.has(decl)) ?? decls.find(decl => functionNode(decl)?.getBody()) ?? decls[0]
@@ -291,4 +296,18 @@ function writeProperty(walk: Walker, site: Node, receiver: Value, key: string | 
   }
   walk.escapedAssignments.add(site)
   return [settle(frame,value)]
+}
+
+/** The binding a name comes from when it is `const name = require(...)` or `const { name } = require(...)`, for a project file or a data-free package. */
+function requiredBinding(site: Node, generated: ReadonlySet<string>) {
+  const own = site.getSymbol()?.getDeclarations()[0]
+  if (!own || own === site) return
+  const owner = Node.isVariableDeclaration(own) ? own : Node.isBindingElement(own) ? own.getFirstAncestorByKind(SyntaxKind.VariableDeclaration) : undefined
+  const init = owner?.getInitializer()
+  const specifier = init && requiredModule(unwrap(init))
+  if (specifier === undefined) return
+  const call = unwrap(init!) as import('ts-morph').CallExpression
+  if (prismaModule(call, specifier, generated)) return own
+  if (specifier.startsWith('.') ? !requiredSource(call) : !dataFreeModule(specifier)) return
+  return own
 }

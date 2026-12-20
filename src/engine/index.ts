@@ -9,6 +9,7 @@ import { discoverEntries } from './entries/index.js'
 import { readFlutter } from './flutter/index.js'
 import { readSwift } from './swift/index.js'
 import { discoverScreens } from './reactnative/index.js'
+import { discoverServerRoutes } from './server/index.js'
 import { compiler, location } from './project/compiler.js'
 import { discover, sourceExtension } from './project/files.js'
 import { readInfrastructure } from './infrastructure/index.js'
@@ -223,6 +224,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
     entries.push(...screens.entries)
     pages.push(...screens.pages)
   }
+  entries.push(...discoverServerRoutes(project, enabled, symbolHashes))
   const flutter = enabled.has('flutter') ? await readFlutter(files, diagnostics) : undefined
   if (flutter) {
     models.push(...flutter.models.filter(model => !models.some(item => item.name === model.name)))
@@ -253,7 +255,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   }
   const foreignUse = foreignData(generated, enabled.has('firestore'), !!mongo, sqlDialects.length > 0, !!typeorm, mobile, !!sequelize, !!querybuilder)
   // Nothing below depends on the features, so it runs before them and the skeleton is complete.
-  detectUnsupported(project.getSourceFiles(), diagnostics, !!mongo, !!typeorm, !!sequelize, !!querybuilder)
+  detectUnsupported(project.getSourceFiles(), diagnostics, !!mongo, !!typeorm, !!sequelize, !!querybuilder, enabled)
   const drizzleDatabase: InfraItem | undefined = drizzle?.dialect && drizzle.dialectEvidence ? {
     id:'drizzle:' + drizzle.dialect, label:({postgresql:'PostgreSQL',sqlite:'SQLite',mysql:'MySQL',turso:'Turso'})[drizzle.dialect] + ' via Drizzle',
     evidence:[drizzle.dialectEvidence],
@@ -339,7 +341,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   }
 }
 
-function detectUnsupported(sources: import('ts-morph').SourceFile[], diagnostics: ProjectFacts['diagnostics'], mongodb = false, typeorm = false, sequelize = false, querybuilder = false) {
+function detectUnsupported(sources: import('ts-morph').SourceFile[], diagnostics: ProjectFacts['diagnostics'], mongodb = false, typeorm = false, sequelize = false, querybuilder = false, enabled: ReadonlySet<string> = new Set()) {
   const reported = new Set<string>()
   for (const source of sources) {
     source.forEachDescendant(node => {
@@ -353,7 +355,7 @@ function detectUnsupported(sources: import('ts-morph').SourceFile[], diagnostics
       // Mongoose is read when MongoDB is detected.
       const unknownOrm = /^(?:typeorm$|sequelize$|@mikro-orm\/|mongoose$|knex$)/.test(module) && !(mongodb && module === 'mongoose') && !(typeorm && module === 'typeorm') && !(sequelize && module === 'sequelize') && !(querybuilder && module === 'knex') &&
         /^(?:drizzle|DataSource|Sequelize|MikroORM|connect|createConnection|createPool|default|knex)$/.test(name)
-      const framework = /^(?:express|fastify|koa|@nestjs\/core|@sveltejs\/kit|nuxt|hono)$/.test(module) &&
+      const framework = /^(?:express|fastify|koa|@nestjs\/core|@sveltejs\/kit|nuxt|hono)$/.test(module) && !(module === 'express' && enabled.has('express')) && !(module === '@nestjs/core' && enabled.has('nestjs')) &&
         /^(?:default|fastify|Hono|NestFactory|create|defineNuxtConfig)$/.test(name)
       if (!(unknownOrm || framework) || reported.has(module)) return
       reported.add(module)

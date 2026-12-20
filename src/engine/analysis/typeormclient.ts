@@ -54,7 +54,7 @@ export function typeormMember(walk: Walker, base: Orm, key: string, site: Node, 
 }
 
 /** An entity argument: a class decorated with `@Entity`, or its name as a string. */
-function entityOf(walk: Walker, value: Value | undefined): string | undefined {
+export function entityOf(walk: Walker, value: Value | undefined): string | undefined {
   const [one, ...more] = value ? alternatives(value) : []
   if (!one || more.length) return
   const catalog = walk.context.typeorm
