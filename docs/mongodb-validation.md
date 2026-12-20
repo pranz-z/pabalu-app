@@ -109,6 +109,25 @@ None of these projects uses MongoDB, so no fact was expected to change, and none
 
 `npm run check` on this fix: 108 of 108 test files and 846 of 846 tests passed, and the build passed.
 
+## Schema hashes and the hook tail (after 0.30.0)
+
+- **MongoDB collections were missing from the schema hashes**, so "what changed since the last scan" missed Mongoose schema changes. Each Mongoose model and driver collection now has a hash, keyed `file#name` like the other readers. It is made from the name, the collection it is stored in and its fields (name, type, optional, list, key, `seen`), not their line numbers, so an added, dropped or retyped field changes it and a moved line does not. A feature that reads or writes MongoDB (`walker.usedMongo`) also folds in the fingerprints of the files that define a Mongoose model or its schema, so it gets a new hash when a schema file changes, even a schema file it never imports. A feature that doesn't touch MongoDB keeps its hash. Mongoose files are not added to `facts.schemaFiles`, which other parts of the app read. Tests: `test/mongodb-hashes.test.ts`.
+- **A hook's body could be taken for the action's last statement.** The redirect check looks at the entry's last statement. A Mongoose hook that runs after the action returned (a `return User.find()` runs its `pre('find')` hook at the check) was walked with an empty call stack, so its own last statement counted as the action's tail, and an always-redirecting hook made the action's writes look unconditional. Middleware bodies are now walked as called functions (`walker.middleware`). It is the only code Pabalu runs after an action has returned: the other readers run no user functions there. The test runs one hook written three ways (`pre` with the redirect last, `pre` with a trailing `return`, `post`); all three must agree.
+
+Recorded projects, same method as above (`node scripts/measure-scan.mjs <dist> <copy> 1`, fresh sanitized copies, Node 26.13.1). `main` is a build of `4339680`; branch is this change. Times are one run each and vary with load.
+
+| Project | main s | branch s | Features | Reads | Writes | Unknowns | Full facts SHA-256 (main = branch) |
+|---|---:|---:|---:|---:|---:|---:|---|
+| resort-booking | 62.2 | 48.8 | 66 | 0 | 0 | 11230 | identical `2f9f6886ae7e6e5a…` |
+| medical-clinic-web | 30.3 | 23.2 | 38 | 0 | 0 | 2266 | identical `afd3a5bf559a3b12…` |
+| medical-store | 25.0 | 18.1 | 102 | 34 | 22 | 1720 | identical `1a8c7d7a9a6e0994…` |
+| rental-dress | 17.3 | 13.8 | 101 | 303 | 220 | 591 | identical `299b915c047783ec…` |
+| valley-portfolio | 11.5 | 9.7 | 22 | 24 | 11 | 114 | identical `0d3da0ce31210d5a…` |
+| bz-fitness-hub | 4.3 | 4.4 | 41 | 136 | 49 | 27 | identical `6eb8c8fc3e6d8d29…` |
+| lfg-platform | 3.0 | 3.2 | 26 | 24 | 19 | 8 | identical `c53320682ae0f89a…` |
+
+None of these projects uses MongoDB, so no fact was expected to change, and none did. `npm run check`: 116 of 116 test files and 892 of 892 tests passed, and the build passed.
+
 ## Fixture
 
 `test/mongodb-app.test.ts` holds a small blog app with an answer key written before its first run (commit `34bcbee`): four Mongoose models with a `ref`, a nested schema and timestamps, a driver-only collection (`stats`), a collection used by both styles (`users`), a `pre('save')` hook that writes another model, a transaction, `populate`, an upsert, and a collection name only known at runtime. The scan matches the key exactly, and `workers: 1` and `workers: 3` give the same JSON.

@@ -10,6 +10,8 @@ export interface MongooseModel {
   name: string
   collection: string
   site: Node
+  /** The `new Schema(...)` the model was made from, when Pabalu found it. */
+  schemaSite?: Node
   fields: Field[]
   refs: [field: string, to: string][]
   hooks: Hook[]
@@ -223,7 +225,7 @@ export function readMongoose(project: Project, diagnostics: Diagnostic[]): { mod
     const found = readHooks(declaration ? hooks.get(declaration) ?? [] : [])
     const stored = optionOf(definitionNode, 'collection')
     models.push({
-      name, site: call, fields, refs: out.refs, hooks: found.hooks, openHooks: found.open,
+      name, site: call, ...(definitionNode && { schemaSite: definitionNode }), fields, refs: out.refs, hooks: found.hooks, openHooks: found.open,
       collection: collection ?? (stored && staticString(stored)) ?? collectionName(name),
     })
   }

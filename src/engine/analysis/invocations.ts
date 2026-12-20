@@ -435,7 +435,7 @@ function local(walk: Walker, target: Extract<Value,{ kind:'fn' }>, args: Value[]
       }))
     }
     const async = 'isAsync' in node && node.isAsync()
-    const result = paths.flatMap(path => path.kind !== 'next' ? [path] : Node.isBlock(body) ? (frame.stack.length === 0 ? walk.sequence(body.getStatements(),[path],true) : walk.exec(body, path)) :
+    const result = paths.flatMap(path => path.kind !== 'next' ? [path] : Node.isBlock(body) ? (frame.stack.length === 0 && !walk.middleware ? walk.sequence(body.getStatements(),[path],true) : walk.exec(body, path)) :
       walk.eval(body, path).map(end => end.kind === 'next' ? { ...end, kind:'return' as const } : end))
     // An async function sends the builder it returns.
     const settled = async && walk.builtQueries.length

@@ -79,6 +79,9 @@ export class Walker {
   usedSql = false
   usedTypeorm = false
   usedFirestore = false
+  usedMongo = false
+  /** Above 0 while Mongoose middleware runs: a hook's body is never the entry's, even when it runs after the entry returned. */
+  middleware = 0
   usedSequelize = false
   usedQueryBuilder = false
   readonly builtQueries: Query[] = []
