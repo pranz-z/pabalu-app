@@ -52,7 +52,7 @@ Modules (`@Module`) are not read: a provider is resolved by its type, not by the
 - `Walker.walk` hands an entry with `server` to a small sequential walk. Everything after that is the existing walker and sweep. The sweep starts from every chain element (and, for Nest, the controller class and the method).
 - `src/engine/index.ts` adds the entries when either stack id is on (two lines) and reports the notes.
 - `detectStack` learns `express` and `nestjs`; `detectUnsupported` stops naming them when they are on.
-- A few packages that can't touch an app's data on their own are added to the data-free list so that every route doesn't carry the same unknowns: `express`, `@nestjs/common`, `http-status`, `http-status-codes`, `cors`, `helmet`, `compression`, `morgan`, `cookie-parser`, `body-parser`, `joi`, `class-validator`, `class-transformer`. Each is checked against what it does: none opens a database connection. Not listed: `passport` and `@nestjs/passport` (they run strategies that read users), `express-session` (stores), `@nestjs/typeorm`, `@nestjs/mongoose`.
+- A few packages that can't touch an app's data on their own are added to the data-free list so that every route doesn't carry the same unknowns: `express`, `@nestjs/common`, `@nestjs/config`, `@nestjs/jwt`, `@nestjs/swagger`, `http-status`, `http-status-codes`, `cors`, `helmet`, `compression`, `morgan`, `cookie-parser`, `body-parser`, `joi`, `class-validator`, `class-transformer`. Each is checked against what it does: none opens a database connection. Not listed: `passport` and `@nestjs/passport` (they run strategies that read users), `express-session` (stores), `@nestjs/typeorm`, `@nestjs/mongoose`.
 
 ## Not in v1
 
