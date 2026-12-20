@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { beforeAll, expect, test, inject } from 'vitest'
 import type { openServer } from '../src/server/index.js'
 import type { LocalState, ProjectView } from '../src/shared/local.js'
 import { defaults } from '../src/shared/preferences.js'
@@ -16,11 +16,9 @@ let build = ''
 let serverFactory: typeof openServer
 beforeAll(async () => {
   await mkdir(resolve('.work'), { recursive: true })
-  build = await mkdtemp(resolve('.work/partial-server-'))
-  await promisify(execFile)(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '-p', 'tsconfig.build.json', '--outDir', build])
+  build = inject('testBuild')
   ;({ openServer: serverFactory } = await import(pathToFileURL(join(build, 'server/index.js')).href))
 }, 120_000)
-afterAll(async () => { if (build) await rm(build, { recursive: true, force: true }) })
 
 async function open(root: string, scan?: Parameters<typeof openServer>[0]['scan']) {
   const user = fixture({ 'preferences.json': JSON.stringify({ ...defaults, onboarded: true }) })

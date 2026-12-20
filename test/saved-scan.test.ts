@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { setTimeout } from 'node:timers/promises'
 import { promisify } from 'node:util'
-import { expect, test } from 'vitest'
+import { expect, test, inject } from 'vitest'
 import type { openServer as OpenServer } from '../src/server/index.js'
 import type { LocalState, ProjectView } from '../src/shared/local.js'
 import { fixture } from './fixture.js'
@@ -19,10 +19,9 @@ test('reopens a disk snapshot after restart and replaces it only on rescan', asy
   const settings = { cwd: source, sample: state, port: 0, preferencesFile: join(state, 'preferences.json'),
     userDir: state, assets: { script: '', css: '', notices: '' } }
   await mkdir(resolve('.work'), { recursive: true })
-  const build = await mkdtemp(resolve('.work/saved-scan-'))
+  const build = inject('testBuild')
   let server: Awaited<ReturnType<typeof OpenServer>> | undefined
   try {
-    await promisify(execFile)(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '-p', 'tsconfig.build.json', '--outDir', build])
     const { openServer }: { openServer: typeof OpenServer } = await import(pathToFileURL(join(build, 'server/index.js')).href)
     async function api<T>(path: string, body?: unknown): Promise<T> {
       const response = await fetch(server!.origin + '/api/' + path, {
@@ -120,6 +119,5 @@ test('reopens a disk snapshot after restart and replaces it only on rescan', asy
     expect((await ready()).facts.features.map(feature => feature.method)).toEqual(['PUT'])
   } finally {
     await server?.close()
-    await rm(build, { recursive: true, force: true })
   }
 }, 45000)

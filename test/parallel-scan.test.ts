@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { beforeAll, expect, test, inject } from 'vitest'
 import type { FeatureEvent, ScanSkeleton, scanProject as ScanProject } from '../src/engine/index.js'
 import type { ProjectFacts } from '../src/shared/index.js'
 import { fixture } from './fixture.js'
@@ -29,11 +29,9 @@ let build = ''
 let scanProject: typeof ScanProject
 beforeAll(async () => {
   await mkdir(resolve('.work'), { recursive: true })
-  build = await mkdtemp(resolve('.work/parallel-scan-'))
-  await promisify(execFile)(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '-p', 'tsconfig.build.json', '--outDir', build])
+  build = inject('testBuild')
   ;({ scanProject } = await import(pathToFileURL(join(build, 'engine/index.js')).href))
 }, 120_000)
-afterAll(async () => { if (build) await rm(build, { recursive: true, force: true }) })
 
 test('a scan split across workers gives exactly the result of one thread', async () => {
   const root = fixture(files)

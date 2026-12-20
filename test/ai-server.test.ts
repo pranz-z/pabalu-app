@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { beforeAll, expect, test, inject } from 'vitest'
 import type * as Load from '../src/ai/load.js'
 import type * as Scan from '../src/server/scan.js'
 import type * as Server from '../src/server/index.js'
@@ -18,12 +18,10 @@ let scan: typeof Scan
 let server: typeof Server
 beforeAll(async () => {
   await mkdir(resolve('.work'), { recursive: true })
-  build = await mkdtemp(resolve('.work/ai-server-test-'))
-  await promisify(execFile)(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '-p', 'tsconfig.build.json', '--outDir', build])
+  build = inject('testBuild')
   const from = (path: string) => import(pathToFileURL(join(build, path)).href)
   ;[load, scan, server] = await Promise.all([from('ai/load.js'), from('server/scan.js'), from('server/index.js')])
 }, 120_000)
-afterAll(async () => { if (build.startsWith(resolve('.work/ai-server-test-'))) await rm(build, { recursive: true, force: true }) })
 
 const python = 'def create_user(body):\n    db.insert(users, body)\n'
 async function project() {

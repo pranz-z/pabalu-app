@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
-import { expect, test } from 'vitest'
+import { expect, test, inject } from 'vitest'
 import type { openServer as OpenServer } from '../src/server/index.js'
 import { defaults } from '../src/shared/preferences.js'
 import { reviewProject } from '../src/review/index.js'
@@ -24,7 +24,7 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
   })
   const userDir = fixture({ 'preferences.json': JSON.stringify({ ...defaults, onboarded: true }) })
   await mkdir(resolve('.work'), { recursive: true })
-  const build = await mkdtemp(resolve('.work/mcp-test-'))
+  const build = inject('testBuild')
   const preferencesFile = join(userDir, 'preferences.json')
   const cli = join(build, 'cli/index.js')
   const client = new Client({ name: 'library-test', version: '1.0.0' })
@@ -34,7 +34,6 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
   client.onerror = error => errors.push(error)
   let server: Awaited<ReturnType<typeof OpenServer>> | undefined
   try {
-    await promisify(execFile)(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '-p', 'tsconfig.build.json', '--outDir', build])
     const { openServer }: { openServer: typeof OpenServer } = await import(pathToFileURL(join(build, 'server/index.js')).href)
     server = await openServer({ cwd: root, sample: root, path: root, port: 0, preferencesFile, userDir, assets: { script: '', css: '', notices: '' } })
     async function http(path: string, body?: unknown) {
@@ -188,6 +187,5 @@ test('HTTP and a real stdio client share fresh states and reject forged trust', 
   } finally {
     await client.close()
     await server?.close()
-    if (build.startsWith(resolve('.work/mcp-test-'))) await rm(build, { recursive: true, force: true })
   }
 }, 120_000)

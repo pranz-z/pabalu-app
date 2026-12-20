@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, inject } from 'vitest'
 import type { openServer } from '../src/server/index.js'
 import { defaults } from '../src/shared/preferences.js'
 import type { LocalState } from '../src/shared/local.js'
@@ -18,14 +18,10 @@ let serverFactory: typeof openServer
 
 beforeAll(async () => {
   await mkdir('.work', { recursive: true })
-  build = await mkdtemp(resolve('.work/release-test-'))
-  await exec(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '-p', 'tsconfig.build.json', '--outDir', build])
+  build = inject('testBuild')
   ;({ openServer: serverFactory } = await import(pathToFileURL(join(build, 'server/index.js')).href))
 }, 90_000) // compiles the whole app with tsc; slow Windows runners have needed over 30 s
 
-afterAll(async () => {
-  if (build?.startsWith(resolve('.work/release-test-'))) await rm(build, { recursive: true, force: true })
-})
 
 async function mcp(command: string, args: string[], use: (client: Client) => Promise<void>) {
   const client = new Client({ name: 'release-test', version: '1.0.0' })

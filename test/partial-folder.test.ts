@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { beforeAll, expect, test, inject } from 'vitest'
 import type * as Scan from '../src/server/scan.js'
 import { fixture } from './fixture.js'
 import { largeProjectFiles } from './large-project.js'
@@ -13,11 +13,9 @@ let build = ''
 let scan: typeof Scan
 beforeAll(async () => {
   await mkdir(resolve('.work'), { recursive: true })
-  build = await mkdtemp(resolve('.work/partial-folder-'))
-  await promisify(execFile)(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '-p', 'tsconfig.build.json', '--outDir', build])
+  build = inject('testBuild')
   scan = await import(pathToFileURL(join(build, 'server/scan.js')).href)
 }, 120_000)
-afterAll(async () => { if (build) await rm(build, { recursive: true, force: true }) })
 
 test('partial updates end in the same result as a plain scan', async () => {
   const root = fixture(largeProjectFiles())
