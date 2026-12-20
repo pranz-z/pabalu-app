@@ -59,7 +59,7 @@ Both callback features read `oauth_account` and write `user.create` and `oauth_a
 
 ## Limits
 
-- A package tsconfig's `extends` is not followed, so aliases that only an extended base config defines are not seen.
+- A tsconfig's `extends` is followed for `baseUrl` and `paths` only: a relative file (with or without `.json`, or a folder holding a tsconfig), a workspace package name with an optional subpath (`@acme/tsconfig/base.json`), or an array (later entries win; a child's `paths` replace the parent's; each `baseUrl` and `paths` is resolved from the config that declares it). Cycles, missing files, absolute paths and packages outside the workspace are ignored. Configs in `node_modules` are not read. Covered by 2 fixture tests in `test/monorepo-packages.test.ts` (an alias that exists only in the base config, at the root and opened alone).
 - `catalog:` and `workspace:` specifiers are read as plain dependency names; a dependency on a folder that is not in the workspace list (`file:`, `link:`) is not followed.
 - Opened at one app, only packages it declares (in any dependency section), and those packages' own declarations, are read. An app that imports a workspace package it never declares is not followed.
 - Files under `_workspace/` cannot be cited by AI-read facts, which read the opened folder only. Opened at the root they have their real paths.
