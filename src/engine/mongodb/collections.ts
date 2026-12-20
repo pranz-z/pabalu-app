@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { Node, SyntaxKind, type Project } from 'ts-morph'
 import type { Diagnostic, Field, Model, Relation } from '../../shared/index.js'
 import { location } from '../project/compiler.js'
@@ -46,7 +47,7 @@ export function sharedReason(collection: string, owners: string[]): string {
 }
 
 /** Mongoose models and driver collections, named and given fields before the walk. */
-export function readMongo(project: Project, diagnostics: Diagnostic[], taken: ReadonlySet<string>): { models: Model[]; relations: Relation[]; context: MongoContext } {
+export function readMongo(project: Project, diagnostics: Diagnostic[], taken: ReadonlySet<string>): { models: Model[]; relations: Relation[]; context: MongoContext; symbolHashes: Record<string, string>; schemaSources: string[] } {
   const { models: mongoose, duplicates } = readMongoose(project, diagnostics)
   const owned = new Map(mongoose.map(model => [model.collection, model.name]))
   const order: { name: string; file: string; line: number }[] = []
@@ -133,5 +134,12 @@ export function readMongo(project: Project, diagnostics: Diagnostic[], taken: Re
     }
     relations.push({ from: names.get(model.name)!, field, to: names.get(to)!, file: at.file, line: at.line })
   }
-  return { models, relations, context: { collections, shared, mongoose: new Map(mongoose.map(model => [model.name, model])), names, duplicates, setup } }
+  // A collection's hash is its name, where it is stored and its fields, so an added, dropped or retyped field changes it and a moved line does not.
+  const symbolHashes: Record<string, string> = Object.create(null)
+  const stores = new Map(mongoose.map(model => [names.get(model.name), model.collection]))
+  for (const model of models) symbolHashes[model.file + '#' + model.name] = createHash('sha256')
+    .update(JSON.stringify([model.name, stores.get(model.name) ?? null, model.fields.map(({ file: _file, line: _line, ...field }) => field)])).digest('hex')
+  // The files that define a Mongoose model or its schema: a feature that uses MongoDB changes its hash when one of them does.
+  const schemaSources = [...new Set(mongoose.flatMap(model => [model.site, model.schemaSite].flatMap(node => node ? [location(node).file] : [])))].sort()
+  return { models, relations, symbolHashes, schemaSources, context: { collections, shared, mongoose: new Map(mongoose.map(model => [model.name, model])), names, duplicates, setup } }
 }

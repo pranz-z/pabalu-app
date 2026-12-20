@@ -132,6 +132,7 @@ const upserts = (options: Value | undefined, frame: Frame) => !!options && alter
 
 /** A read or write node, marked as a MongoDB one. */
 function effect(walk: Walker, site: Node, model: string, op: string, frame: Frame) {
+  walk.usedMongo = true
   walk.covered.add(site)
   walk.queryCalls.add(site)
   const id = ['findUnique', 'findMany'].includes(op) ? walk.flow.read(site, model, op, frame) : walk.flow.write(site, model, op, frame)
@@ -209,8 +210,15 @@ function guarded(walk: Walker, shown: string, call: string, receiver: 'model' | 
   const hooks = (list: Hook[], paths: Frame[]) => list.reduce((current, hook) => current.flatMap(path => {
     if (path.kind !== 'next') return [path]
     const value = path.value
-    return walk.eval(hook.fn, path).flatMap(fn => fn.kind !== 'next' ? [fn]
-      : walk.invoke(fn.value, [{ kind: 'mongo-next' }], site, fn, true, self).map(done => done.kind === 'next' ? settle(done, value) : done))
+    return walk.eval(hook.fn, path).flatMap(fn => {
+      if (fn.kind !== 'next') return [fn]
+      walk.middleware++
+      try {
+        return walk.invoke(fn.value, [{ kind: 'mongo-next' }], site, fn, true, self).map(done => done.kind === 'next' ? settle(done, value) : done)
+      } finally {
+        walk.middleware--
+      }
+    })
   }), paths)
   return hooks(post, hooks(pre, [frame]).flatMap(path => path.kind === 'next' ? run(path) : [path]))
 }
@@ -228,6 +236,8 @@ function runQuery(walk: Walker, query: Query | Cursor, frame: Frame, site: Node)
   // A query or cursor runs once on a path: awaiting or exec-ing it again reads nothing more (Mongoose refuses to run a query twice).
   if (frame.ran?.has(query)) return [settle(frame, resultOf(query, frame))]
   frame = { ...frame, ran: new Set([...frame.ran ?? [], query]) }
+  // A query with no model yet still uses MongoDB: a schema change may give it one.
+  walk.usedMongo = true
   const failure = frame.capture && clone(frame, { kind: 'throw', value: external, edge: 'query failed' })
   walk.covered.add(site)
   const read = query.kind === 'mongo-cursor' || query.read
