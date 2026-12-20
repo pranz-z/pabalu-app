@@ -31,9 +31,20 @@ export interface OriginOptions {
   sequelize?: import('../sequelize/models.js').SequelizeCatalog
   /** Knex or Kysely was detected: their clients are capabilities. */
   querybuilder?: boolean
+  /** Koa was detected: `ctx.body = …` sets the response, so it is not a member other code reads by name. */
+  koa?: boolean
 }
 
-export function buildOrigins(project: Project, generated: ReadonlySet<string>, { searchLimit = 30_000, reuse = true, mongodb = false, sql = false, typeorm = false, sequelize, querybuilder = false }: OriginOptions = {}) {
+const koaResponse = new Set(['body', 'status', 'type', 'length', 'message', 'etag', 'lastModified'])
+
+/** `ctx.body = …` or `ctx.state.user = …` on a function parameter: the Koa response, or what a middleware hands on in the context. */
+function koaContext(receiver: Node, key: string) {
+  const parameter = (node: Node) => Node.isIdentifier(node) && references(node).some(decl => Node.isParameterDeclaration(decl))
+  if (koaResponse.has(key) && parameter(receiver)) return true
+  return Node.isPropertyAccessExpression(receiver) && receiver.getName() === 'state' && parameter(receiver.getExpression())
+}
+
+export function buildOrigins(project: Project, generated: ReadonlySet<string>, { searchLimit = 30_000, reuse = true, mongodb = false, sql = false, typeorm = false, sequelize, querybuilder = false, koa = false }: OriginOptions = {}) {
   const assignments = new Map<Node, Node[]>()
   const argumentsByParameter = new Map<Node, {call:Node; argument:Node}[]>()
   const members = new Map<string, Node[]>()
@@ -85,7 +96,8 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>, {
         for (const decl of references(lhs.getExpression())) {
           propertyWrites.set(decl, [...(propertyWrites.get(decl) ?? []), value])
         }
-        if (name && (lhs.getExpression().getText() === 'globalThis' || !references(lhs).length)) {
+        const response = koa && name !== undefined && koaContext(lhs.getExpression(), name)
+        if (name && !response && (lhs.getExpression().getText() === 'globalThis' || !references(lhs).length)) {
           const key = lhs.getExpression().getText() === 'globalThis' ? 'globalThis.' + name : name
           members.set(key, [...(members.get(key) ?? []), value])
         }

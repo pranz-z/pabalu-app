@@ -9,7 +9,7 @@ export interface RouteNote { node: Node; cause: CauseCode; reason: string }
 
 /** How a server route runs: Express middleware then handler, or a method on a Nest controller. */
 export type ServerRoute =
-  | { framework: 'express'; chain: Node[]; notes: RouteNote[] }
+  | { framework: 'express' | 'fastify' | 'koa'; chain: Node[]; notes: RouteNote[]; /** Koa `router.param` handlers: they take the parameter first. */ params?: ReadonlySet<Node> }
   | { framework: 'nest'; controller: ClassDeclaration; method: MethodDeclaration; notes: RouteNote[] }
 
 export function joinPath(...parts: string[]) {
@@ -18,8 +18,9 @@ export function joinPath(...parts: string[]) {
 }
 
 interface Made { site: Node; method: string; route: string; name?: string; roots: Node[]; notes: RouteNote[] }
+type Chained = { framework: 'express' | 'fastify' | 'koa'; chain: Node[]; params?: ReadonlySet<Node> }
 
-export function routeEntry(made: Made & ({ framework: 'express'; chain: Node[] } | { framework: 'nest'; controller: ClassDeclaration; methodNode: MethodDeclaration }), ids: Set<string>, symbolHashes: Record<string, string>): Entry {
+export function routeEntry(made: Made & (Chained | { framework: 'nest'; controller: ClassDeclaration; methodNode: MethodDeclaration }), ids: Set<string>, symbolHashes: Record<string, string>): Entry {
   const { site, method, route, roots, notes } = made
   const source = site.getSourceFile()
   const { file, line } = location(site)
@@ -27,8 +28,8 @@ export function routeEntry(made: Made & ({ framework: 'express'; chain: Node[] }
   for (let n = 2; ids.has(id); n++) id = file + '#' + method + ' ' + route + '@' + line + ':' + n
   ids.add(id)
   symbolHashes[id] = createHash('sha256').update(JSON.stringify(roots.map(root => root.getText()))).digest('hex')
-  const server: ServerRoute = made.framework === 'express'
-    ? { framework: 'express', chain: made.chain, notes }
+  const server: ServerRoute = made.framework !== 'nest'
+    ? { framework: made.framework, chain: made.chain, notes, ...(made.params ? { params: made.params } : {}) }
     : { framework: 'nest', controller: made.controller, method: made.methodNode, notes }
   return { id, name: made.name ?? method, file, line, site, source, roots, route, method, triggers: [], server }
 }

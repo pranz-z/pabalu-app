@@ -247,7 +247,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   if (sequelize) analysis.sequelize = sequelize
   if (querybuilder) analysis.querybuilder = querybuilder
   analysis.mobile = mobile
-  const sweep = createSweep(project, generated, !!mongo, sqlDialects.length > 0, !!typeorm, sequelize, !!querybuilder)
+  const sweep = createSweep(project, generated, !!mongo, sqlDialects.length > 0, !!typeorm, sequelize, !!querybuilder, enabled.has('koa'))
   const sourceHashes = new Map<string, string>()
   const fingerprint = (file: string) => {
     if (!sourceHashes.has(file)) sourceHashes.set(file, createHash('sha256').update(files.get(file) ?? '').digest('hex'))
@@ -355,7 +355,7 @@ function detectUnsupported(sources: import('ts-morph').SourceFile[], diagnostics
       // Mongoose is read when MongoDB is detected.
       const unknownOrm = /^(?:typeorm$|sequelize$|@mikro-orm\/|mongoose$|knex$)/.test(module) && !(mongodb && module === 'mongoose') && !(typeorm && module === 'typeorm') && !(sequelize && module === 'sequelize') && !(querybuilder && module === 'knex') &&
         /^(?:drizzle|DataSource|Sequelize|MikroORM|connect|createConnection|createPool|default|knex)$/.test(name)
-      const framework = /^(?:express|fastify|koa|@nestjs\/core|@sveltejs\/kit|nuxt|hono)$/.test(module) && !(module === 'express' && enabled.has('express')) && !(module === '@nestjs/core' && enabled.has('nestjs')) &&
+      const framework = /^(?:express|fastify|koa|@nestjs\/core|@sveltejs\/kit|nuxt|hono)$/.test(module) && !(module === 'express' && enabled.has('express')) && !(module === '@nestjs/core' && enabled.has('nestjs')) && !(module === 'fastify' && enabled.has('fastify')) && !(module === 'koa' && enabled.has('koa')) &&
         /^(?:default|fastify|Hono|NestFactory|create|defineNuxtConfig)$/.test(name)
       if (!(unknownOrm || framework) || reported.has(module)) return
       reported.add(module)
