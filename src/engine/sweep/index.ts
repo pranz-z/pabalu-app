@@ -4,6 +4,7 @@ import type { Entry } from '../entries/index.js'
 import { modulePaths, virtualRoot } from '../project/compiler.js'
 import { accessedKey, bindingSource, functionNode, importSite, isWriteOperator, references } from '../project/syntax.js'
 import { authReference, authSections, buildOrigins, isAuthFactory, sweepLimit } from './origins.js'
+import { sequelizeSetup } from '../sequelize/models.js'
 
 export interface Coverage {
   renderRoots?: ReadonlySet<Node>
@@ -26,8 +27,8 @@ function deferredRenderReference(node: Node) {
     accessedKey(node.getExpression()) === 'bind' && node.getArguments().every(arg => Node.isLiteralExpression(arg) || Node.isNullLiteral(arg))
 }
 
-export function createSweep(project: Project, generated: ReadonlySet<string>, mongodb = false, sql = false, typeorm = false) {
-  const origins = buildOrigins(project, generated, { mongodb, sql, typeorm })
+export function createSweep(project: Project, generated: ReadonlySet<string>, mongodb = false, sql = false, typeorm = false, sequelize?: import('../sequelize/models.js').SequelizeCatalog) {
+  const origins = buildOrigins(project, generated, { mongodb, sql, typeorm, sequelize })
   function scan(entry: Entry, coverage: Coverage, report: (node: Node, cause: CauseCode, reason: string, dataReach?: true) => void, inspect?: (node: Node) => void) {
     const calls: { node:Node; target:Node; args:Node[]; eager:boolean }[] = []
     const inspected: Node[] = []
@@ -129,6 +130,7 @@ export function createSweep(project: Project, generated: ReadonlySet<string>, mo
     const provider = [...providers].find(([section]) => reachesCallback(section))
     if (provider) report(entry.site, 'auth.nextauth', 'NextAuth ' + provider[1] + ' may reach an effect in authorize')
     for (const {node, target, args, eager} of calls) {
+      if (sequelize && sequelizeSetup(sequelize, node)) continue
       if (!coverage.covered.has(node) || coverage.externalCalls.has(node)) {
         if (capability(target) || args.some(arg => capability(arg, true))) {
           report(node, 'sweep.reference', 'Reference sweep may reach a Prisma effect or pass a Prisma client', true)
