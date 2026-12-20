@@ -9,6 +9,7 @@ import { laravelSource } from '../laravel/index.js'
 import { postgresMigration, supabaseSql } from '../supabase/files.js'
 import { sqlMigration } from '../sqlmigrations/index.js'
 import { findMonorepo, mountFolder, reachedPackages } from './workspaces.js'
+import { followExtends } from './extends.js'
 
 export const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/i
 /** Config files that say where an app is set up to run. They are kept apart from the source files. */
@@ -198,7 +199,7 @@ async function addWorkspace(root: string, files: Map<string, string>, diagnostic
   }
   if (!monorepo.base) {
     for (const item of monorepo.packages) await manifest(item.dir, item.dir + '/package.json')
-    return
+    return monorepo
   }
   let app: Record<string, unknown> | undefined
   try { app = JSON.parse(files.get('package.json') ?? '{}') } catch { /* A broken manifest reaches nothing. */ }
@@ -222,6 +223,7 @@ async function addWorkspace(root: string, files: Map<string, string>, diagnostic
     }
     if (skipped) diagnostics.push({ file: place, line: 1, message: 'Workspace package has more files than a scan reads' })
   }
+  return monorepo
 }
 
 export async function discover(root: string, diagnostics: Diagnostic[], fixedRoot = false) {
@@ -229,7 +231,13 @@ export async function discover(root: string, diagnostics: Diagnostic[], fixedRoo
   if (fixedRoot && canonicalRoot !== root) throw new Error('The project root changed.')
   root = canonicalRoot
   const { files, config, others } = await walkTree(root, diagnostics)
-  await addWorkspace(root, files, diagnostics)
+  const monorepo = await addWorkspace(root, files, diagnostics)
+  // `extends` in a tsconfig: the aliases of a shared base config.
+  await followExtends(files, root, monorepo, async absolute => {
+    const top = monorepo?.root ?? root
+    const path = inside(top, absolute)
+    return path === undefined ? undefined : await readExact(top, path)
+  })
   // Plain SQL files are only read in a project that names a MySQL or SQLite client; elsewhere they stay unparsed, as before.
   const usesSql = [...files].some(([path, content]) => path.endsWith('package.json') && /"(?:mysql2|better-sqlite3|sqlite3|sqlite|@planetscale\/database|@libsql\/client(?:\/[^"]*)?)"/.test(content))
   if (!usesSql) {

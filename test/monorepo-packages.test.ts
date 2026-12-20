@@ -110,3 +110,47 @@ test('each workspace package resolves its own tsconfig aliases, at the root and 
   const alone = await scan(join(root, 'apps/admin'))
   expect(alone.rows['app/api/record/route.ts#POST']).toEqual([[], ['users.delete'], 0])
 })
+
+// Aliases that only a shared base config defines, reached through `extends` in every form.
+const baseRecord = (table: string, op: string) => `import { db, ${table} } from '@acme/db'\nexport async function record() { await db.${op} }`
+const routeOf = "import { record } from '@/lib/record'\nexport async function POST() { await record(); return new Response(null, { status: 204 }) }"
+const extended = {
+  ...pnpmRepo,
+  // Relative file, one level up, with `.json` omitted; the base sets baseUrl and paths.
+  'tooling/tsconfig.base.json': '{ "compilerOptions": { "baseUrl": "../apps/web", "paths": { "@/*": ["./*"] } } }',
+  'apps/web/tsconfig.json': '{ "extends": "../../tooling/tsconfig.base" }',
+  'apps/web/lib/record.ts': baseRecord('audit', "insert(audit).values({ note: 'x' })"),
+  'apps/web/app/api/record/route.ts': routeOf,
+  // A workspace package name, a subpath inside it, and an array where the later entry wins.
+  'packages/tsconfig/package.json': JSON.stringify({ name: '@acme/tsconfig' }),
+  'packages/tsconfig/base.json': '{ "compilerOptions": { "paths": { "@/*": ["../../apps/admin/WRONG/*"], "~/*": ["../../apps/admin/WRONG/*"] } } }',
+  'packages/tsconfig/react.json': '{ "extends": "./base.json", "compilerOptions": { "paths": { "@/*": ["../../apps/admin/src/*"] } } }',
+  'apps/admin/package.json': JSON.stringify({ name: '@acme/admin', dependencies: { next: '15', '@acme/db': 'workspace:*' }, devDependencies: { '@acme/tsconfig': 'workspace:*' } }),
+  'apps/admin/tsconfig.json': '{ "extends": ["@acme/tsconfig/base.json", "@acme/tsconfig/react"] }',
+  'apps/admin/src/lib/record.ts': baseRecord('users', 'delete(users)'),
+  'apps/admin/app/api/record/route.ts': routeOf,
+  // Cycle and a missing file fail closed.
+  'apps/loop/package.json': JSON.stringify({ name: '@acme/loop', dependencies: { next: '15' } }),
+  'apps/loop/tsconfig.json': '{ "extends": "./a.json" }',
+  'apps/loop/a.json': '{ "extends": "./b.json" }',
+  'apps/loop/b.json': '{ "extends": "./a.json" }',
+  'apps/gone/package.json': JSON.stringify({ name: '@acme/gone', dependencies: { next: '15' } }),
+  'apps/gone/tsconfig.json': '{ "extends": ["./missing.json", "@nowhere/config"] }',
+}
+
+test('aliases that only a base config defines are followed (relative, package name, array), at the root and opened alone', async () => {
+  const root = fixture(extended)
+  const { rows } = await scan(root)
+  expect(rows['apps/web/app/api/record/route.ts#POST']).toEqual([[], ['audit.create'], 0])
+  expect(rows['apps/admin/app/api/record/route.ts#POST']).toEqual([[], ['users.delete'], 0])
+  const web = await scan(join(root, 'apps/web'))
+  expect(web.rows['app/api/record/route.ts#POST']).toEqual([[], ['audit.create'], 0])
+  const admin = await scan(join(root, 'apps/admin'))
+  expect(admin.rows['app/api/record/route.ts#POST']).toEqual([[], ['users.delete'], 0])
+})
+
+test('a cycle or a missing config in `extends` is ignored without a crash', async () => {
+  const root = fixture(extended)
+  for (const app of ['apps/loop', 'apps/gone']) await expect(scan(join(root, app))).resolves.toBeDefined()
+  await expect(scan(root)).resolves.toBeDefined()
+})
