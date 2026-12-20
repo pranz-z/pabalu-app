@@ -10,7 +10,8 @@ export const unreadPart = '…'
 
 interface Route { kind: 'route'; method: string; path?: string; pathNode?: Node; call: CallExpression; handlers: Node[]; notes: RouteNote[] }
 interface Use { kind: 'use'; path?: string | null; call: CallExpression; items: { node: Node; handle?: Handle }[] }
-interface Handle { node: CallExpression; items: (Route | Use)[]; mounts: { parent: Handle; use: Use; at: number }[] }
+interface Param { name: string | undefined; handler: Node | undefined; call: CallExpression }
+interface Handle { node: CallExpression; items: (Route | Use)[]; params: Param[]; mounts: { parent: Handle; use: Use; at: number }[] }
 
 /** What `express`, imported or required, gives at this name: the app factory or `Router`. */
 function expressName(node: Node, depth = 0): 'default' | 'Router' | undefined {
@@ -110,7 +111,7 @@ export function discoverExpress(project: Project, symbolHashes: Record<string, s
   for (const source of sources) {
     source.forEachDescendant(node => {
       const made = creator(node)
-      if (made) handles.set(made, { node: made, items: [], mounts: [] })
+      if (made) handles.set(made, { node: made, items: [], params: [], mounts: [] })
     })
   }
   if (!handles.size) return []
@@ -122,7 +123,7 @@ export function discoverExpress(project: Project, symbolHashes: Record<string, s
       const callee = node.getExpression()
       if (!Node.isPropertyAccessExpression(callee)) return
       const method = callee.getName()
-      if (!verbs.has(method) && method !== 'use') return
+      if (!verbs.has(method) && method !== 'use' && method !== 'param') return
       // `app.get(a).post(b)` and `router.route(path).get(a)` chain on the same handle.
       let receiver: Node = callee.getExpression()
       let routePath: Node | undefined
@@ -136,6 +137,13 @@ export function discoverExpress(project: Project, symbolHashes: Record<string, s
       const handle = handleOf(receiver)
       if (!handle) return
       const args = node.getArguments()
+      if (method === 'param') {
+        // `router.param('id', load)` runs `load` before every route of this router whose path has `:id`.
+        if (routePath) return
+        const handler = args[1] && !Node.isSpreadElement(args[1]) ? args[1] : undefined
+        handle.params.push({ name: args[0] && staticString(args[0]), handler, call: node })
+        return
+      }
       if (method === 'use') {
         if (routePath) return
         // `routes.forEach(route => router.use(route.path, route.route))` over a constant table mounts each row.
@@ -213,6 +221,22 @@ export function discoverExpress(project: Project, symbolHashes: Record<string, s
     })
   }
 
+  /** Param handlers of `handle` for a route path, in the order the path names them. */
+  function paramHandlers(handle: Handle, path: string) {
+    const chain: Node[] = [], notes: RouteNote[] = []
+    const names = [...path.matchAll(/:(\w+)/g)].map(match => match[1])
+    for (const param of handle.params) {
+      if (param.name === undefined || !param.handler) {
+        if (names.length) notes.push({ node: param.call, cause: 'express.route', reason: 'Param handler Pabalu can\'t read may run before this route' })
+        continue
+      }
+      if (names.includes(param.name)) chain.push(param.handler)
+    }
+    chain.sort((a, b) => names.indexOf(nameOf(a)) - names.indexOf(nameOf(b)))
+    return { chain, notes }
+    function nameOf(handler: Node) { return handle.params.find(param => param.handler === handler)?.name ?? '' }
+  }
+
   const entries: Entry[] = []
   const ids = new Set<string>()
   for (const handle of handles.values()) {
@@ -222,12 +246,13 @@ export function discoverExpress(project: Project, symbolHashes: Record<string, s
     for (const route of routes) {
       const own = route.path ?? '/' + unreadPart
       const local = before(handle, route.call, own)
+      const params = paramHandlers(handle, own)
       for (const context of outer) {
-        const chain = [...context.chain, ...local.chain, ...route.handlers]
+        const chain = [...context.chain, ...local.chain, ...params.chain, ...route.handlers]
         if (!route.handlers.length) continue
         const entry = routeEntry({
           site: route.call, method: route.method, route: joinPath(context.prefix, own), name: handlerName(route.handlers.at(-1)!),
-          chain, roots: [...chain, ...context.errors, ...local.errors], notes: [...context.notes, ...local.notes, ...route.notes], framework: 'express',
+          chain, roots: [...chain, ...context.errors, ...local.errors], notes: [...context.notes, ...local.notes, ...params.notes, ...route.notes], framework: 'express',
         }, ids, symbolHashes)
         entries.push(entry)
       }

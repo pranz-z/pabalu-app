@@ -1,7 +1,7 @@
 import { Node, type ClassDeclaration, type ParameterDeclaration } from 'ts-morph'
 import type { Entry } from '../entries/index.js'
 import type { Walker } from '../analysis/walker.js'
-import { clone, hasPendingEdge, settle, unknown, type Frame, type Value } from '../analysis/values.js'
+import { clone, data, hasPendingEdge, settle, unknown, type Frame, type Value } from '../analysis/values.js'
 import { definition, importSite, unwrap } from '../project/syntax.js'
 import { dataFreeModule } from '../sweep/foreign.js'
 import { entityOf } from '../analysis/typeormclient.js'
@@ -12,6 +12,19 @@ const opaqueProvider = (): Value => ({ kind: 'object', props: new Map(), open: t
 const providerDepth = 6
 /** Express's `next`: a request goes on to the next handler, which the chain walks anyway. */
 const expressNext: Value = { kind: 'external', module: 'express', name: 'next' }
+const requestData = ['body', 'params', 'query', 'headers', 'cookies', 'signedCookies', 'method', 'path', 'url', 'originalUrl', 'baseUrl', 'hostname', 'ip', 'ips', 'protocol', 'secure', 'xhr', 'fresh', 'stale', 'subdomains', 'route']
+const requestMethods = ['get', 'header', 'accepts', 'acceptsCharsets', 'acceptsEncodings', 'acceptsLanguages', 'is', 'range', 'param']
+
+/**
+ * One request for the whole chain, so what a middleware stores on it (`req.locals = { user }`) is what the handler reads.
+ * Express's own fields are request data. Anything else may have been put there by code Pabalu doesn't follow
+ * (passport's `req.user`, a package's `req.session`), so it is unknown and calls on it are unknowns.
+ */
+function request(): Value {
+  const props = new Map<string, Value>(requestData.map(key => [key, data]))
+  for (const key of requestMethods) props.set(key, { kind: 'external', module: 'express', name: 'request.' + key })
+  return { kind: 'object', props, open: true }
+}
 
 /** Walks a server route: its notes, then Express middleware and handler in order, or a Nest controller method. */
 export function walkServer(walk: Walker, entry: Entry, route: ServerRoute, frame: Frame): Frame[] {
@@ -25,13 +38,14 @@ function call(walk: Walker, site: Node, value: Value, args: Value[], frame: Fram
 
 function chain(walk: Walker, nodes: Node[], frame: Frame): Frame[] {
   const ended: Frame[] = []
+  const req = request()
   let current = [frame]
   for (const [i, node] of nodes.entries()) {
     const next: Frame[] = []
     for (const start of current) {
       for (const path of walk.eval(node, start)) {
         if (path.kind !== 'next') { ended.push(path); continue }
-        for (const done of call(walk, node, path.value, [unknown, unknown, expressNext], path)) (done.kind === 'next' ? next : ended).push(done)
+        for (const done of call(walk, node, path.value, [req, unknown, expressNext], path)) (done.kind === 'next' ? next : ended).push(done)
       }
     }
     current = walk.merge(node, next)

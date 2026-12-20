@@ -84,3 +84,30 @@ test('a CommonJS Express app with a route table follows require into its handler
     'POST /v1/users': { file: 'src/routes/v1/user.route.js', reads: [], writes: ['User.create'], unknowns: ['sweep.reference'] },
   })
 })
+
+test('a document a param handler stores on the request is the one the handler writes through', async () => {
+  const facts = await scanProject(fixture({
+    'package.json': JSON.stringify({ dependencies: { express: '4.21.0', mongoose: '8' } }),
+    'models/user.js': "import mongoose from 'mongoose'\nconst schema = new mongoose.Schema({ email: String })\nexport default mongoose.model('User', schema)\n",
+    'app.js': [
+      "const express = require('express')",
+      "const User = require('./models/user')",
+      'const router = express.Router()',
+      "router.param('userId', async (req, res, next, id) => { req.locals = { user: await User.findById(id) }; next() })",
+      "router.get('/:userId', (req, res) => res.json(req.locals.user))",
+      "router.patch('/:userId', async (req, res) => { const user = req.locals.user; await user.updateOne(req.body); res.end() })",
+      "router.delete('/:userId', async (req, res) => { await req.locals.user.deleteOne(); res.status(204).end() })",
+      "router.get('/me/profile', async (req, res) => { await req.user.save(); res.end() })",
+      'const app = express()',
+      "app.use('/users', router)",
+    ].join('\n'),
+  }), undefined, false, { workers: 1 })
+  // The param handler may answer without calling next, so the writes are "sometimes".
+  // `req.user` is put there by code Pabalu doesn't follow (passport), so its save is an unknown, not a silent step.
+  expect(summary(facts)).toEqual({
+    'GET /users/:userId': { file: 'app.js', reads: ['User'], writes: [], unknowns: [] },
+    'PATCH /users/:userId': { file: 'app.js', reads: ['User'], writes: ['User.update?'], unknowns: [] },
+    'DELETE /users/:userId': { file: 'app.js', reads: ['User'], writes: ['User.delete?'], unknowns: [] },
+    'GET /users/me/profile': { file: 'app.js', reads: [], writes: [], unknowns: ['call.unresolved'] },
+  })
+})
