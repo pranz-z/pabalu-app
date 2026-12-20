@@ -138,9 +138,9 @@ test('extensions, nested writes and raw or escaped operations are never silently
 })
 
 test('reports unsupported frameworks and ORMs by observed use', async () => {
-  const result = await scan(`import fastify from 'fastify'; import express from 'express'; import {drizzle} from 'drizzle-orm/postgres-js'; import {DataSource} from 'typeorm'; import knex from 'knex'; import mongoose from 'mongoose'; const server = fastify(); const app = express(); const other = drizzle(''); new DataSource({}); import unused from 'koa'; knex({}); mongoose.connect('');`)
+  const result = await scan(`import { Hono } from 'hono'; import express from 'express'; import {drizzle} from 'drizzle-orm/postgres-js'; import {DataSource} from 'typeorm'; import knex from 'knex'; import mongoose from 'mongoose'; const server = new Hono(); const app = express(); const other = drizzle(''); new DataSource({}); import unused from 'koa'; knex({}); mongoose.connect('');`)
   expect(result.diagnostics.map(item => item.message)).toEqual(expect.arrayContaining([
-    'Unsupported framework used through fastify',
+    'Unsupported framework used through hono',
   ]))
   // Express is read since the Express and Nest.js entries.
   expect(result.diagnostics.map(item => item.message)).not.toContain('Unsupported framework used through express')

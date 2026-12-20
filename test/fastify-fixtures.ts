@@ -1,0 +1,107 @@
+import { schema } from './express-fixtures.js'
+
+export { schema }
+
+// A small Fastify API on Prisma: plugins with prefixes, hooks, route options, `fastify.route`, a CommonJS plugin,
+// a dynamic prefix and path, a hook added after a route, and a plugin nobody visibly registers.
+// The answer key below was written before the reader existed.
+export const fastifyApp = {
+  'package.json': JSON.stringify({ dependencies: { fastify: '5.0.0', '@fastify/cors': '10.0.0', '@fastify/autoload': '6.0.0', '@prisma/client': '6.0.0' } }),
+  'prisma/schema.prisma': schema,
+  'src/db.ts': "import { PrismaClient } from '@prisma/client'\nexport const prisma = new PrismaClient()\n",
+  'src/hooks.ts': [
+    "import type { FastifyReply, FastifyRequest } from 'fastify'",
+    "import { prisma } from './db'",
+    'export async function audit(request: FastifyRequest, reply: FastifyReply) {',
+    '  await prisma.auditLog.create({ data: { action: request.method + " " + request.url } })',
+    '}',
+    'export async function requireUser(request: FastifyRequest, reply: FastifyReply) {',
+    "  const user = await prisma.user.findUnique({ where: { id: String(request.headers['x-user']) } })",
+    '  if (!user) return reply.code(401).send()',
+    '}',
+  ].join('\n'),
+  'src/plugins/users.ts': [
+    "import type { FastifyInstance } from 'fastify'",
+    "import { prisma } from '../db'",
+    "import { requireUser } from '../hooks'",
+    'export default async function usersPlugin(fastify: FastifyInstance) {',
+    "  fastify.get('/', async () => prisma.user.findMany())",
+    "  fastify.post('/', { preHandler: requireUser }, async (request, reply) => {",
+    '    const user = await prisma.user.create({ data: request.body as any })',
+    '    reply.code(201)',
+    '    return user',
+    '  })',
+    "  fastify.route({ method: 'GET', url: '/:id', handler: async (request) => prisma.user.findUnique({ where: { id: (request.params as any).id }, include: { posts: true } }) })",
+    "  fastify.route({ method: ['PUT', 'PATCH'], url: '/:id', preHandler: [requireUser], handler: async (request, reply) => {",
+    "    await prisma.user.update({ where: { id: (request.params as any).id }, data: { name: 'renamed' } })",
+    '    reply.code(204).send()',
+    '  } })',
+    "  fastify.delete('/:id', { onRequest: [requireUser] }, async (request, reply) => {",
+    '    await prisma.user.delete({ where: { id: (request.params as any).id } })',
+    '    reply.code(204).send()',
+    '  })',
+    '}',
+  ].join('\n'),
+  'src/plugins/posts.js': [
+    "const { prisma } = require('../db')",
+    "const paths = require('./paths')",
+    'function validate(request, reply, done) { if (!request.body || !request.body.title) { reply.code(400).send(); return } done() }',
+    'module.exports = async function (fastify, opts) {',
+    "  fastify.get('/early', async () => prisma.post.findMany())",
+    "  fastify.addHook('preHandler', validate)",
+    "  fastify.post('/', async (request, reply) => {",
+    '    await prisma.post.create({ data: { title: request.body.title, authorId: "x" } })',
+    '    reply.code(201).send()',
+    '  })',
+    "  fastify.get(paths.stats, async () => prisma.post.count())",
+    '}',
+  ].join('\n'),
+  'src/plugins/paths.js': 'module.exports = { stats: process.env.STATS_PATH }\n',
+  'src/plugins/admin.ts': [
+    "import { prisma } from '../db'",
+    'export async function adminPlugin(instance: any) {',
+    "  instance.delete('/purge', async (_request: any, reply: any) => { await prisma.post.deleteMany(); reply.send() })",
+    '}',
+  ].join('\n'),
+  'src/plugins/legacy.ts': [
+    "import { prisma } from '../db'",
+    'export default async function legacy(fastify: any) {',
+    "  fastify.get('/old', async () => prisma.post.count())",
+    '}',
+  ].join('\n'),
+  'src/app.ts': [
+    "import Fastify from 'fastify'",
+    "import cors from '@fastify/cors'",
+    "import autoLoad from '@fastify/autoload'",
+    "import usersPlugin from './plugins/users'",
+    "import { adminPlugin } from './plugins/admin'",
+    "import { audit } from './hooks'",
+    'const app = Fastify({ logger: true })',
+    'app.register(cors)',
+    "app.register(autoLoad, { dir: 'src/plugins' })",
+    "app.addHook('onRequest', audit)",
+    "app.get('/health', async () => ({ ok: true }))",
+    "app.register(usersPlugin, { prefix: '/api/users' })",
+    "app.register(require('./plugins/posts'), { prefix: '/api/posts' })",
+    'app.register(adminPlugin, { prefix: process.env.ADMIN_PREFIX })',
+    'export default app',
+  ].join('\n'),
+}
+
+export const fastifyKey: Record<string, { file: string; reads: string[]; writes: string[]; unknowns: string[] }> = {
+  // The first hook in the chain runs whatever else happens; everything after it may not run.
+  'GET /health': { file: 'src/app.ts', reads: [], writes: ['AuditLog.create'], unknowns: [] },
+  'GET /api/users': { file: 'src/plugins/users.ts', reads: ['User'], writes: ['AuditLog.create'], unknowns: [] },
+  'POST /api/users': { file: 'src/plugins/users.ts', reads: ['User'], writes: ['AuditLog.create', 'User.create?'], unknowns: ['prisma.query'] },
+  'GET /api/users/:id': { file: 'src/plugins/users.ts', reads: ['Post', 'User'], writes: ['AuditLog.create'], unknowns: [] },
+  'PUT /api/users/:id': { file: 'src/plugins/users.ts', reads: ['User'], writes: ['AuditLog.create', 'User.update?'], unknowns: [] },
+  'PATCH /api/users/:id': { file: 'src/plugins/users.ts', reads: ['User'], writes: ['AuditLog.create', 'User.update?'], unknowns: [] },
+  'DELETE /api/users/:id': { file: 'src/plugins/users.ts', reads: ['User'], writes: ['AuditLog.create', 'User.delete?'], unknowns: [] },
+  // A hook added after a route in the same plugin may or may not run before it: flagged.
+  'GET /api/posts/early': { file: 'src/plugins/posts.js', reads: ['Post'], writes: ['AuditLog.create'], unknowns: ['fastify.route'] },
+  'POST /api/posts': { file: 'src/plugins/posts.js', reads: [], writes: ['AuditLog.create', 'Post.create?'], unknowns: [] },
+  'GET /api/posts/…': { file: 'src/plugins/posts.js', reads: ['Post'], writes: ['AuditLog.create'], unknowns: ['fastify.route'] },
+  'DELETE /…/purge': { file: 'src/plugins/admin.ts', reads: [], writes: ['AuditLog.create', 'Post.deleteMany?'], unknowns: ['fastify.route'] },
+  // Only an autoloader registers this plugin: no prefix, no app hooks known: no prefix, no app hooks, flagged.
+  'GET /old': { file: 'src/plugins/legacy.ts', reads: ['Post'], writes: [], unknowns: ['fastify.route'] },
+}

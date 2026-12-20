@@ -13,22 +13,22 @@ import { aiFactStore } from '../src/store/ai-facts.js'
 import { fixture } from './fixture.js'
 
 const server = [
-  "const fastify = require('fastify')",
+  "const { Hono } = require('hono')",
   "const knex = require('knex')({ client: 'sqlite3' })",
-  'const app = fastify()',
+  'const app = new Hono()',
   '',
-  "app.post('/orders', async (req, res) => {",
-  "  await knex('orders').insert({ total: req.body.total })",
-  "  res.code(201).send()",
+  "app.post('/orders', async c => {",
+  "  await knex('orders').insert({ total: (await c.req.json()).total })",
+  "  return c.body(null, 201)",
   '})',
   '',
-  "app.get('/orders', async (req, res) => {",
-  "  res.json(await knex('orders').select('*'))",
+  "app.get('/orders', async c => {",
+  "  return c.json(await knex('orders').select('*'))",
   '})',
 ].join('\n')
 
-test('a Fastify app with no reader is drawn from AI facts', async () => {
-  const root = fixture({ 'package.json': JSON.stringify({ dependencies: { fastify: '5.0.0', knex: '3.0.0' } }), 'server.js': server })
+test('a Hono app with no reader is drawn from AI facts', async () => {
+  const root = fixture({ 'package.json': JSON.stringify({ dependencies: { hono: '4.0.0', knex: '3.0.0' } }), 'server.js': server })
   await mkdir(resolve('.work'), { recursive: true })
   const build = await mkdtemp(resolve('.work/ai-acceptance-'))
   try {
@@ -40,7 +40,7 @@ test('a Fastify app with no reader is drawn from AI facts', async () => {
 
     const cite = (line: number, quote: string) => [{ file: 'server.js', line, quote }]
     const input = [
-      { kind: 'model', name: 'orders', fields: [{ name: 'total', type: 'number', citations: cite(6, 'total: req.body.total') }], citations: cite(6, "knex('orders')") },
+      { kind: 'model', name: 'orders', fields: [{ name: 'total', type: 'number', citations: cite(6, 'total: (await c.req.json()).total') }], citations: cite(6, "knex('orders')") },
       { kind: 'feature', name: 'create order', route: '/orders', method: 'POST', citations: cite(5, "app.post('/orders'"),
         nodes: [{ key: 'save', kind: 'write', text: 'Inserts an order', model: 'orders', op: 'insert', citations: cite(6, "knex('orders').insert") }], edges: [] },
       { kind: 'feature', name: 'list orders', route: '/orders', method: 'GET', citations: cite(10, "app.get('/orders'"),

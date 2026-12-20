@@ -15,6 +15,32 @@ const expressNext: Value = { kind: 'external', module: 'express', name: 'next' }
 const requestData = ['body', 'params', 'query', 'headers', 'cookies', 'signedCookies', 'method', 'path', 'url', 'originalUrl', 'baseUrl', 'hostname', 'ip', 'ips', 'protocol', 'secure', 'xhr', 'fresh', 'stale', 'subdomains', 'route']
 const requestMethods = ['get', 'header', 'accepts', 'acceptsCharsets', 'acceptsEncodings', 'acceptsLanguages', 'is', 'range', 'param']
 
+/** Fastify's own request fields; `log` and the rest of the instance behind it are the framework's. */
+const fastifyRequestData = ['body', 'params', 'query', 'headers', 'id', 'ip', 'ips', 'hostname', 'host', 'port', 'protocol', 'method', 'url', 'originalUrl', 'routerPath', 'routerMethod', 'cookies', 'raw']
+/** What a Koa context holds from the request and the response, and the calls it makes itself. */
+const koaContextData = ['params', 'query', 'querystring', 'headers', 'header', 'method', 'path', 'url', 'originalUrl', 'href', 'origin', 'host', 'hostname', 'ip', 'ips', 'protocol', 'secure', 'search', 'subdomains', 'body', 'status', 'message', 'type', 'length', 'lastModified', 'etag', 'headerSent', 'writable', 'fresh', 'stale', 'idempotent', 'socket', 'req', 'res', 'cookies']
+const koaContextMethods = ['get', 'set', 'append', 'remove', 'is', 'accepts', 'acceptsCharsets', 'acceptsEncodings', 'acceptsLanguages', 'throw', 'assert', 'redirect', 'attachment', 'flushHeaders', 'inspect', 'toJSON', 'onerror']
+const koaRequestData = ['body', 'files', 'query', 'querystring', 'headers', 'header', 'method', 'path', 'url', 'originalUrl', 'href', 'origin', 'host', 'hostname', 'ip', 'ips', 'protocol', 'secure', 'search', 'subdomains', 'fresh', 'stale', 'idempotent', 'length', 'type', 'charset', 'socket']
+
+function external(module: string, name: string): Value { return { kind: 'external', module, name } }
+
+/** The request object of a Fastify route, or the context of a Koa one. What a hook or middleware stores on it is what the handler reads. */
+function framework(kind: 'fastify' | 'koa'): Value {
+  if (kind === 'fastify') {
+    const props = new Map<string, Value>(fastifyRequestData.map(key => [key, data]))
+    for (const key of ['log', 'server', 'routeOptions', 'routeSchema', 'routeConfig']) props.set(key, external('fastify', 'request.' + key))
+    return { kind: 'object', props, open: true }
+  }
+  const request = new Map<string, Value>(koaRequestData.map(key => [key, data]))
+  for (const key of ['get', 'is', 'accepts', 'acceptsCharsets', 'acceptsEncodings', 'acceptsLanguages']) request.set(key, external('koa', 'request.' + key))
+  const props = new Map<string, Value>(koaContextData.map(key => [key, data]))
+  for (const key of koaContextMethods) props.set(key, external('koa', 'ctx.' + key))
+  props.set('request', { kind: 'object', props: request, open: true })
+  props.set('response', external('koa', 'response'))
+  props.set('state', { kind: 'object', props: new Map(), open: true })
+  return { kind: 'object', props, open: true }
+}
+
 /**
  * One request for the whole chain, so what a middleware stores on it (`req.locals = { user }`) is what the handler reads.
  * Express's own fields are request data. Anything else may have been put there by code Pabalu doesn't follow
@@ -29,23 +55,26 @@ function request(): Value {
 /** Walks a server route: its notes, then Express middleware and handler in order, or a Nest controller method. */
 export function walkServer(walk: Walker, entry: Entry, route: ServerRoute, frame: Frame): Frame[] {
   for (const note of route.notes) walk.report(note.node, note.cause, note.reason, frame)
-  return route.framework === 'express' ? chain(walk, route.chain, frame) : controller(walk, route, frame)
+  return route.framework === 'nest' ? controller(walk, route, frame) : chain(walk, route.chain, frame, route.framework, route.params)
 }
 
 function call(walk: Walker, site: Node, value: Value, args: Value[], frame: Frame) {
   return walk.dispatch(site, value, frame, (target, start) => walk.invoke(target, args, site, start, true))
 }
 
-function chain(walk: Walker, nodes: Node[], frame: Frame): Frame[] {
+function chain(walk: Walker, nodes: Node[], frame: Frame, kind: 'express' | 'fastify' | 'koa', params?: ReadonlySet<Node>): Frame[] {
   const ended: Frame[] = []
-  const req = request()
+  const req = kind === 'express' ? request() : framework(kind)
+  const argsOf = (node: Node): Value[] => kind === 'express' ? [req, unknown, expressNext] :
+    kind === 'fastify' ? [req, unknown, external('fastify', 'done')] :
+    params?.has(node) ? [data, req, external('koa', 'next')] : [req, external('koa', 'next')]
   let current = [frame]
   for (const [i, node] of nodes.entries()) {
     const next: Frame[] = []
     for (const start of current) {
       for (const path of walk.eval(node, start)) {
         if (path.kind !== 'next') { ended.push(path); continue }
-        for (const done of call(walk, node, path.value, [req, unknown, expressNext], path)) (done.kind === 'next' ? next : ended).push(done)
+        for (const done of call(walk, node, path.value, argsOf(node), path)) (done.kind === 'next' ? next : ended).push(done)
       }
     }
     current = walk.merge(node, next)

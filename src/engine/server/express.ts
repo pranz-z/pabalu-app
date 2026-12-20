@@ -302,7 +302,7 @@ function tableRows(call: CallExpression): Node[][] | undefined {
   }))
 }
 
-function flatten(node: Node): Node[] {
+export function flatten(node: Node): Node[] {
   const value = unwrap(node)
   return Node.isArrayLiteralExpression(value) ? value.getElements().flatMap(flatten) : [value]
 }
@@ -335,7 +335,7 @@ function isErrorHandler(node: Node) {
 }
 
 /** Whether middleware mounted at `prefix` runs for `path`; undefined when either can't be read. */
-function applies(prefix: string | null | undefined, path: string | undefined): boolean | undefined {
+export function applies(prefix: string | null | undefined, path: string | undefined): boolean | undefined {
   if (prefix === undefined || prefix === '/' || prefix === '') return true
   if (prefix === null || path === undefined) return
   const want = prefix.split('/').filter(Boolean)
@@ -349,7 +349,7 @@ function applies(prefix: string | null | undefined, path: string | undefined): b
   return true
 }
 
-function handlerName(node: Node) {
+export function handlerName(node: Node) {
   const value = unwrap(node)
   if (Node.isIdentifier(value)) return value.getText()
   if (Node.isPropertyAccessExpression(value)) return value.getName()
