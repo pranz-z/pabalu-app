@@ -40,7 +40,7 @@ Expressions with no table words (`whereRaw('lower(email) = ?', [x])`, ``sql`coun
 ## Tests
 
 - `test/knex-fixture.test.ts`, `test/kysely-fixture.test.ts`: a small app per library with an answer key written before the first scan.
-- `test/querybuilder-schema.test.ts`, `test/querybuilder-app.test.ts`: per-method cases.
+- `test/querybuilder-app.test.ts`: cases found on the validation apps (schema and query).
 
 ## Validation
 

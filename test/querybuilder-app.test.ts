@@ -48,7 +48,7 @@ test('Knex: migrations are read when only a wrapper package is listed', async ()
     'package.json': JSON.stringify({ dependencies: { pg: '8', '@nestjsplus/knex': '1' } }),
     'src/db/migrations/001_users.js': "exports.up = async function (knex) {\n  await knex.schema.createTable('users', function (t) { t.increments('id'); t.string('email').notNullable().default('x') })\n}\nexports.down = async knex => knex.schema.dropTable('users')\n",
   }), undefined, false, { workers: 1 })
-  expect(facts.stack.map(item => item.id)).toContain('knex')
+  expect((facts.stack ?? []).map(item => item.id)).toContain('knex')
   expect(facts.models.map(model => model.name)).toEqual(['users'])
   // `default` is Knex's alias of `defaultTo`.
   expect(facts.diagnostics.map(item => item.message)).not.toContain("Pabalu can't read this schema change")
