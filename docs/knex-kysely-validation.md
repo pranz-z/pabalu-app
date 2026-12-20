@@ -1,6 +1,6 @@
 # Knex and Kysely reader validation
 
-Measured 2026-12-20 on one Windows 11 machine. Builds are `tsc -p tsconfig.build.json` output of this branch (rebased on `main` at `f5efe84`) and of `main` at `f5efe84`. Scans ran on source snapshots without `node_modules`, `.git`, build output or `.env*` files. No application code was run, and no dependencies of the scanned apps were installed. Counts are measured; nothing here is estimated.
+Measured 2026-12-20 on one Windows 11 machine. Builds are `tsc -p tsconfig.build.json` output of this branch (rebased on `main` at `31316f0`, after the Sequelize reader) and of `main` at `31316f0`. Scans ran on source snapshots without `node_modules`, `.git`, build output or `.env*` files. No application code was run, and no dependencies of the scanned apps were installed. Counts are measured; nothing here is estimated.
 
 ## Recorded projects
 
