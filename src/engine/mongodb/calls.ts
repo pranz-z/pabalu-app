@@ -105,6 +105,8 @@ const modelReads = new Map<string, { one: boolean; docs?: 'one' | 'many' }>([
   ['countDocuments', { one: false }], ['estimatedDocumentCount', { one: false }], ['exists', { one: true }], ['distinct', { one: false }], ['aggregate', { one: false }],
 ])
 const updates = new Set(['updateOne', 'updateMany', 'findOneAndUpdate', 'findByIdAndUpdate', 'replaceOne', 'findOneAndReplace'])
+/** Deletes that return the document they remove, so they read it too. */
+const removes = new Set(['findOneAndDelete', 'findByIdAndDelete', 'findOneAndRemove', 'findByIdAndRemove'])
 const deletes = new Set(['deleteOne', 'deleteMany', 'findOneAndDelete', 'findByIdAndDelete', 'findOneAndRemove', 'findByIdAndRemove'])
 const driverReads = new Map([['findOne', true], ['countDocuments', false], ['estimatedDocumentCount', false], ['distinct', false]])
 const bulkOps = new Map([['insertOne', 'create'], ['updateOne', 'update'], ['updateMany', 'update'], ['replaceOne', 'update'], ['deleteOne', 'delete'], ['deleteMany', 'delete']])
@@ -301,7 +303,7 @@ function modelMethod(walk: Walker, model: string, name: string, args: Value[], s
   if (name === 'insertMany') return guard(self, path => write(walk, [[model, 'create']], site, path))
   // Like reads, Mongoose update and delete queries run only where they are awaited, exec-ed or returned; their middleware runs there too.
   const pending = updates.has(name) ? (upserts(args[2], frame) ? 'upsert' : 'update') : deletes.has(name) ? 'delete' : undefined
-  if (pending) return [settle(frame, { kind: 'mongo-query', model, op: name, mongoose: true, one: false, read: false, write: pending, populate: [], lookups: [], problems: [], site })]
+  if (pending) return [settle(frame, { kind: 'mongo-query', model, op: name, mongoose: true, one: removes.has(name), read: removes.has(name), write: pending, populate: [], lookups: [], problems: [], site })]
   if (name === 'bulkWrite') return guard(self, path => write(walk, bulk(walk, model, args[0], site, path), site, path))
   if (name === 'hydrate') return [settle(frame, { kind: 'mongo-doc', model, origin: 'unknown' })]
   if (name === 'populate') {
@@ -348,6 +350,8 @@ function collectionMethod(walk: Walker, collection: Extract<Value, { kind: 'mong
     effect(walk, site, target.model, one ? 'findUnique' : 'findMany', frame)
     return failure ? [settle(frame, promise(frame, data)), failure] : [settle(frame, promise(frame, data))]
   }
+  // `findOneAndDelete` returns the document it removes: a read, then the delete.
+  if (removes.has(name)) effect(walk, site, target.model, 'findUnique', frame)
   return write(walk, name === 'bulkWrite' ? bulk(walk, target.model, args[0], site, frame) : [[target.model, op!]], site, frame)
 }
 
