@@ -132,6 +132,15 @@ None of these projects uses MongoDB, so no fact was expected to change, and none
 
 `test/mongodb-app.test.ts` holds a small blog app with an answer key written before its first run (commit `34bcbee`): four Mongoose models with a `ref`, a nested schema and timestamps, a driver-only collection (`stats`), a collection used by both styles (`users`), a `pre('save')` hook that writes another model, a transaction, `populate`, an upsert, and a collection name only known at runtime. The scan matches the key exactly, and `workers: 1` and `workers: 3` give the same JSON.
 
+## Leftovers from the Express validation (after 0.31.0)
+
+Two fixes, each with a test in `test/mongodb-minors.test.ts` that failed before it:
+
+- **`findOneAndDelete`, `findByIdAndDelete`, `findOneAndRemove` and `findByIdAndRemove` now record a read as well as the delete**, on a Mongoose model and (`findOneAndDelete`) on a driver collection, because they return the document they remove. `deleteOne` and `deleteMany` still draw only the delete. In the blog app's answer key, `removeUser` (a `findByIdAndDelete` in a transaction) now reads `User`.
+- **`const mongoose = require('mongoose')` adds no unknown.** The safety sweep judged the `require` call itself and found nothing data-free about it, so a CommonJS model file carried a `sweep.package:mongoose` unknown that `import mongoose from 'mongoose'` did not. A `require` bound to a name is now judged like the import: each use of the name is judged where it is used. `const { Schema } = require('mongoose')` and `module.exports = mongoose.model(...)` already behaved like the ES forms.
+
+The 7 recorded projects were scanned with `node scripts/measure-scan.mjs <dist> <copy> 1` on `main` and on this branch: full facts SHA-256 identical for all seven (the hashes in the first table). None uses MongoDB. `npm run check`: the full suite passed except `test/mcp-workspace.test.ts` and `test/saved-scan.test.ts`, which timed out under full-suite load and passed when run alone; the blog app's answer key was updated for `removeUser`'s new read.
+
 ## Tests
 
 `npm run check` steps, with `test/sweep-reuse.test.ts` run on its own after the rest (it times out at 20 s under full-suite load on this machine, on `main` too): 90 of 90 test files and 754 of 754 tests passed; the bundled sample still reports 34 checked facts. `node test/partial-browser.mjs`: ok.

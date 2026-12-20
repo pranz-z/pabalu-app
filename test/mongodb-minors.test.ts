@@ -116,3 +116,43 @@ test('a hook fired after the action returned is never taken for the action\'s la
     expect(get('act').writes, hook).toEqual([{ model: 'User', op: 'create', conditional: true }])
   }
 })
+
+// Leftovers from the Express validation.
+
+test('findOneAndDelete and findOneAndRemove (and ById) read the document as well as delete it, on a model and on the driver', async () => {
+  const { reads, writes } = await scan({
+    'lib/mongodb.ts': clientPromise,
+    'models/User.ts': userModel,
+    'app/actions.ts': "'use server'\nimport clientPromise from '../lib/mongodb'\nimport User from '../models/User'\n" +
+      "export async function a() { return User.findOneAndDelete({ email: 'x' }) }\n" +
+      "export async function b() { return User.findOneAndRemove({ email: 'x' }).exec() }\n" +
+      "export async function c(id: string) { return await User.findByIdAndDelete(id) }\n" +
+      "export async function d(id: string) { return await User.findByIdAndRemove(id) }\n" +
+      "export async function e() { return (await clientPromise).db().collection('users').findOneAndDelete({ email: 'x' }) }\n" +
+      "export async function f() { await User.deleteOne({ email: 'x' }) }\n",
+  })
+  for (const name of ['a', 'b', 'c', 'd', 'e']) {
+    expect(reads(name), name).toEqual(['User.findUnique'])
+    expect(writes(name), name).toEqual(['User.delete'])
+  }
+  expect(reads('f')).toEqual([])
+  expect(writes('f')).toEqual(['User.delete'])
+})
+
+test('a CommonJS require of mongoose adds no unknown the ES import does not', async () => {
+  const app = async (model: string) => {
+    const facts = await scanProject(fixture({
+      'package.json': JSON.stringify({ dependencies: { express: '4.21.0', mongoose: '8' } }),
+      'models/user.js': model,
+      'app.js': "const express = require('express')\nconst User = require('./models/user')\nconst app = express()\napp.get('/users', async (req, res) => res.json(await User.find()))\n",
+    }), undefined, false, { workers: 1 })
+    const feature = facts.features.find(item => item.route === '/users')!
+    return { models: facts.models.map(item => item.name), reads: feature.nodes.filter(node => node.kind === 'read').map(node => node.model), reasons: feature.unknowns.map(item => item.reason) }
+  }
+  const esm = await app("import mongoose from 'mongoose'\nimport { Schema } from 'mongoose'\nconst UserSchema = new Schema({ email: String })\nexport default mongoose.model('User', UserSchema)\n")
+  const cjs = await app("const mongoose = require('mongoose')\nconst { Schema } = require('mongoose')\nconst UserSchema = new Schema({ email: String })\nmodule.exports = mongoose.model('User', UserSchema)\n")
+  expect(esm.reasons).toEqual([])
+  expect(cjs.models).toEqual(esm.models)
+  expect(cjs.reads).toEqual(['User'])
+  expect(cjs.reasons).toEqual(esm.reasons)
+})

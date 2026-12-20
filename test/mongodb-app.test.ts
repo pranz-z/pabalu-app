@@ -194,7 +194,7 @@ const key = {
     createPost: { reads: ['User'], writes: ['Post.create'], unknowns: [] },
     listPosts: { reads: ['Post', 'User'], writes: [], unknowns: [] },
     publish: { reads: [], writes: ['Post.update'], unknowns: [] },
-    removeUser: { reads: [], writes: ['Post.delete', 'User.delete'], unknowns: [] },
+    removeUser: { reads: ['User'], writes: ['Post.delete', 'User.delete'], unknowns: [] },
     renameUser: { reads: ['User'], writes: ['AuditLog.create?', 'User.update?'], unknowns: [] },
     addTag: { reads: [], writes: ['Tag.upsert'], unknowns: [] },
     byName: { reads: [], writes: [], unknowns: ['Cannot resolve the MongoDB collection'] },

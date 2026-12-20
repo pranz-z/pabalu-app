@@ -70,8 +70,8 @@ Run 2 (not blind, `f73278e`): same 15 routes and drawn edges, wrong 0. The `rout
 
 - Fastify, Koa, Hono and other servers are not read. Nest GraphQL resolvers, microservices, `@Module` wiring and request-scoped providers are not read.
 - CQRS buses are unknowns at the bus call; their handlers are not followed.
-- Mongoose statics and model methods defined on the schema are unknowns (the MongoDB reader's existing rule). `findOneAndRemove` records a delete without a read.
+- Mongoose statics and model methods defined on the schema are unknowns (the MongoDB reader's existing rule).
 - Express routes typically carry many unknowns: the safety sweep counts every function of a service object a route reaches, and packages that aren't on the data-free list (passport, winston, nodemailer, dotenv and so on) each add one.
 - Middleware registered in another file than the route is an unknown on the route, not followed. Path patterns are matched by literal prefix only.
-- `require` follows project files, `@prisma/client` and data-free packages; other packages stay unknown. `const mongoose = require('mongoose')` in a model file adds a `sweep.package:mongoose` unknown that the ESM import doesn't.
+- `require` follows project files, `@prisma/client` and data-free packages; other packages stay unknown.
 - Project folders without a schema the readers understand stay unsupported in the app, as before.

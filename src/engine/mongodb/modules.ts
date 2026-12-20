@@ -44,5 +44,7 @@ export function mongoDataFree(module: string, name?: string, site?: Node): boole
   if (!known) return false
   if (name && name !== 'default' && name !== '*') return known.test(name)
   const parent = site?.getParent()
+  // `const mongoose = require('mongoose')` binds the package like an import; each use of the name is judged where it is used.
+  if (parent && Node.isVariableDeclaration(parent) && parent.getInitializer() === site && Node.isIdentifier(parent.getNameNode())) return true
   return !!parent && Node.isPropertyAccessExpression(parent) && parent.getExpression() === site && known.test(parent.getName())
 }
