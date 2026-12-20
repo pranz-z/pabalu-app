@@ -11,6 +11,7 @@ import { sqlCall, sqlConstruct } from './sqlclient.js'
 import { typeormCall, typeormConstruct, typeormMember } from './typeormclient.js'
 import { modelClass, sequelizeCall, sequelizeConstruct, sequelizeMember } from '../sequelize/calls.js'
 import { sequelizeDriver } from '../sequelize/models.js'
+import { awaitQuery, queryInvoke, queryMember, runsWhenAwaited } from '../querybuilder/client.js'
 import { drizzleFactory, expressionHelper } from '../drizzle/client.js'
 import { drizzleCall, drizzleQueryCall, embedded, executeDrizzle, relationalQuery } from '../drizzle/queries.js'
 import { postgresCall, observePostgres } from './postgres.js'
@@ -33,6 +34,7 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
   }
   if (receiver.kind === 'sequelize') return sequelizeMember(walk, receiver, key, site, frame)
   if (isMongo(receiver)) return mongoMember(walk, receiver, key, site, frame)
+  if (receiver.kind === 'qb') return queryMember(walk, receiver, key, site, frame)
   if (walk.context.mongodb && receiver.kind === 'external' && receiver.module === 'mongoose') {
     if (receiver.name === 'default' || receiver.name === '*') {
       const found = mongooseMember(walk, key, site, frame)
@@ -153,14 +155,14 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
 
 export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode, frame: Frame, observe: boolean, receiver?: Value, construct = false): Frame[] {
   if (!isModelQuery(walk,target)) walk.otherInvocations.add(site)
-  if ((walk.context.drizzle || walk.context.mongodb) && target.kind === 'method' && target.name === 'all' && target.receiver.kind === 'builtin' && target.receiver.name === 'Promise') {
+  if ((walk.context.drizzle || walk.context.mongodb || walk.context.querybuilder) && target.kind === 'method' && target.name === 'all' && target.receiver.kind === 'builtin' && target.receiver.name === 'Promise') {
     const list = args[0]
-    const isBuilder = (item: Value) => item.kind === 'drizzle-query' || item.kind === 'mongo-query'
+    const isBuilder = (item: Value) => item.kind === 'drizzle-query' || item.kind === 'mongo-query' || runsWhenAwaited(item)
     if (list?.kind === 'array' && !list.open && !frame.objects.has(list) && list.entries.some(item => alternatives(item).some(isBuilder))) {
       let paths = [frame]
       for (const item of list.entries) if (alternatives(item).some(isBuilder)) {
         paths = paths.flatMap(path => path.kind === 'next' ? walk.dispatch(site,item,path,(value,branch) =>
-          value.kind === 'drizzle-query' ? executeDrizzle(walk,value,branch) : value.kind === 'mongo-query' ? executeMongo(walk,value,branch) : [branch]) : [path])
+          value.kind === 'drizzle-query' ? executeDrizzle(walk,value,branch) : value.kind === 'mongo-query' ? executeMongo(walk,value,branch) : runsWhenAwaited(value) ? awaitQuery(walk,value,branch) : [branch]) : [path])
       }
       const rest: Value = {kind:'array',entries:list.entries.map(item =>
         joinValues(alternatives(item).map(value => isBuilder(value) ? data : value),undefined,frame))}
@@ -224,6 +226,10 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
       walk.covered.add(site)
       return [settle(frame, { ...model, role: 'instance', origin: 'new' })]
     }
+  }
+  if (walk.context.querybuilder) {
+    const found = queryInvoke(walk, target, args, site, frame, observe, construct)
+    if (found) return found
   }
   if (walk.context.sql && target.kind === 'external') {
     const found = sqlConstruct(walk, target, args, site, frame, construct)

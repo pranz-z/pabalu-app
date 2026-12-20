@@ -8,6 +8,7 @@ import { readableDrizzle } from '../drizzle/client.js'
 import { firestoreDataFree } from '../firestore/client.js'
 import { requiredNames } from '../firestore/modules.js'
 import { mongoDataFree } from '../mongodb/modules.js'
+import { queryDataFree } from '../querybuilder/modules.js'
 import { readableExport } from '../project/supabase.js'
 import { accessedKey, references } from '../project/syntax.js'
 
@@ -136,7 +137,7 @@ function rawSql(node: Node): boolean {
  * Judges every node the safety sweep could reach, independently of the precise walk.
  * Create it once per scan: features share helpers, so each node is only judged once.
  */
-export function foreignData(generated: ReadonlySet<string>, firestore = false, mongodb = false, sql = false, typeorm = false, mobile = false, sequelize = false) {
+export function foreignData(generated: ReadonlySet<string>, firestore = false, mongodb = false, sql = false, typeorm = false, mobile = false, sequelize = false, querybuilder = false) {
   const files = new Map<SourceFile, ReadonlyMap<string, Binding>>()
   const judged = new Map<Node, Verdict[]>()
 
@@ -159,7 +160,7 @@ export function foreignData(generated: ReadonlySet<string>, firestore = false, m
     if (mongodb && mongoDataFree(specifier, name, site)) return []
     const required = mongodb && name === undefined ? requiredNames(site) : undefined
     if (required?.length && required.every(item => mongoDataFree(specifier, item))) return []
-    if (dataFree.test(specifier) || readableExport(specifier, name) || postgresFactory(specifier, name) || (typeorm && specifier === 'typeorm' && typeormDataFree(name)) || (sequelize && (sequelizeDataFree(specifier, name) || sequelizeDriver(site))) || (sql && sqlModule(specifier) && (name === undefined || name === 'default' || name === '*' || !!sqlFactory(specifier, name))) || prismaModule(site, specifier, generated) || asset.test(specifier)) return []
+    if (dataFree.test(specifier) || readableExport(specifier, name) || postgresFactory(specifier, name) || (typeorm && specifier === 'typeorm' && typeormDataFree(name)) || (sequelize && (sequelizeDataFree(specifier, name) || sequelizeDriver(site))) || (querybuilder && queryDataFree(specifier, name)) || (sql && sqlModule(specifier) && (name === undefined || name === 'default' || name === '*' || !!sqlFactory(specifier, name))) || prismaModule(site, specifier, generated) || asset.test(specifier)) return []
     if (fileModule.test(specifier)) return [{ key: 'files', cause: 'sweep.outside', outside: true, reason: "Uses the file system, which Pabalu doesn't follow" }]
     if (mobile && phoneScreen.test(specifier)) return []
     const kept = mobile && phoneStorage[specifier]

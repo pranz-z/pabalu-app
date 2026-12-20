@@ -1,4 +1,5 @@
 import { sameRef } from './supabase.js'
+import { sameQuery } from '../querybuilder/client.js'
 import { alternatives, data, dataOnly, empty, external, unbound, unknown, type Frame, type Value } from './values.js'
 
 export function sameValue(left: Value, right: Value): boolean {
@@ -17,6 +18,7 @@ export function sameValue(left: Value, right: Value): boolean {
     case 'postgres': return right.kind === left.kind && left.mode === right.mode
     case 'typeorm': return right.kind === 'typeorm' && JSON.stringify(left) === JSON.stringify(right)
     case 'sequelize': return right.kind === 'sequelize' && left.role === right.role && left.model === right.model && left.origin === right.origin
+    case 'qb': return sameQuery(left, right)
     case 'sql': return right.kind === left.kind && left.dialect === right.dialect && left.style === right.style && left.role === right.role && left.effects === right.effects
     case 'supabase': return right.kind === left.kind && sameRef(left.ref, right.ref)
     case 'delegate': return right.kind === left.kind && left.model === right.model

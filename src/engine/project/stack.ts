@@ -5,6 +5,7 @@ import { location } from './compiler.js'
 import { supabaseModule } from './supabase.js'
 import { swiftApp, swiftIgnored } from '../swift/index.js'
 import { firebasePaths } from '../firestore/rules.js'
+import { queryModule } from '../querybuilder/modules.js'
 
 type Id = StackDetection['id']
 type Evidence = StackDetection['evidence'][number]
@@ -77,12 +78,15 @@ function packageStack(name: string): Id | undefined {
   if (sqlModule(name)) return sqlModule(name)
   if (name === 'typeorm') return 'typeorm'
   if (name === 'sequelize' || name === 'sequelize-typescript' || name === '@sequelize/core') return 'sequelize'
+  if (queryModule(name)) return queryModule(name)
   if (name === 'next' || name.startsWith('next/')) return 'nextjs'
   if (name === 'prisma' || name === '@prisma/client' || name.startsWith('@prisma/client/')) return 'prisma'
   if (supabaseModule(name)) return 'supabase'
   if (name === 'pg') return 'pg'
   if (name === '@neondatabase/serverless') return 'neon'
 }
+
+const knexMigration = /\.schema\s*\.\s*(?:createTable|createTableIfNotExists|alterTable|table)\s*\(\s*['"`][^'"`]+['"`]\s*,\s*(?:async\s+)?(?:function\b|\(?\s*\w*\s*\)?\s*=>)/
 
 export function detectStack(files: ReadonlyMap<string, string>, project: Project): StackDetection[] {
   const found = new Map<Id, Evidence[]>()
@@ -158,13 +162,19 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
     if (file === firestoreFiles.rules) add('firestore', { ...at, kind: 'schema' })
     if (file === firestoreFiles.indexes) add('firestore', { ...at, kind: 'config' })
     if (supabaseSql(file)) add('supabase', { ...at, kind: 'schema' })
+    // A Knex migration (`exports.up = knex => knex.schema.createTable('t', t => …)`) is Knex even when only a wrapper package is listed.
+    if (/(?:^|\/)migrations\/[^/]+\.[cm]?[jt]s$/.test(file)) {
+      const text = files.get(file) ?? ''
+      const hit = knexMigration.exec(text)
+      if (hit && /\b(?:exports\.up|export\s+(?:async\s+)?function\s+up|up\s*[:=])/.test(text)) add('knex', { file, line: text.slice(0, hit.index).split('\n').length, kind: 'schema', detail: file })
+    }
     if (postgresMigration.test(file)) {
       for (const id of ['pg', 'neon'] as const) if (found.has(id)) add(id, { ...at, kind: 'schema' })
     }
   }
   // Drizzle reads MySQL and SQLite itself, so its project keeps that reader.
   if (found.has('drizzle')) { found.delete('mysql'); found.delete('sqlite') }
-  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'typeorm', 'sequelize', 'mysql', 'sqlite', 'laravel', 'react-native', 'expo', 'flutter', 'swift'] as const).flatMap(id => {
+  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'typeorm', 'sequelize', 'knex', 'kysely', 'mysql', 'sqlite', 'laravel', 'react-native', 'expo', 'flutter', 'swift'] as const).flatMap(id => {
     const evidence = found.get(id)
     return evidence ? [{ id, evidence }] : []
   })
