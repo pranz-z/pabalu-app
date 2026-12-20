@@ -33,7 +33,7 @@ A `use` whose argument is neither a traced router nor something callable is foll
 
 ## Nest.js
 
-A class decorated with `@Controller` (imported from `@nestjs/common`) is a controller. Its prefix is a string literal argument, `{ path: '...' }`, or nothing. Methods decorated with `@Get/@Post/@Put/@Patch/@Delete/@All` (path literal or nothing) are routes, `METHOD /prefix/path`, named after the method. A non-literal path is an `express.route`-like `nest.route` unknown, with the route listed under the part that was read.
+A class decorated with `@Controller` (imported from `@nestjs/common`) is a controller. Its prefix is a string literal argument, `{ path: '...' }`, or nothing. Methods decorated with `@Get/@Post/@Put/@Patch/@Delete/@All` (path literal or nothing) are routes, `METHOD /prefix/path`, named after the method. A non-literal path is a `nest.route` unknown, with the route listed under the part that was read.
 
 The walk builds the controller the way Nest's injector would, then calls the method on it:
 
@@ -54,6 +54,13 @@ Modules (`@Module`) are not read: a provider is resolved by its type, not by the
 - `detectStack` learns `express` and `nestjs`; `detectUnsupported` stops naming them when they are on.
 - A few packages that can't touch an app's data on their own are added to the data-free list so that every route doesn't carry the same unknowns: `express`, `@nestjs/common`, `@nestjs/config`, `@nestjs/jwt`, `@nestjs/swagger`, `http-status`, `http-status-codes`, `cors`, `helmet`, `compression`, `morgan`, `cookie-parser`, `body-parser`, `joi`, `class-validator`, `class-transformer`. Each is checked against what it does: none opens a database connection. Not listed: `passport` and `@nestjs/passport` (they run strategies that read users), `express-session` (stores), `@nestjs/typeorm`, `@nestjs/mongoose`.
 
+## Added during validation
+
+- CommonJS: `require` of a project file, of `@prisma/client` and of a data-free package is followed like an import (`module.exports`, `exports.x`). Other packages stay unknown.
+- `routes.forEach(row => router.use(row.path, row.route))` over a constant array of object literals mounts each row.
+- One request object per route chain: what a middleware stores on `req` is what later handlers read. Express's own request fields are data; any other member is unknown, so a call on it (passport's `req.user`, say) is an unknown at that line, not a silent step.
+- `router.param(name, fn)` runs `fn` before every route of that router whose own path has `:name`. A param handler whose name can't be read is an `express.route` unknown on that router's routes with parameters.
+
 ## Not in v1
 
-Fastify, Koa, Hono; Nest GraphQL resolvers, microservices and gateways; `@Module` wiring; request-scoped providers; Express `param()` handlers and `app.route` on the app's settings; middleware configured in a Nest module's `configure(consumer)` (each such consumer call is an unknown on every route, as `nest.framework`).
+Fastify, Koa, Hono; Nest GraphQL resolvers, microservices and gateways; `@Module` wiring; request-scoped providers; CQRS buses (`QueryBus`/`CommandBus` calls are unknowns, their handlers aren't followed); `app.route` on the app's settings; middleware configured in a Nest module's `configure(consumer)` (each such consumer call is an unknown on every route, as `nest.framework`). Project folders without a schema the app's readers understand stay unsupported, as before.
