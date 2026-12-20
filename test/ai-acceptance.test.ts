@@ -13,13 +13,13 @@ import { aiFactStore } from '../src/store/ai-facts.js'
 import { fixture } from './fixture.js'
 
 const server = [
-  "const express = require('express')",
+  "const fastify = require('fastify')",
   "const knex = require('knex')({ client: 'sqlite3' })",
-  'const app = express()',
+  'const app = fastify()',
   '',
   "app.post('/orders', async (req, res) => {",
   "  await knex('orders').insert({ total: req.body.total })",
-  '  res.sendStatus(201)',
+  "  res.code(201).send()",
   '})',
   '',
   "app.get('/orders', async (req, res) => {",
@@ -27,8 +27,8 @@ const server = [
   '})',
 ].join('\n')
 
-test('an Express app with no reader is drawn from AI facts', async () => {
-  const root = fixture({ 'package.json': JSON.stringify({ dependencies: { express: '5.0.0', knex: '3.0.0' } }), 'server.js': server })
+test('a Fastify app with no reader is drawn from AI facts', async () => {
+  const root = fixture({ 'package.json': JSON.stringify({ dependencies: { fastify: '5.0.0', knex: '3.0.0' } }), 'server.js': server })
   await mkdir(resolve('.work'), { recursive: true })
   const build = await mkdtemp(resolve('.work/ai-acceptance-'))
   try {

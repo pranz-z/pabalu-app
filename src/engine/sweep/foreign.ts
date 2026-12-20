@@ -26,7 +26,15 @@ const dataFree = new RegExp('^(?:' + [
   'date-fns', 'date-fns-tz', 'dayjs', 'luxon', 'decimal\\.js', 'slugify', 'superjson', 'ms',
   '(?:node:)?(?:assert|async_hooks|buffer|crypto|events|os|path|path/posix|perf_hooks|querystring|stream|string_decoder|timers|timers/promises|url|util|zlib)',
   '@prisma/adapter-[\\w-]+',
+  // Server plumbing: requests, responses, validation and headers. None of these opens a database connection.
+  'express', '@nestjs/common', '@nestjs/config', '@nestjs/jwt', 'http-status', 'http-status-codes', 'cors', 'helmet', 'compression', 'morgan', 'cookie-parser', 'body-parser',
+  'joi', 'class-validator', 'class-transformer',
 ].join('|') + ')$')
+
+/** A package that can't read or write an app's data by itself. */
+export function dataFreeModule(specifier: string) {
+  return dataFree.test(specifier)
+}
 
 // These stay external steps, but a feature that reaches one must say so.
 const fileModule = /^(?:node:)?fs(?:\/promises)?$/
@@ -160,7 +168,7 @@ export function foreignData(generated: ReadonlySet<string>, firestore = false, m
     if (mongodb && mongoDataFree(specifier, name, site)) return []
     const required = mongodb && name === undefined ? requiredNames(site) : undefined
     if (required?.length && required.every(item => mongoDataFree(specifier, item))) return []
-    if (dataFree.test(specifier) || readableExport(specifier, name) || postgresFactory(specifier, name) || (typeorm && specifier === 'typeorm' && typeormDataFree(name)) || (sequelize && (sequelizeDataFree(specifier, name) || sequelizeDriver(site))) || (querybuilder && queryDataFree(specifier, name)) || (sql && sqlModule(specifier) && (name === undefined || name === 'default' || name === '*' || !!sqlFactory(specifier, name))) || prismaModule(site, specifier, generated) || asset.test(specifier)) return []
+    if (dataFree.test(specifier) || readableExport(specifier, name) || postgresFactory(specifier, name) || (typeorm && specifier === 'typeorm' && typeormDataFree(name)) || (typeorm && specifier === '@nestjs/typeorm' && name === 'InjectRepository') || (sequelize && (sequelizeDataFree(specifier, name) || sequelizeDriver(site))) || (querybuilder && queryDataFree(specifier, name)) || (sql && sqlModule(specifier) && (name === undefined || name === 'default' || name === '*' || !!sqlFactory(specifier, name))) || prismaModule(site, specifier, generated) || asset.test(specifier)) return []
     if (fileModule.test(specifier)) return [{ key: 'files', cause: 'sweep.outside', outside: true, reason: "Uses the file system, which Pabalu doesn't follow" }]
     if (mobile && phoneScreen.test(specifier)) return []
     const kept = mobile && phoneStorage[specifier]

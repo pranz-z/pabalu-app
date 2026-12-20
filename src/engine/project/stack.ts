@@ -84,6 +84,8 @@ function packageStack(name: string): Id | undefined {
   if (supabaseModule(name)) return 'supabase'
   if (name === 'pg') return 'pg'
   if (name === '@neondatabase/serverless') return 'neon'
+  if (name === 'express') return 'express'
+  if (name === '@nestjs/core') return 'nestjs'
 }
 
 const knexMigration = /\.schema\s*\.\s*(?:createTable|createTableIfNotExists|alterTable|table)\s*\(\s*['"`][^'"`]+['"`]\s*,\s*(?:async\s+)?(?:function\b|\(?\s*\w*\s*\)?\s*=>)/
@@ -174,7 +176,7 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
   }
   // Drizzle reads MySQL and SQLite itself, so its project keeps that reader.
   if (found.has('drizzle')) { found.delete('mysql'); found.delete('sqlite') }
-  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'typeorm', 'sequelize', 'knex', 'kysely', 'mysql', 'sqlite', 'laravel', 'react-native', 'expo', 'flutter', 'swift'] as const).flatMap(id => {
+  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'typeorm', 'sequelize', 'knex', 'kysely', 'mysql', 'sqlite', 'laravel', 'express', 'nestjs', 'react-native', 'expo', 'flutter', 'swift'] as const).flatMap(id => {
     const evidence = found.get(id)
     return evidence ? [{ id, evidence }] : []
   })

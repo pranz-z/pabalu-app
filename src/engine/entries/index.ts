@@ -20,6 +20,8 @@ export interface Entry {
   /** React Native: the screens it opens, and the moves that couldn't be worked out. */
   opens?: Link[]
   unresolved?: Node[]
+  /** An Express or Nest.js route: how its request runs. */
+  server?: import('../server/routes.js').ServerRoute
 }
 
 const http = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])

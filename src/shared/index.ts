@@ -178,7 +178,7 @@ export interface Page extends Location {
 }
 
 export interface StackDetection {
-  id: 'nextjs' | 'prisma' | 'supabase' | 'pg' | 'neon' | 'drizzle' | 'firestore' | 'mongodb' | 'typeorm' | 'sequelize' | 'knex' | 'kysely' | 'mysql' | 'sqlite' | 'laravel' | 'react-native' | 'expo' | 'flutter' | 'swift'
+  id: 'nextjs' | 'prisma' | 'supabase' | 'pg' | 'neon' | 'drizzle' | 'firestore' | 'mongodb' | 'typeorm' | 'sequelize' | 'knex' | 'kysely' | 'mysql' | 'sqlite' | 'laravel' | 'express' | 'nestjs' | 'react-native' | 'expo' | 'flutter' | 'swift'
   evidence: (Location & { kind: 'dependency' | 'import' | 'schema' | 'config'; detail: string })[]
 }
 
