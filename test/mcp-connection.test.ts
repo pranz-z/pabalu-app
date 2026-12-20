@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
-import { expect, test } from 'vitest'
+import { expect, test, inject } from 'vitest'
 import { mcpEntry } from '../src/mcp/config.js'
 import { announce, clean, connectedAgents, sessionsDir, staleAfterMs } from '../src/mcp/sessions.js'
 import type { openServer as OpenServer } from '../src/server/index.js'
@@ -63,13 +63,12 @@ test('the app shows the client a real stdio agent named in its handshake, and no
   const root = fixture({ 'package.json': '{}' })
   const userDir = fixture({})
   await mkdir(resolve('.work'), { recursive: true })
-  const build = await mkdtemp(resolve('.work/mcp-conn-test-'))
+  const build = inject('testBuild')
   const client = new Client({ name: 'handshake-agent', version: '9.8.7' })
   const transport = new StdioClientTransport({ command: process.execPath, args: [join(build, 'cli/index.js'), 'mcp', root],
     env: { PABALU_USER_DIR: userDir }, stderr: 'pipe' })
   let server: Awaited<ReturnType<typeof OpenServer>> | undefined
   try {
-    await promisify(execFile)(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '-p', 'tsconfig.build.json', '--outDir', build])
     const { openServer }: { openServer: typeof OpenServer } = await import(pathToFileURL(join(build, 'server/index.js')).href)
     server = await openServer({ cwd: root, sample: fixture({}), path: root, port: 0, userDir, preferencesFile: join(userDir, 'preferences.json'), assets: { script: '', css: '', notices: '' } })
     const status = async () => {
@@ -97,6 +96,5 @@ test('the app shows the client a real stdio agent named in its handshake, and no
   } finally {
     await client.close().catch(() => {})
     await server?.close()
-    if (build.startsWith(resolve('.work/mcp-conn-test-'))) await rm(build, { recursive: true, force: true })
   }
 })

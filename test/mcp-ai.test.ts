@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
-import { expect, test } from 'vitest'
+import { expect, test, inject } from 'vitest'
 import { fixture } from './fixture.js'
 
 const app = [
@@ -21,12 +21,11 @@ const app = [
 test('an agent fills a Python app over MCP', async () => {
   const root = fixture({ 'main.py': app, 'schema.sql': 'create table users (id integer primary key, email text);\n', '.env': 'SECRET_KEY=1\n' })
   await mkdir(resolve('.work'), { recursive: true })
-  const build = await mkdtemp(resolve('.work/mcp-ai-test-'))
+  const build = inject('testBuild')
   const client = new Client({ name: 'claude-code', version: '1.0.0' })
   const transport = new StdioClientTransport({ command: process.execPath, args: [join(build, 'cli/index.js'), 'mcp', root],
     env: { PABALU_USER_DIR: fixture({}) }, stderr: 'pipe' })
   try {
-    await promisify(execFile)(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '-p', 'tsconfig.build.json', '--outDir', build])
     await client.connect(transport)
     expect(client.getInstructions()).toContain('get_gaps')
     const call = async (name: string, args: Record<string, unknown> = {}) => (await client.callTool({ name, arguments: args })) as
@@ -64,6 +63,5 @@ test('an agent fills a Python app over MCP', async () => {
     expect((await call('list_ai_facts')).structuredContent.facts).toEqual([])
   } finally {
     await client.close()
-    if (build.startsWith(resolve('.work/mcp-ai-test-'))) await rm(build, { recursive: true, force: true })
   }
 }, 120_000)

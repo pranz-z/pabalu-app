@@ -6,7 +6,7 @@ import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { Header } from 'tar'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, inject } from 'vitest'
 import type { runCli as RunCli } from '../src/cli/run.js'
 import type { openServer as OpenServer } from '../src/server/index.js'
 import { defaults } from '../src/shared/preferences.js'
@@ -267,17 +267,14 @@ describe('built GitHub entry points', () => {
   let BuiltGitHub: typeof GitHub
 
   beforeAll(async () => {
-    build = await mkdtemp(resolve('.pabalu-github-test-'))
-    const compiler = resolve('node_modules/typescript/bin/tsc')
-    await promisify(execFile)(process.execPath, [compiler, '-p', 'tsconfig.build.json', '--outDir', join(build, 'dist')])
-    const load = (path: string) => import(pathToFileURL(join(build!, 'dist', path)).href)
+    build = inject('testBuild')
+    const load = (path: string) => import(pathToFileURL(join(build!, path)).href)
     ;({ runCli } = await load('cli/run.js'))
     ;({ openServer } = await load('server/index.js'))
     ;({ GitHub: BuiltGitHub } = await load('github/index.js'))
   }, 30_000)
 
   afterAll(async () => {
-    if (build?.startsWith(resolve('.pabalu-github-test-'))) await rm(build, { recursive: true, force: true })
   })
 
 test('CLI export opens a public repository without app configuration or credentials', async () => {

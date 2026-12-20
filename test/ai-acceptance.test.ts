@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { expect, test } from 'vitest'
+import { expect, test, inject } from 'vitest'
 import type * as Load from '../src/ai/load.js'
 import type * as Scan from '../src/server/scan.js'
 import { checkAiFacts } from '../src/ai/check.js'
@@ -30,9 +30,8 @@ const server = [
 test('a Hono app with no reader is drawn from AI facts', async () => {
   const root = fixture({ 'package.json': JSON.stringify({ dependencies: { hono: '4.0.0', knex: '3.0.0' } }), 'server.js': server })
   await mkdir(resolve('.work'), { recursive: true })
-  const build = await mkdtemp(resolve('.work/ai-acceptance-'))
+  const build = inject('testBuild')
   try {
-    await promisify(execFile)(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '-p', 'tsconfig.build.json', '--outDir', build])
     const from = (path: string) => import(pathToFileURL(join(build, path)).href)
     const [scan, load]: [typeof Scan, typeof Load] = await Promise.all([from('server/scan.js'), from('ai/load.js')])
     const snapshot = await scan.scanFolder(root)
@@ -58,6 +57,5 @@ test('a Hono app with no reader is drawn from AI facts', async () => {
     expect(drawn.features.every(feature => feature.ai && feature.nodes.every(node => node.ai) && feature.edges.every(edge => edge.ai))).toBe(true)
     expect(drawn.models).toEqual([expect.objectContaining({ name: 'orders', ai: expect.objectContaining({ state: 'checked' }) })])
   } finally {
-    if (build.startsWith(resolve('.work/ai-acceptance-'))) await rm(build, { recursive: true, force: true })
   }
 }, 120_000)
