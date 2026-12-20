@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import { Node, SyntaxKind, type Project, type SourceFile } from 'ts-morph'
 import type { Link, NextEntryKind, Page, Trigger } from '../../shared/index.js'
-import { location } from '../project/compiler.js'
+import { location, virtualRoot } from '../project/compiler.js'
 import { accessedKey, declarations, directive, functionNode, importSite, references, unwrap } from '../project/syntax.js'
 
 export interface Entry {
@@ -24,6 +24,17 @@ export interface Entry {
 
 const http = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])
 const appFile = /^(?:src\/)?app\/(?:(.*)\/)?(page|layout|route)\.(?:[cm]?[jt]s|[jt]sx)$/
+
+/** An `app/` folder inside a workspace package of a monorepo, matched as if the package were the project. */
+function workspaceApp(project: Project, file: string) {
+  const fileSystem = project.getFileSystem()
+  for (let at = file.indexOf('/') + 1; at > 0; at = file.indexOf('/', at) + 1) {
+    if (fileSystem.fileExistsSync(virtualRoot + '/' + file.slice(0, at) + 'package.json')) {
+      const matched = appFile.exec(file.slice(at))
+      if (matched) return matched
+    }
+  }
+}
 
 function url(dirs = '') {
   return '/' + dirs.split('/').filter(item => item && !/^\([^)]*\)$/.test(item) && !item.startsWith('@')).join('/')
@@ -104,7 +115,7 @@ export function discoverEntries(project: Project) {
   for (const source of project.getSourceFiles()) {
     if (source.isDeclarationFile()) continue
     const { file } = location(source)
-    const matched = appFile.exec(file)
+    const matched = appFile.exec(file) ?? workspaceApp(project, file)
     const app = matched?.[1]?.split('/').some(part => part.startsWith('_')) ? undefined : matched
     const resolved = source.getExportedDeclarations()
     if (app?.[2] === 'page' || app?.[2] === 'layout') {

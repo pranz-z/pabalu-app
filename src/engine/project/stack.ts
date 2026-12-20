@@ -113,6 +113,18 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
   } catch {
     // A broken manifest leaves the source and schema evidence available.
   }
+  // The packages of a monorepo that the scan reaches declare their own dependencies.
+  for (const [file, text] of files) {
+    if (!file.endsWith('/package.json')) continue
+    try {
+      const manifest = JSON.parse(text)
+      for (const section of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
+        for (const name of Object.keys(manifest?.[section] ?? {})) add(name === 'drizzle-kit' ? 'drizzle' : packageStack(name), { file, line: 1, kind: 'dependency', detail: name })
+      }
+    } catch {
+      // A broken manifest leaves the source evidence available.
+    }
+  }
   try {
     const composer = JSON.parse(files.get('composer.json') ?? '{}')
     if (Object.hasOwn(composer?.require ?? {}, 'laravel/framework')) {
