@@ -1,4 +1,4 @@
-import { virtualRoot } from '../project/compiler.js'
+import { optionsFor, virtualRoot } from '../project/compiler.js'
 import { drizzleFactory } from '../drizzle/client.js'
 import { tableKey } from '../drizzle/schema.js'
 import { Node, SyntaxKind, type BindingName, type BindingElement, type ArrayBindingPattern, type ObjectBindingPattern } from 'ts-morph'
@@ -78,7 +78,7 @@ export function identifier(walk: Walker, site: Node, frame: Frame): Frame[] {
 }
 
 function matchesAlias(node: Node, module: string) {
-  return Object.keys(node.getProject().getCompilerOptions().paths ?? {}).some(key => {
+  return Object.keys(optionsFor(node.getProject(), node.getSourceFile().getFilePath()).paths ?? {}).some(key => {
     const star = key.indexOf('*')
     return star >= 0 ? module.startsWith(key.slice(0, star)) && module.endsWith(key.slice(star + 1)) : module === key
   })

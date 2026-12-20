@@ -217,6 +217,8 @@ Pabalu opens in its own window through installed Chrome or Edge, with a separate
 
 A folder with no app or schema at its top is not analyzed as an app: it shows the apps found inside it.
 
+**Monorepos.** A folder that is a monorepo root (`package.json` `workspaces`, or `pnpm-workspace.yaml`) resolves imports of its workspace packages by name, including their `exports`, `main` and deep imports, and each package's own tsconfig aliases apply to its own files. A folder opened inside a monorepo reads the workspace packages its app depends on, and theirs, from the monorepo root; their files are shown under `_workspace/`, and their dependencies count for stack detection. A package outside the workspace list stays unknown at its import. See `docs/superpowers/specs/2026-12-20-monorepo-packages-design.md` and `docs/monorepo-validation.md`.
+
 While a local folder is scanned, the workspace opens read-only as soon as its tables, pages, infrastructure and pipeline are known. Features appear as they are traced, under a "Still scanning · N of M features traced" bar with Cancel. Entries not traced yet are listed apart as "Not traced yet" and can't be opened, so an untraced entry never reads as one with no effects. A scan that reaches the 90-second limit after that point keeps what finished: the bar says "Scan stopped at the 90-second limit", untraced entries say "Not traced (scan stopped)", and "Scan again" starts a new scan. A stopped scan stays read-only: it is not saved as the project's scan, its AI-read facts are not checked, and export and review wait for a full scan. The view and feature the user had open carry over when a scan finishes. GitHub repositories, the samples, saved scans, the CLI and MCP keep the all-or-error behavior.
 
 ## GitHub

@@ -97,3 +97,22 @@ test('the redirect check still runs on a tail return that also returns a query',
   // Every path ends in a redirect (the find hook redirects, as does the other branch), so the create is unconditional.
   expect(get('mixed').writes).toEqual([{ model: 'User', op: 'create', conditional: false }])
 })
+
+test('a hook fired after the action returned is never taken for the action\'s last statement', async () => {
+  // The action ends in a throw, so it has no redirecting last statement; its early `return User.find()` runs the hook after it returned.
+  const action = "'use server'\nimport User from '../models/User'\n" +
+    "export async function act(x: boolean) { await User.create({ email: 'a' }); if (x) return User.find(); throw new Error('no') }\n"
+  const user = (hook: string) => "import mongoose from 'mongoose'\nimport { redirect } from 'next/navigation'\n" +
+    `const UserSchema = new mongoose.Schema({ email: String })\n${hook}\n` +
+    "export default mongoose.models.User || mongoose.model('User', UserSchema)\n"
+  const forms = [
+    "UserSchema.pre('find', function () { redirect('/login') })",
+    "UserSchema.pre('find', function () { redirect('/login'); return })",
+    "UserSchema.post('find', function () { redirect('/login') })",
+  ]
+  for (const hook of forms) {
+    const { get } = await scan({ 'models/User.ts': user(hook), 'app/actions.ts': action })
+    // Whether the hook's redirect is its last statement must not matter: the action has no redirecting tail of its own.
+    expect(get('act').writes, hook).toEqual([{ model: 'User', op: 'create', conditional: true }])
+  }
+})

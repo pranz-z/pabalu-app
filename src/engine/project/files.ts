@@ -8,6 +8,7 @@ import { swiftApp, swiftIgnored, swiftSource } from '../swift/index.js'
 import { laravelSource } from '../laravel/index.js'
 import { postgresMigration, supabaseSql } from '../supabase/files.js'
 import { sqlMigration } from '../sqlmigrations/index.js'
+import { findMonorepo, mountFolder, reachedPackages } from './workspaces.js'
 
 export const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/i
 /** Config files that say where an app is set up to run. They are kept apart from the source files. */
@@ -95,14 +96,12 @@ export function normalizeCitedPath(path: string): string | undefined {
 
 const unparsedLimit = 20_000
 
-export async function discover(root: string, diagnostics: Diagnostic[], fixedRoot = false) {
+/** Reads the files of one folder tree. `root` is canonical. */
+async function walkTree(root: string, diagnostics: Diagnostic[]) {
   const files = new Map<string, string>()
   const config = new Map<string, string>()
   const others: string[] = []
   const named: string[] = []
-  const canonicalRoot = await realpath(resolve(root))
-  if (fixedRoot && canonicalRoot !== root) throw new Error('The project root changed.')
-  root = canonicalRoot
   async function read(path: string) {
     try {
       return await readExact(root, path)
@@ -170,6 +169,67 @@ export async function discover(root: string, diagnostics: Diagnostic[], fixedRoo
     const content = await read(path)
     if (content !== undefined) files.set(path, content)
   }
+  return { files, config, others }
+}
+
+/** The most files a scan takes from workspace packages that lie outside the opened folder. */
+const workspaceFileLimit = 2000
+
+/**
+ * In a monorepo, adds the manifests and sources of workspace packages to `files`.
+ * Opened at the monorepo root, every package is already in `files`; only their manifests are added.
+ * Opened at one app, the packages it depends on (and theirs) are read from outside the folder and placed under `_workspace/`.
+ */
+async function addWorkspace(root: string, files: Map<string, string>, diagnostics: Diagnostic[]) {
+  const monorepo = await findMonorepo(root)
+  if (!monorepo) return
+  // A package's manifest, and its tsconfig for the aliases it sets.
+  const manifest = async (folder: string, key: string) => {
+    for (const name of ['package.json', 'tsconfig.json']) {
+      const at = key.slice(0, -'package.json'.length) + name
+      if (files.has(at)) continue
+      try {
+        const text = await readExact(join(monorepo.root, folder), name)
+        if (text !== undefined) files.set(at, text)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') diagnostics.push({ file: at, line: 1, message: 'Unable to read project file' })
+      }
+    }
+  }
+  if (!monorepo.base) {
+    for (const item of monorepo.packages) await manifest(item.dir, item.dir + '/package.json')
+    return
+  }
+  let app: Record<string, unknown> | undefined
+  try { app = JSON.parse(files.get('package.json') ?? '{}') } catch { /* A broken manifest reaches nothing. */ }
+  let budget = workspaceFileLimit
+  for (const item of reachedPackages(app, monorepo.packages)) {
+    if (item.dir === monorepo.base) continue
+    if (item.dir.startsWith(monorepo.base + '/')) {
+      await manifest(item.dir, item.dir.slice(monorepo.base.length + 1) + '/package.json')
+      continue
+    }
+    const place = mountFolder + '/' + item.dir
+    const local: Diagnostic[] = []
+    const tree = await walkTree(join(monorepo.root, item.dir), local)
+    for (const problem of local) diagnostics.push({ ...problem, file: place + '/' + problem.file })
+    let skipped = false
+    for (const [path, text] of tree.files) {
+      if (!(sourceExtension.test(path) || path.endsWith('.prisma') || path === 'package.json' || path === 'tsconfig.json')) continue
+      if (budget <= 0) { skipped = true; continue }
+      budget--
+      files.set(place + '/' + path, text)
+    }
+    if (skipped) diagnostics.push({ file: place, line: 1, message: 'Workspace package has more files than a scan reads' })
+  }
+}
+
+export async function discover(root: string, diagnostics: Diagnostic[], fixedRoot = false) {
+  const canonicalRoot = await realpath(resolve(root))
+  if (fixedRoot && canonicalRoot !== root) throw new Error('The project root changed.')
+  root = canonicalRoot
+  const { files, config, others } = await walkTree(root, diagnostics)
+  await addWorkspace(root, files, diagnostics)
   // Plain SQL files are only read in a project that names a MySQL or SQLite client; elsewhere they stay unparsed, as before.
   const usesSql = [...files].some(([path, content]) => path.endsWith('package.json') && /"(?:mysql2|better-sqlite3|sqlite3|sqlite|@planetscale\/database|@libsql\/client(?:\/[^"]*)?)"/.test(content))
   if (!usesSql) {

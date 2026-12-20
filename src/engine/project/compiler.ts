@@ -2,6 +2,7 @@ import { posix } from 'node:path'
 import { Project, ts, type Node } from 'ts-morph'
 import type { Diagnostic } from '../../shared/index.js'
 import { sourceExtension } from './files.js'
+import { workspacePaths } from './workspaces.js'
 
 export const virtualRoot = '/project'
 export function location(node: Node) {
@@ -14,8 +15,19 @@ export function projectPath(base: string, target: string) {
   if (normalized === virtualRoot || normalized.startsWith(virtualRoot + '/')) return normalized
 }
 
+/** The `paths` and `baseUrl` of a workspace package's own tsconfig, for the files inside its folder. */
+interface Scope { dir: string; baseUrl: string; paths: Record<string, string[]> }
+const scopes = new WeakMap<Project, Scope[]>()
+
+/** The module options that apply to a file: its workspace package's own tsconfig paths over the project's. */
+export function optionsFor(project: Project, file: string): { baseUrl?: string; paths?: Record<string, string[]> } {
+  const options = project.getCompilerOptions()
+  const scope = scopes.get(project)?.find(item => file.startsWith(item.dir + '/'))
+  return scope ? { baseUrl: scope.baseUrl, paths: scope.paths } : { baseUrl: options.baseUrl, paths: options.paths }
+}
+
 export function modulePaths(site: Node, specifier: string) {
-  const options = site.getProject().getCompilerOptions()
+  const options = optionsFor(site.getProject(), site.getSourceFile().getFilePath())
   if (specifier.startsWith('.')) {
     const path = projectPath(posix.dirname(site.getSourceFile().getFilePath()), specifier)
     return path ? [path] : []
@@ -53,8 +65,37 @@ export function compiler(files: Map<string, string>, diagnostics: Diagnostic[]) 
       })
     }
   }
+  // Packages of a monorepo are found by name; the project's own `paths` come first.
+  for (const [pattern, targets] of Object.entries(workspacePaths(files, virtualRoot))) if (!(pattern in paths)) paths[pattern] = targets
+  // Each workspace package of a monorepo may carry its own aliases (`@/*` is usually one of them).
+  const scoped: Scope[] = []
+  for (const [file, content] of files) {
+    if (!file.endsWith('/tsconfig.json')) continue
+    const own = ts.parseConfigFileTextToJson(file, content).config?.compilerOptions
+    if (!own || (typeof own.baseUrl !== 'string' && !own.paths)) continue
+    const dir = virtualRoot + '/' + file.slice(0, -'/tsconfig.json'.length)
+    const baseUrl = projectPath(dir, typeof own.baseUrl === 'string' ? own.baseUrl : '.')
+    if (!baseUrl) continue
+    const merged: Record<string, string[]> = Object.assign(Object.create(null), paths)
+    if (own.paths && typeof own.paths === 'object') {
+      for (const [pattern, targets] of Object.entries(own.paths)) {
+        if (Array.isArray(targets)) merged[pattern] = targets.flatMap(target => {
+          const path = typeof target === 'string' ? projectPath(baseUrl, target) : undefined
+          return path ? [path] : []
+        })
+      }
+    }
+    scoped.push({ dir, baseUrl, paths: merged })
+  }
+  scoped.sort((a, b) => b.dir.length - a.dir.length)
   const project = new Project({
     useInMemoryFileSystem: true,
+    ...(scoped.length && { resolutionHost: (host, getOptions) => ({
+      resolveModuleNames: (names, containingFile, _reused, redirected, options) => names.map(name => {
+        const own = scoped.find(item => containingFile.startsWith(item.dir + '/'))
+        return ts.resolveModuleName(name, containingFile, own ? { ...options, ...getOptions(), baseUrl: own.baseUrl, paths: own.paths } : options, host, undefined, redirected).resolvedModule
+      }),
+    }) }),
     compilerOptions: {
       baseUrl: base ?? virtualRoot, paths, types: [], allowJs: true,
       target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext,
@@ -62,6 +103,8 @@ export function compiler(files: Map<string, string>, diagnostics: Diagnostic[]) 
     },
   })
   if (files.has('package.json')) project.getFileSystem().writeFileSync(virtualRoot + '/package.json', files.get('package.json')!)
+  // The manifests of workspace packages: they mark the folders of a monorepo's apps.
+  for (const [file, content] of files) if (file.endsWith('/package.json')) project.getFileSystem().writeFileSync(virtualRoot + '/' + file, content)
   for (const [file, content] of files) {
     if (!sourceExtension.test(file)) continue
     try {
@@ -70,6 +113,7 @@ export function compiler(files: Map<string, string>, diagnostics: Diagnostic[]) 
       diagnostics.push({ file, line: 1, message: 'Unable to parse source file' })
     }
   }
+  if (scoped.length) scopes.set(project, scoped)
   const program = project.getProgram().compilerObject
   for (const source of project.getSourceFiles()) {
     for (const problem of program.getSyntacticDiagnostics(source.compilerNode)) {

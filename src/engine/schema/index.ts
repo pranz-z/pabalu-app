@@ -52,7 +52,9 @@ function schemaPaths(files: Map<string, string>, diagnostics: Diagnostic[]) {
     diagnostics.push({ file: 'package.json', line: 1, message: 'Configured Prisma schema has no readable project schema files' })
     return []
   }
-  return [...files.keys()].filter(file => file === 'schema.prisma' || file === 'prisma/schema.prisma' || (file.startsWith('prisma/schema/') && file.endsWith('.prisma')))
+  // The project's own folder, and the folder of each workspace package of a monorepo (their manifests are in `files`).
+  const folders = ['', ...[...files.keys()].filter(file => file.endsWith('/package.json')).map(file => file.slice(0, -'package.json'.length))]
+  return [...files.keys()].filter(file => folders.some(folder => file === folder + 'schema.prisma' || file === folder + 'prisma/schema.prisma' || (file.startsWith(folder + 'prisma/schema/') && file.endsWith('.prisma'))))
 }
 
 export function readSchema(files: Map<string, string>, diagnostics: Diagnostic[]) {
