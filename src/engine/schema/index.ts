@@ -5,6 +5,7 @@ import type { getSchema as ParseSchema, Value, KeyValue, PrismaParser as Parser,
 // @ts-expect-error The bundle subpath has no separate declaration file.
 import { getSchema as parseEsm, PrismaParser, VisitorClassFactory } from '@mrleebo/prisma-ast/dist/prisma-ast.esm.js'
 import type { Diagnostic, Model, Relation } from '../../shared/index.js'
+import { configuredSchema, prismaConfigFile } from './config.js'
 
 /** What deleting a row of `to` does to rows of `from` that point at it, by Prisma's rules. */
 export interface ReferentialAction { from: string; to: string; onDelete: string }
@@ -36,24 +37,42 @@ function format(value: Value | KeyValue): string {
   }
 }
 
+function schemaMatches(files: Map<string, string>, configured: string, base = '') {
+  const path = posix.normalize(posix.join(base, configured.replaceAll('\\', '/'))).replace(/\/$/, '')
+  if (path === '.' || (!/^(?:\/|\.\.(?:\/|$)|[a-z]:)/i.test(path))) {
+    return [...files.keys()].filter(file => file.endsWith('.prisma') && (path === '.' || file === path || file.startsWith(path + '/')))
+  }
+  return []
+}
+
 function schemaPaths(files: Map<string, string>, diagnostics: Diagnostic[]) {
-  let configured: unknown
+  // The project's own folder, and the folder of each workspace package of a monorepo (their manifests are in `files`).
+  const folders = ['', ...[...files.keys()].filter(file => file.endsWith('/package.json')).map(file => file.slice(0, -'package.json'.length))]
+  // `prisma.config.ts` (Prisma 7 and later) names the schema file or folder, relative to the config file.
+  const fromConfig: string[] = []
+  let configured = 0
+  for (const folder of folders) {
+    const config = prismaConfigFile(files, folder)
+    const setting = config && configuredSchema(files.get(config)!, config)
+    if (!config || setting === undefined) continue
+    configured++
+    const matches = schemaMatches(files, setting, folder)
+    if (matches.length) fromConfig.push(...matches)
+    else diagnostics.push({ file: config, line: 1, message: 'Configured Prisma schema has no readable project schema files' })
+  }
+  if (configured) return fromConfig
+  let packaged: unknown
   try {
-    configured = JSON.parse(files.get('package.json')?.replace(/^\uFEFF/, '') ?? '{}')?.prisma?.schema
+    packaged = JSON.parse(files.get('package.json')?.replace(/^\uFEFF/, '') ?? '{}')?.prisma?.schema
   } catch {
     diagnostics.push({ file: 'package.json', line: 1, message: 'Invalid package.json' })
   }
-  if (typeof configured === 'string') {
-    const path = posix.normalize(configured.replaceAll('\\', '/')).replace(/\/$/, '')
-    if (path === '.' || (!/^(?:\/|\.\.(?:\/|$)|[a-z]:)/i.test(path))) {
-      const matches = [...files.keys()].filter(file => file.endsWith('.prisma') && (path === '.' || file === path || file.startsWith(path + '/')))
-      if (matches.length) return matches
-    }
+  if (typeof packaged === 'string') {
+    const matches = schemaMatches(files, packaged)
+    if (matches.length) return matches
     diagnostics.push({ file: 'package.json', line: 1, message: 'Configured Prisma schema has no readable project schema files' })
     return []
   }
-  // The project's own folder, and the folder of each workspace package of a monorepo (their manifests are in `files`).
-  const folders = ['', ...[...files.keys()].filter(file => file.endsWith('/package.json')).map(file => file.slice(0, -'package.json'.length))]
   return [...files.keys()].filter(file => folders.some(folder => file === folder + 'schema.prisma' || file === folder + 'prisma/schema.prisma' || (file.startsWith(folder + 'prisma/schema/') && file.endsWith('.prisma'))))
 }
 
