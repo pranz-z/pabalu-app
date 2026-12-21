@@ -27,7 +27,7 @@ const dataFree = new RegExp('^(?:' + [
   '(?:node:)?(?:assert|async_hooks|buffer|crypto|events|os|path|path/posix|perf_hooks|querystring|stream|string_decoder|timers|timers/promises|url|util|zlib)',
   '@prisma/adapter-[\\w-]+',
   // Server plumbing: requests, responses, validation and headers. None of these opens a database connection.
-  'express', 'fastify', 'fastify-plugin', '(?:@fastify/|fastify-)autoload', '@fastify/(?:cors|helmet|sensible|rate-limit|compress|formbody|static|swagger|swagger-ui|multipart|cookie|etag|under-pressure)', 'koa', '@koa/router', 'koa-router', '@koa/cors', 'koa-bodyparser', 'koa-body', 'koa-logger', 'koa-static', 'koa-compress', 'koa-helmet', 'koa-mount', 'koa-json', '@nestjs/common', '@nestjs/config', '@nestjs/jwt', '@nestjs/swagger', 'http-status', 'http-status-codes', 'cors', 'helmet', 'compression', 'morgan', 'cookie-parser', 'body-parser',
+  'express', 'fastify', 'fastify-plugin', '(?:@fastify/|fastify-)autoload', '@fastify/(?:cors|helmet|sensible|rate-limit|compress|formbody|static|swagger|swagger-ui|multipart|cookie|etag|under-pressure)', 'koa', '@koa/router', 'koa-router', '@koa/cors', 'koa-bodyparser', 'koa-body', 'koa-logger', 'koa-static', 'koa-compress', 'koa-helmet', 'koa-mount', 'koa-json', '@trpc/server', '@trpc/client', '@trpc/react-query', '@trpc/next', '@trpc/tanstack-react-query', '@nestjs/common', '@nestjs/config', '@nestjs/jwt', '@nestjs/swagger', 'http-status', 'http-status-codes', 'cors', 'helmet', 'compression', 'morgan', 'cookie-parser', 'body-parser',
   'joi', 'class-validator', 'class-transformer',
 ].join('|') + ')$')
 
