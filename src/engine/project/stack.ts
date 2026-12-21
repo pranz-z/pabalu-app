@@ -86,6 +86,7 @@ function packageStack(name: string): Id | undefined {
   if (name === '@neondatabase/serverless') return 'neon'
   if (name === 'express') return 'express'
   if (name === 'fastify') return 'fastify'
+  if (name === '@trpc/server') return 'trpc'
   if (name === 'koa' || name === '@koa/router' || name === 'koa-router') return 'koa'
   if (name === '@nestjs/core') return 'nestjs'
 }
@@ -190,7 +191,7 @@ export function detectStack(files: ReadonlyMap<string, string>, project: Project
   }
   // Drizzle reads MySQL and SQLite itself, so its project keeps that reader.
   if (found.has('drizzle')) { found.delete('mysql'); found.delete('sqlite') }
-  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'typeorm', 'sequelize', 'knex', 'kysely', 'mysql', 'sqlite', 'laravel', 'express', 'fastify', 'koa', 'nestjs', 'react-native', 'expo', 'flutter', 'swift'] as const).flatMap(id => {
+  return (['nextjs', 'prisma', 'supabase', 'pg', 'neon', 'drizzle', 'firestore', 'mongodb', 'typeorm', 'sequelize', 'knex', 'kysely', 'mysql', 'sqlite', 'laravel', 'express', 'fastify', 'koa', 'trpc', 'nestjs', 'react-native', 'expo', 'flutter', 'swift'] as const).flatMap(id => {
     const evidence = found.get(id)
     return evidence ? [{ id, evidence }] : []
   })

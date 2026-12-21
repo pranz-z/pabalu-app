@@ -25,7 +25,15 @@ const koaRequestData = ['body', 'files', 'query', 'querystring', 'headers', 'hea
 function external(module: string, name: string): Value { return { kind: 'external', module, name } }
 
 /** The request object of a Fastify route, or the context of a Koa one. What a hook or middleware stores on it is what the handler reads. */
-function framework(kind: 'fastify' | 'koa'): Value {
+function framework(kind: 'fastify' | 'koa' | 'trpc', ctx?: Value): Value {
+  if (kind === 'trpc') {
+    // What a procedure gets: `ctx` (made by the context function when Pabalu can follow it), the parsed `input` and the call's own fields.
+    const props = new Map<string, Value>(['input', 'path', 'type', 'signal', 'meta'].map(key => [key, data]))
+    props.set('ctx', ctx ?? { kind: 'object', props: new Map(), open: true })
+    props.set('next', external('trpc', 'next'))
+    props.set('getRawInput', external('trpc', 'getRawInput'))
+    return { kind: 'object', props, open: true }
+  }
   if (kind === 'fastify') {
     const props = new Map<string, Value>(fastifyRequestData.map(key => [key, data]))
     for (const key of ['log', 'server', 'routeOptions', 'routeSchema', 'routeConfig']) props.set(key, external('fastify', 'request.' + key))
@@ -55,17 +63,28 @@ function request(): Value {
 /** Walks a server route: its notes, then Express middleware and handler in order, or a Nest controller method. */
 export function walkServer(walk: Walker, entry: Entry, route: ServerRoute, frame: Frame): Frame[] {
   for (const note of route.notes) walk.report(note.node, note.cause, note.reason, frame)
+  if (route.framework === 'trpc') return trpc(walk, route, frame)
   return route.framework === 'nest' ? controller(walk, route, frame) : chain(walk, route.chain, frame, route.framework, route.params)
+}
+
+/** A tRPC procedure: the context function runs first (when it can be followed), then middleware and the resolver. */
+function trpc(walk: Walker, route: Extract<ServerRoute, { framework: 'trpc' }>, frame: Frame): Frame[] {
+  if (!route.context) return chain(walk, route.chain, frame, 'trpc')
+  const site = route.context
+  return walk.eval(site, frame).flatMap(path => {
+    if (path.kind !== 'next') return [path]
+    return call(walk, site, path.value, [unknown], path)
+  }).flatMap(path => path.kind !== 'next' ? [path] : chain(walk, route.chain, path, 'trpc', undefined, path.value))
 }
 
 function call(walk: Walker, site: Node, value: Value, args: Value[], frame: Frame) {
   return walk.dispatch(site, value, frame, (target, start) => walk.invoke(target, args, site, start, true))
 }
 
-function chain(walk: Walker, nodes: Node[], frame: Frame, kind: 'express' | 'fastify' | 'koa', params?: ReadonlySet<Node>): Frame[] {
+function chain(walk: Walker, nodes: Node[], frame: Frame, kind: 'express' | 'fastify' | 'koa' | 'trpc', params?: ReadonlySet<Node>, ctx?: Value): Frame[] {
   const ended: Frame[] = []
-  const req = kind === 'express' ? request() : framework(kind)
-  const argsOf = (node: Node): Value[] => kind === 'express' ? [req, unknown, expressNext] :
+  const req = kind === 'express' ? request() : framework(kind, ctx)
+  const argsOf = (node: Node): Value[] => kind === 'express' ? [req, unknown, expressNext] : kind === 'trpc' ? [req] :
     kind === 'fastify' ? [req, unknown, external('fastify', 'done')] :
     params?.has(node) ? [data, req, external('koa', 'next')] : [req, external('koa', 'next')]
   let current = [frame]
