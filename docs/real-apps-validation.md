@@ -40,14 +40,14 @@ One machine, one run each.
 
 The callback search asked the same import and symbol questions once per feature, and repeated a finished search in full whenever its size estimate passed the limit. Those answers are now kept. A search that proved nothing can be reached keeps that answer, so a very large project can show fewer "may reach" unknowns than before, never fewer real ones.
 
-## App-wide middleware (after 0.33.1)
+## App-wide middleware (0.33.2)
 
 Outline runs about 15 middleware before a route. In 0.33.1 they used up the limit of the precise analysis, so the handler was not read. Two causes, both fixed:
 
 - `export default new Environment()` was built again at every mention, about 5,000 steps each time. A default export is now one value, like a `const`.
 - Nothing was kept for the route. Each middleware can now count on 3,000 steps and the handler on 15,000, whatever ran before it. This applies to Express, Fastify, Koa and tRPC.
 
-| Outline, 269 features | 0.33.1 | After |
+| Outline, 269 features | 0.33.1 | 0.33.2 |
 |---|---|---|
 | Show reads | 172 | 250 |
 | Show writes | 0 | 49 |
