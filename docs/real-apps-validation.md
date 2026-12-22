@@ -14,7 +14,7 @@ Compared with the route calls in the source, read by hand for the first two and 
 
 | App | In the source | 0.33.0 | After the fixes |
 |---|---|---|---|
-| fastify/demo | 14 | 14 found, 11 with the wrong path, and 1 from a test file | 14 of 14 |
+| fastify/demo | 14 | 14 found, 13 with the wrong path, and 1 from a test file | 14 of 14 |
 | Rallly, tRPC | 13 | 13 found, all with the wrong path, and 1 from a test file | 13 of 13 |
 | Outline | 270 by grep | 269 found, the API routes without `/api` and no flag | 269, with the 197 routes in `server/routes/api` under `/api` |
 
