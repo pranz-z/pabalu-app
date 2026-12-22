@@ -10,6 +10,9 @@ import type { ServerRoute } from './routes.js'
 /** Gives what calls on it run: nothing Pabalu can name, so each call is an unknown where it happens. */
 const opaqueProvider = (): Value => ({ kind: 'object', props: new Map(), open: true })
 const providerDepth = 6
+/** Steps each middleware can count on, and the handler: heavy middleware must not hide what the route itself does. */
+const middlewareSteps = 3_000
+const handlerSteps = 15_000
 /** Express's `next`: a request goes on to the next handler, which the chain walks anyway. */
 const expressNext: Value = { kind: 'external', module: 'express', name: 'next' }
 const requestData = ['body', 'params', 'query', 'headers', 'cookies', 'signedCookies', 'method', 'path', 'url', 'originalUrl', 'baseUrl', 'hostname', 'ip', 'ips', 'protocol', 'secure', 'xhr', 'fresh', 'stale', 'subdomains', 'route']
@@ -89,6 +92,7 @@ function chain(walk: Walker, nodes: Node[], frame: Frame, kind: 'express' | 'fas
     params?.has(node) ? [data, req, external('koa', 'next')] : [req, external('koa', 'next')]
   let current = [frame]
   for (const [i, node] of nodes.entries()) {
+    walk.allow(i === nodes.length - 1 ? handlerSteps : middlewareSteps)
     const next: Frame[] = []
     for (const start of current) {
       for (const path of walk.eval(node, start)) {
