@@ -122,6 +122,13 @@ export class Walker {
   private budget = 30_000
   private depth = 0
 
+  get spent() { return this.budget <= 0 }
+
+  /** Makes sure the next part of a chain has at least this many steps, whatever the parts before it used. */
+  allow(steps: number) {
+    this.budget = Math.max(this.budget, steps)
+  }
+
   get pageRender() {
     return this.nextEntry === 'page-render' || this.nextEntry === 'layout-render'
   }

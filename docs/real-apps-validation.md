@@ -40,9 +40,24 @@ One machine, one run each.
 
 The callback search asked the same import and symbol questions once per feature, and repeated a finished search in full whenever its size estimate passed the limit. Those answers are now kept. A search that proved nothing can be reached keeps that answer, so a very large project can show fewer "may reach" unknowns than before, never fewer real ones.
 
+## App-wide middleware (after 0.33.1)
+
+Outline runs about 15 middleware before a route. In 0.33.1 they used up the limit of the precise analysis, so the handler was not read. Two causes, both fixed:
+
+- `export default new Environment()` was built again at every mention, about 5,000 steps each time. A default export is now one value, like a `const`.
+- Nothing was kept for the route. Each middleware can now count on 3,000 steps and the handler on 15,000, whatever ran before it. This applies to Express, Fastify, Koa and tRPC.
+
+| Outline, 269 features | 0.33.1 | After |
+|---|---|---|
+| Show reads | 172 | 250 |
+| Show writes | 0 | 49 |
+| Scan time, one run | 200 s | 204 s |
+
+No feature lost a read or a write. The first 50 distinct write locations were compared with Outline's source, and each is a create, save, update or destroy on the model shown. Rallly and fastify/demo show the same reads and writes as before.
+
 ## Still missing
 
 - **fastify/demo has no reads or writes.** Its repositories are reached through decorators (`fastify.usersRepository`), and its tables are in `.sql` files run by Postgrator, neither of which is read with Knex. All 14 routes carry a flag.
 - **Rallly shows no writes.** Its mutations run through the `effect` library, which is not followed. They are flagged.
-- **Outline shows no writes, and 172 of 269 features show reads.** The middleware of the whole app runs before each route and can use up the limit of the precise analysis before the handler is reached (`scan.limit`). Before mounts were followed, a few of these routes did show their reads. Writes also go through the project's own model methods.
+- **Outline is still partial.** After the fix below, 250 of 269 features show reads and 49 show writes. Every feature still reaches the analysis limit somewhere (`scan.limit`), and writes through the project's own methods such as `createWithCtx` are flagged, not named.
 - Outline's plugin routes are registered at run time, so their prefix is unknown and flagged.

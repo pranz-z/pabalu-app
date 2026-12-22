@@ -88,3 +88,41 @@ test('a Koa app mounted whole, on an app that arrives as a parameter, keeps its 
   expect(Object.keys(summary(facts)).sort()).toEqual(['GET /about', 'GET /api/users'])
   expect(summary(facts)['GET /api/users']).toMatchObject({ reads: ['User'], unknowns: [] })
 })
+
+const heavy = (calls: number) => [
+  'function step(n) { return n + 1 }',
+  `function work(n) { ${Array.from({ length: 100 }, () => 'step(n)').join('; ')} }`,
+  `async function heavy(ctx, next) { ${Array.from({ length: calls }, () => 'work(1)').join('; ')}; await prisma.post.findMany(); await next() }`,
+].join('\n')
+
+test('middleware that uses up the analysis limit does not hide what the handler does', async () => {
+  const facts = await scan({
+    'package.json': manifest(), ...base,
+    'app.js': [
+      "const Koa = require('koa')", "const Router = require('@koa/router')", "const { prisma } = require('./db')",
+      heavy(150),
+      'const app = new Koa()', 'const router = new Router()', 'app.use(heavy)',
+      "router.get('/users', async ctx => { ctx.body = await prisma.user.findMany() })",
+      'app.use(router.routes())',
+    ].join('\n'),
+  })
+  const users = summary(facts)['GET /users']
+  expect(users.reads).toContain('User')
+  expect(users.unknowns).toContain('scan.limit')
+})
+
+test('a default-exported object is built once, however often it is imported', async () => {
+  // Outline's `export default new Environment()` was rebuilt at every mention and used up the limit.
+  const facts = await scan({
+    'package.json': manifest(), ...base,
+    'env.ts': `const raw = (n: string) => n.trim()\nclass Env {\n${Array.from({ length: 300 }, (_, i) => `  V${i} = raw('v${i}')`).join('\n')}\n}\nexport default new Env()\n`,
+    'app.ts': [
+      "import Koa from 'koa'", "import Router from '@koa/router'", "import env from './env'", "import { prisma } from './db'",
+      'const app = new Koa()', 'const router = new Router()',
+      `app.use(async (ctx, next) => { ${Array.from({ length: 60 }, (_, i) => `ctx.set('h', env.V${i})`).join('; ')}; await next() })`,
+      "router.get('/users', async ctx => { ctx.body = await prisma.user.findMany() })",
+      'app.use(router.routes())',
+    ].join('\n'),
+  })
+  expect(summary(facts)['GET /users']).toMatchObject({ reads: ['User'], unknowns: [] })
+})

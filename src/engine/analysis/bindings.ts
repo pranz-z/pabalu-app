@@ -100,7 +100,11 @@ export function resolveDeclaration(walk: Walker, node: Node, frame: Frame): Fram
   if (fn) return [settle(frame, functionValue(fn,frame))]
   if ((Node.isClassDeclaration(node) || Node.isClassExpression(node))) return [settle(frame, { kind: 'class', node })]
   if (Node.isSourceFile(node)) return [settle(frame, { kind: 'namespace', node })]
-  if (Node.isExportAssignment(node)) return walk.eval(node.getExpression(), frame)
+  // A module runs once, so `export default new Config()` is one value for every import, like a const.
+  if (Node.isExportAssignment(node)) return walk.eval(node.getExpression(), frame).map(path => {
+    if (path.kind === 'next' && !walk.spent) path.env.set(node, path.value)
+    return path
+  })
   if (walk.active.has(node) || walk.active.size >= 45) {
     walk.report(node, 'code.unsupported', 'Recursive binding may reach additional effects', frame)
     return [settle(frame, unknown)]
@@ -125,7 +129,8 @@ export function resolveDeclaration(walk: Walker, node: Node, frame: Frame): Fram
   walk.active.add(node)
   try {
     if (init) return walk.eval(init, frame).map(path => {
-      if (path.kind === 'next') path.env.set(node, path.value)
+      // A value cut short by the limit is worked out again if a later part has steps left.
+      if (path.kind === 'next' && !walk.spent) path.env.set(node, path.value)
       return path
     })
     if (binding && Node.isBindingElement(node)) {
