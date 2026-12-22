@@ -11,7 +11,7 @@ This reader extends the [Express and Nest.js reader](express-nest-validation.md)
 
 ## What is flagged (`fastify.route`, `koa.route`)
 
-A path, method or prefix that is not a literal; spread handlers or route options Pabalu can't read; a hook added after the route in the same file, or in another file; middleware registered in another file or at a path Pabalu can't read; a plugin or router that nobody registers where Pabalu can see (an autoloader, say: with `@fastify/autoload` in the project, the default export of each plugin file is read as such a plugin); a `fastify-plugin` plugin that adds hooks (they run in the registering scope); a router prefix set more than once. Hooks or middleware that are project code and can't be followed also show up through the existing unknown causes, as in Express.
+A path, method or prefix that is not a literal; spread handlers or route options Pabalu can't read; a hook added after the route in the same file, or in another file; middleware registered in another file or at a path Pabalu can't read; a plugin or router that nobody registers where Pabalu can see (an autoloader Pabalu can't read, say; `@fastify/autoload` folders are followed, with their prefixes); a `fastify-plugin` plugin that adds hooks (they run in the registering scope); a router prefix set more than once. Hooks or middleware that are project code and can't be followed also show up through the existing unknown causes, as in Express.
 
 ## Recorded projects
 
