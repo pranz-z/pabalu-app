@@ -1,8 +1,8 @@
-import { Node, type CallExpression, type NewExpression, type Project } from 'ts-morph'
+import { Node, type CallExpression, type NewExpression, type Project, type ParameterDeclaration } from 'ts-morph'
 import { definition, functionNode, staticString, unwrap } from '../project/syntax.js'
 import { joinPath, routeEntry, type RouteNote } from './routes.js'
 import { applies, flatten, handlerName, unreadPart } from './express.js'
-import { objectOf, originOf, resolver } from './resolve.js'
+import { objectOf, originOf, resolver, serverSources } from './resolve.js'
 import type { Entry } from '../entries/index.js'
 
 const verbs = new Set(['get', 'post', 'put', 'patch', 'delete', 'del', 'all', 'head', 'options'])
@@ -12,24 +12,30 @@ const cause = 'koa.route' as const
 interface Route { kind: 'route'; method: string; path?: string; call: CallExpression; handlers: Node[]; notes: RouteNote[] }
 interface Use { kind: 'use'; path?: string | null; call: CallExpression; items: { node: Node; handle?: Handle }[] }
 interface Param { name: string | undefined; handler: Node | undefined; call: CallExpression }
-interface Handle { node: CallExpression | NewExpression; router: boolean; prefixes: (string | null)[]; items: (Route | Use)[]; params: Param[]; mounts: { parent: Handle; use: Use; at: number }[] }
+interface Handle { node: CallExpression | NewExpression | ParameterDeclaration; router: boolean; prefixes: (string | null)[]; items: (Route | Use)[]; params: Param[]; mounts: { parent: Handle; use: Use; at: number }[] }
 
 /** Koa apps and `@koa/router` / `koa-router` routers: routes, prefixes, mounts, `router.use` and `router.param`. */
 export function discoverKoa(project: Project, symbolHashes: Record<string, string>): Entry[] {
   const handles = new Map<Node, Handle>()
   const kindOf = (node: Node): 'app' | 'router' | undefined => {
+    // `function init(app: Koa) { app.use(…) }`: the parameter is an app made somewhere else.
+    if (Node.isParameterDeclaration(node)) {
+      const type = node.getTypeNode()
+      const named = Node.isTypeReference(type) ? originOf(type.getTypeName()) : undefined
+      return named?.module === 'koa' && named.name === 'default' ? 'app' : undefined
+    }
     if (!Node.isCallExpression(node) && !Node.isNewExpression(node)) return
     const origin = originOf(node.getExpression())
     if (!origin) return
     if (origin.module === 'koa' && (origin.name === 'default' || origin.name === 'Koa')) return 'app'
     if ((origin.module === '@koa/router' || origin.module === 'koa-router') && (origin.name === 'default' || origin.name === 'Router')) return 'router'
   }
-  const sources = project.getSourceFiles().filter(source => !source.isDeclarationFile())
+  const sources = serverSources(project)
   for (const source of sources) {
     source.forEachDescendant(node => {
       const kind = kindOf(node)
-      if (!kind || !(Node.isCallExpression(node) || Node.isNewExpression(node))) return
-      const options = kind === 'router' ? node.getArguments()[0] : undefined
+      if (!kind || !(Node.isCallExpression(node) || Node.isNewExpression(node) || Node.isParameterDeclaration(node))) return
+      const options = kind === 'router' && !Node.isParameterDeclaration(node) ? node.getArguments()[0] : undefined
       handles.set(node, { node, router: kind === 'router', prefixes: options ? [prefixOption(options)].filter(item => item !== undefined) : [], items: [], params: [], mounts: [] })
     })
   }
@@ -45,7 +51,7 @@ export function discoverKoa(project: Project, symbolHashes: Record<string, strin
   }
   const isMount = (node: Node): node is CallExpression => {
     const value = unwrap(node)
-    return Node.isCallExpression(value) && originOf(value.getExpression())?.module === 'koa-mount' && value.getArguments().length >= 2
+    return Node.isCallExpression(value) && originOf(value.getExpression())?.module === 'koa-mount' && value.getArguments().length >= 1
   }
   const allowedMethods = (node: Node) => {
     const value = unwrap(node)
@@ -88,8 +94,15 @@ export function discoverKoa(project: Project, symbolHashes: Record<string, strin
         if (args.length === 1 && isMount(first)) {
           const mounted = unwrap(first) as CallExpression
           const [at, inner] = mounted.getArguments()
-          path = staticString(at) ?? null
-          rest = [inner]
+          // `mount(app)` mounts at the root.
+          path = inner ? staticString(at) ?? null : undefined
+          rest = [inner ?? at]
+          const app = Node.isSpreadElement(rest[0]) ? undefined : handleOf(rest[0])
+          // Koa apps are mounted as they are, routers through `routes()`.
+          if (app && !app.router) {
+            handle.items.push({ kind: 'use', path, call: node, items: [{ node: rest[0], handle: app }] })
+            return
+          }
         } else if (first && args.length > 1 && staticString(first) !== undefined) {
           path = staticString(first)
           rest = args.slice(1)

@@ -118,6 +118,30 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>, {
     }
   }
 
+  // What a node is on its own (a client factory, a model, a transaction parameter) is the same for every
+  // entry, and large projects ask it about the same nodes once per feature.
+  const starts = new WeakMap<Node, boolean>()
+  function startsCapability(node: Node) {
+    let known = starts.get(node)
+    if (known === undefined) starts.set(node, known = isStart(node))
+    return known
+  }
+  function isStart(node: Node): boolean {
+    if (supabase && Node.isParameterDeclaration(node) && annotatedClient(node)) return true
+    if (Node.isCallExpression(node) && importedFactory(node.getExpression(),drizzleFactory)) return true
+    if (firestoreFactoryCall(node)) return true
+    if (typeorm && (Node.isCallExpression(node) || Node.isNewExpression(node)) && importedFactory(node.getExpression(), (module, name) => module === 'typeorm' && !!typeormFactory(module, name))) return true
+    if (sequelize && (sequelize.classes.has(node) || sequelize.defines.has(node) || isSequelizeConstruct(node))) return true
+    if (sql && (Node.isCallExpression(node) || Node.isNewExpression(node)) && importedFactory(node.getExpression(), sqlFactory)) return true
+    if (querybuilder && (Node.isCallExpression(node) || Node.isNewExpression(node)) && importedFactory(node.getExpression(), (module, name) => !!queryFactory(module, name, Node.isNewExpression(node)))) return true
+    if (mongodb && (Node.isCallExpression(node) || Node.isNewExpression(node) || Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node)) &&
+      (staticModel(node) !== undefined || staticHandle(node) !== undefined || mongooseConnection(node) || mongooseLookup(node))) return true
+    if (supabase && (Node.isCallExpression(node) || Node.isNewExpression(node)) && factoryReference(node.getExpression())) return true
+    if (Node.isParameterDeclaration(node) &&
+        (transactionParameters.has(node) || annotatedTransaction(node,generated))) return true
+    return false
+  }
+
   function returnedValues(candidate: Node) {
     const body = functionNode(candidate)?.getBody()
     return body && !Node.isBlock(body) ? [body] : returns.get(candidate) ?? []
@@ -137,66 +161,53 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>, {
     }
 
     // Nodes a finished search proved can't reach a capability, per contents flag. Within one entry every
-    // input to a search is fixed, so their answer holds for any later search. `size` bounds how many
-    // nodes a search from them visits: what that search visited plus what it skipped in turn.
-    const cleared = [new Map<Node, { search: number; size: number }>(), new Map<Node, { search: number; size: number }>()]
-    const stats = { skipped: 0, reruns: 0 }
-    let searches = 0
+    // input to a search is fixed, so their answer holds for any later search, however much lies below them.
+    const cleared = [new Set<Node>(), new Set<Node>()]
+    // Nodes on the way to a capability, per contents flag.
+    const reaching = [new Set<Node>(), new Set<Node>()]
+    const stats = { skipped: 0 }
 
     function traceCapability(start: Node, contents: boolean) {
-      if (!reuse) return search(start, contents).found
+      const answer = ({ found, gaveUp }: { found: boolean; gaveUp?: boolean }) => found || !!gaveUp
+      if (!reuse) return answer(search(start, contents))
       const known = cleared[contents ? 1 : 0]
-      const skipped = new Set<number>()
-      let bound = 0
-      const first = search(start, contents, node => {
-        const earlier = known.get(node)
-        if (!earlier) return false
+      const positive = reaching[contents ? 1 : 0]
+      const result = search(start, contents, node => {
+        if (!known.has(node)) return false
         stats.skipped++
-        if (!skipped.has(earlier.search)) {
-          skipped.add(earlier.search)
-          bound += earlier.size
-        }
         return true
-      })
-      if (first.found) return true
-      // Skipping can hide that the full search would have reached its limit. Only when what was
-      // visited plus every skipped search's bound stays under the limit is the answer certain.
-      if (first.seen.size + bound >= searchLimit) {
-        stats.reruns++
-        return search(start, contents).found
-      }
-      const proof = { search: searches++, size: first.seen.size + bound }
-      for (const node of first.seen) known.set(node, proof)
-      return false
+      }, node => positive.has(node))
+      if (result.found) {
+        const nodes = [...result.seen]
+        for (const at of pathToLast(result.from)) positive.add(nodes[at])
+      } else if (!result.gaveUp) for (const node of result.seen) known.add(node)
+      return answer(result)
     }
 
-    function search(start: Node, contents: boolean, skip: (node: Node) => boolean = () => false) {
+    function search(start: Node, contents: boolean, skip: (node: Node) => boolean = () => false, reaches: (node: Node) => boolean = () => false): Searched & { gaveUp?: boolean } {
       const seen = new Set<Node>()
       const pending = [start]
+      // The visited node that led to each pending one, and to each visited one.
+      const sources = [-1]
+      const from: number[] = []
       while (pending.length && seen.size < searchLimit) {
+        // Whatever the last visited node added is still without a source.
+        while (sources.length < pending.length) sources.push(from.length - 1)
+        const source = sources.pop()!
         let node = unwrap(pending.pop()!)
         if (seen.has(node) || skip(node)) continue
         seen.add(node)
+        from.push(source)
+        if (reaches(node)) return { found: true, seen, from }
         // Awaiting a builder gives its result. The builder itself is a capability.
         const awaited = Node.isAwaitExpression(node)
         if (Node.isAwaitExpression(node)) node = unwrap(node.getExpression())
-        if (supabase && Node.isParameterDeclaration(node) && annotatedClient(node)) return { found: true, seen }
-        if (Node.isCallExpression(node) && importedFactory(node.getExpression(),drizzleFactory)) return { found: true, seen }
-        if (firestoreFactoryCall(node)) return { found: true, seen }
-        if (typeorm && (Node.isCallExpression(node) || Node.isNewExpression(node)) && importedFactory(node.getExpression(), (module, name) => module === 'typeorm' && !!typeormFactory(module, name))) return { found: true, seen }
-        if (sequelize && (sequelize.classes.has(node) || sequelize.defines.has(node) || isSequelizeConstruct(node))) return { found: true, seen }
-        if (sql && (Node.isCallExpression(node) || Node.isNewExpression(node)) && importedFactory(node.getExpression(), sqlFactory)) return { found: true, seen }
-        if (querybuilder && (Node.isCallExpression(node) || Node.isNewExpression(node)) && importedFactory(node.getExpression(), (module, name) => !!queryFactory(module, name, Node.isNewExpression(node)))) return { found: true, seen }
-        if (mongodb && (Node.isCallExpression(node) || Node.isNewExpression(node) || Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node)) &&
-          (staticModel(node) !== undefined || staticHandle(node) !== undefined || mongooseConnection(node) || mongooseLookup(node))) return { found: true, seen }
-        if (supabase && (Node.isCallExpression(node) || Node.isNewExpression(node)) && factoryReference(node.getExpression())) return { found: true, seen }
-        if (Node.isParameterDeclaration(node) &&
-            (transactionParameters.has(node) || annotatedTransaction(node,generated))) return { found: true, seen }
+        if (startsCapability(node)) return { found: true, seen, from }
         if (Node.isNewExpression(node)) {
           const target = node.getExpression()
           const imported = importSite(target)
-          if (imported?.name === 'PrismaClient' && prismaModule(target,imported.module,generated)) return { found: true, seen }
-          if (!imported && /(?:^|\.)PrismaClient$/.test(target.getText()) && !references(target).length) return { found: true, seen }
+          if (imported?.name === 'PrismaClient' && prismaModule(target,imported.module,generated)) return { found: true, seen, from }
+          if (!imported && /(?:^|\.)PrismaClient$/.test(target.getText()) && !references(target).length) return { found: true, seen, from }
           pending.push(...references(target).filter(decl => Node.isVariableDeclaration(decl)))
           if (contents) pending.push(...node.getArguments(), ...references(target))
         } else if (Node.isCallExpression(node)) {
@@ -247,19 +258,28 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>, {
         pending.push(...(assignments.get(node) ?? []), ...argumentsFor(node,inScope))
         if (contents) pending.push(...(propertyWrites.get(node) ?? []))
       }
-      return { found: pending.length > 0, seen }
+      return { found: false, seen, from, gaveUp: pending.length > 0 }
     }
 
     // States a finished search proved can't reach a capability, per unreachable set. Within one entry
     // every input to a search is fixed, so a later search can skip them and still get the same answer.
-    const settled = new WeakMap<ReadonlySet<Node>, { values: Set<Node>; bodies: Set<Node> }>()
+    // `reaching` holds the opposite: states on the way to a capability. Meeting one answers the search.
+    interface Known { values: Set<Node>; bodies: Set<Node>; reaching: { values: Set<Node>; bodies: Set<Node> } }
+    const settled = new WeakMap<ReadonlySet<Node>, Known>()
 
     function reachesThroughCallback(start: Node, unreachable: ReadonlySet<Node>) {
       let known = settled.get(unreachable)
-      if (!known) settled.set(unreachable, known = { values: new Set(), bodies: new Set() })
+      if (!known) settled.set(unreachable, known = { values: new Set(), bodies: new Set(), reaching: { values: new Set(), bodies: new Set() } })
       const values = new Set<Node>()
       const bodies = new Set<Node>()
-      const queue: { node: Node; executing: boolean }[] = [{node:start,executing:false}]
+      const { reaching } = known
+      // Every state visited, with the one that led to it: a state always comes after its parent.
+      const trail: { node: Node; executing: boolean; from: number }[] = []
+      const found = () => {
+        for (const at of pathToLast(trail.map(state => state.from))) (trail[at].executing ? reaching.bodies : reaching.values).add(trail[at].node)
+        return true
+      }
+      const queue: { node: Node; executing: boolean; from: number }[] = [{node:start,executing:false,from:-1}]
       while (queue.length && values.size + bodies.size < sweepLimit) {
         const item = queue.pop()!
         const { executing } = item
@@ -268,12 +288,14 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>, {
         const visited = executing ? bodies : values
         if (visited.has(node) || (executing ? known.bodies : known.values).has(node)) continue
         visited.add(node)
-        const enqueue = (value: Node, execute = executing) => queue.push({node:value,executing:execute})
+        const from = trail.push({node,executing,from:item.from}) - 1
+        if ((executing ? reaching.bodies : reaching.values).has(node)) return found()
+        const enqueue = (value: Node, execute = executing) => queue.push({node:value,executing:execute,from})
         const fn = functionNode(node)
         if (fn) {
           const body = fn.getBody()
           if (body) {
-            if (!Node.isBlock(body) && capability(body,true)) return true
+            if (!Node.isBlock(body) && capability(body,true)) return found()
             enqueue(body,true)
           }
           continue
@@ -282,7 +304,7 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>, {
           const target = Node.isTaggedTemplateExpression(node) ? node.getTag() : node.getExpression()
           const args = Node.isTaggedTemplateExpression(node) ? [node.getTemplate()] : node.getArguments()
           if (executing) {
-            if (capability(target) || args.some(arg => capability(arg,true))) return true
+            if (capability(target) || args.some(arg => capability(arg,true))) return found()
             enqueue(target)
             for (const arg of args) enqueue(arg)
           } else {
@@ -318,7 +340,7 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>, {
             continue
           }
         }
-        if (executing && Node.isReturnStatement(node) && node.getExpression() && capability(node.getExpressionOrThrow(),true)) return true
+        if (executing && Node.isReturnStatement(node) && node.getExpression() && capability(node.getExpressionOrThrow(),true)) return found()
         if (Node.isIdentifier(node) || Node.isPropertyAccessExpression(node) || Node.isElementAccessExpression(node)) {
           const decls = references(node).filter(decl => decl.getSourceFile().getFilePath().startsWith('/project/'))
           // Reading an awaited result doesn't send its query again. What the result holds is still followed.
@@ -352,6 +374,16 @@ export function buildOrigins(project: Project, generated: ReadonlySet<string>, {
   }
 
   return { forEntry, assignments, memberDeclarations }
+}
+
+/** A search: the nodes it visited, in order, and for each the position of the one that led to it. */
+interface Searched { found: boolean; seen: ReadonlySet<Node>; from: readonly number[] }
+
+/** The positions from the start of a search to the last node it visited. */
+function pathToLast(from: readonly number[]): number[] {
+  const path: number[] = []
+  for (let at = from.length - 1; at >= 0; at = from[at]) path.push(at)
+  return path
 }
 
 function awaitedLocal(declaration: Node) {

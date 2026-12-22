@@ -1,7 +1,7 @@
 import { Node, SyntaxKind, type CallExpression, type Project } from 'ts-morph'
 import { definition, staticKey, unwrap } from '../project/syntax.js'
 import { routeEntry, type RouteNote } from './routes.js'
-import { originOf } from './resolve.js'
+import { originOf, serverSources } from './resolve.js'
 import type { Entry } from '../entries/index.js'
 
 const cause = 'trpc.route' as const
@@ -24,7 +24,7 @@ interface Def { node: Node; items: Item[]; notes: RouteNote[] }
  * Middleware added with `.use` runs before the resolver.
  */
 export function discoverTrpc(project: Project, symbolHashes: Record<string, string>): Entry[] {
-  const sources = project.getSourceFiles().filter(source => !source.isDeclarationFile())
+  const sources = serverSources(project)
   const creates = new Map<Node, CallExpression | undefined>()
 
   /** The `initTRPC…create()` call a value comes from. */
@@ -80,7 +80,10 @@ export function discoverTrpc(project: Project, symbolHashes: Record<string, stri
   function expand(node: Node, depth = 0): Node {
     node = unwrap(node)
     if (depth > 8 || !(Node.isIdentifier(node) || Node.isPropertyAccessExpression(node))) return node
-    const declaration = definition(node)
+    // `{ users }`: the name is the property's own symbol, so ask for the value it stands for.
+    const parent = node.getParent()
+    const value = Node.isShorthandPropertyAssignment(parent) ? parent.getValueSymbol() : undefined
+    const declaration = value ? (value.isAlias() ? value.getAliasedSymbol() : value)?.getDeclarations()[0] : definition(node)
     if (declaration && Node.isVariableDeclaration(declaration) && Node.isIdentifier(declaration.getNameNode()) && declaration.getInitializer()) return expand(declaration.getInitializerOrThrow(), depth + 1)
     if (declaration && Node.isPropertyAssignment(declaration) && declaration.getInitializer()) return expand(declaration.getInitializerOrThrow(), depth + 1)
     return node

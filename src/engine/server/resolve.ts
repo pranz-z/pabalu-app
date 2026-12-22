@@ -1,6 +1,17 @@
-import { Node, SyntaxKind, type ObjectLiteralExpression } from 'ts-morph'
+import { Node, SyntaxKind, type ObjectLiteralExpression, type Project } from 'ts-morph'
 import { definition, importSite, unwrap } from '../project/syntax.js'
+import { location } from '../project/compiler.js'
 import { moduleExports, requiredModule, requiredSource } from '../project/commonjs.js'
+
+const testFile = /\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|\/)__tests__\//
+/** A `test` or `tests` folder beside the source, not one inside it: `src/routes/test/` can hold a real route. */
+const testFolder = /^(?:(?!(?:src|app|server|routes|lib|api)\/)[^/]+\/)*tests?\//
+const isTest = (file: string) => testFile.test(file) || testFolder.test(file)
+
+/** The files routes are read from. A test builds servers of its own, and may mount the real plugins under other prefixes. */
+export function serverSources(project: Project) {
+  return project.getSourceFiles().filter(source => !source.isDeclarationFile() && !isTest(location(source).file))
+}
 
 /** The package and export a name stands for, through imports, `require` and plain bindings: `{ module: 'koa', name: 'default' }`. */
 export function originOf(node: Node, depth = 0): { module: string; name: string } | undefined {

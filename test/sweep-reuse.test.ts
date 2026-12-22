@@ -32,16 +32,28 @@ function answers(files: Record<string, string>, searchLimit: number, reuse: bool
   return { results, stats: entry.stats() }
 }
 
-test('reuse gives the same capability answers as a fresh search, including at the limit', () => {
-  for (const files of [chain, largeProjectFiles()]) {
-    for (const searchLimit of [30_000, 200, 25]) {
-      const fresh = answers(files, searchLimit, false)
-      const reused = answers(files, searchLimit, true)
-      expect(reused.results).toEqual(fresh.results)
-      expect(fresh.stats).toEqual({ skipped: 0, reruns: 0 })
+// The same chain, ending in a database client.
+const reaching = { ...chain, 'lib/m4.ts': "import { PrismaClient } from '@prisma/client'\nconst db = new PrismaClient()\n" + chain['lib/m4.ts'].replace("cb?.()", 'db') }
+
+test('reuse gives the same capability answers as a fresh search', () => {
+  for (const files of [chain, reaching, largeProjectFiles()]) {
+    const fresh = answers(files, 30_000, false)
+    expect(answers(files, 30_000, true).results).toEqual(fresh.results)
+    expect(fresh.stats).toEqual({ skipped: 0 })
+  }
+  expect(answers(reaching, 30_000, false).results).toContain(true)
+  expect(answers(chain, 30_000, true).stats.skipped).toBeGreaterThan(0)
+}, 90_000)
+
+test('a search that gives up never hides a capability, and reuse keeps an answer it proved', () => {
+  for (const files of [chain, reaching]) {
+    const truth = answers(files, 30_000, false).results
+    for (const searchLimit of [200, 25]) {
+      const reused = answers(files, searchLimit, true).results
+      expect(reused.filter((found, at) => truth[at] && !found)).toEqual([])
     }
   }
-  expect(answers(chain, 30_000, true).stats.skipped).toBeGreaterThan(0)
-  expect(answers(chain, 200, true).stats.reruns).toBeGreaterThan(0)
-// Twelve full searches over a large project take about 16 s alone (14 s when this test was added) and more when the whole suite runs in parallel.
-}, 90_000)
+  // A fresh search gives up on some of these; with reuse, what was already proved clear stays clear.
+  const count = (reuse: boolean) => answers(chain, 200, reuse).results.filter(Boolean).length
+  expect(count(true)).toBeLessThanOrEqual(count(false))
+})
