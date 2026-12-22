@@ -3,7 +3,8 @@ import { definition, functionNode, staticString, unwrap } from '../project/synta
 import { joinPath, routeEntry, type RouteNote } from './routes.js'
 import { flatten, handlerName, unreadPart } from './express.js'
 import { moduleExports } from '../project/commonjs.js'
-import { objectOf, originOf, resolver } from './resolve.js'
+import { objectOf, originOf, resolver, serverSources } from './resolve.js'
+import { autoloadOptions, autoloadPlan, type Plan } from './autoload.js'
 import type { Entry } from '../entries/index.js'
 
 const verbs = new Set(['get', 'post', 'put', 'patch', 'delete', 'all', 'head', 'options'])
@@ -15,7 +16,7 @@ const cause = 'fastify.route' as const
 
 interface Hook { phase: number; node: Node; call: Node }
 interface Route { methods: string[]; path?: string; pathNode?: Node; call: CallExpression; handler?: Node; hooks: Hook[]; after: Node[]; notes: RouteNote[] }
-interface Mount { parent: Handle; call: CallExpression; prefix: string | null; fp: boolean }
+interface Mount { parent: Handle; call: CallExpression; prefix: string | null; fp: boolean; /** Plugins that ran before it in the same scope (autoloaded `autohooks` files). */ earlier?: Handle[]; notes?: RouteNote[] }
 interface Handle { key: Node; plugin: boolean; routes: Route[]; hooks: Hook[]; after: Node[]; leaks: RouteNote[]; mounts: Mount[] }
 type Function = NonNullable<ReturnType<typeof functionNode>>
 
@@ -34,7 +35,7 @@ export function discoverFastify(project: Project, symbolHashes: Record<string, s
     const origin = originOf(node.getExpression())
     return origin?.module === 'fastify' && (origin.name === 'default' || origin.name === 'fastify')
   }
-  const sources = project.getSourceFiles().filter(source => !source.isDeclarationFile())
+  const sources = serverSources(project)
   for (const source of sources) source.forEachDescendant(node => { if (isServer(node)) make(node, false) })
   if (!handles.size) return []
 
@@ -78,6 +79,24 @@ export function discoverFastify(project: Project, symbolHashes: Record<string, s
     return fn ? { fn, fp: false } : undefined
   }
   const registered = new Set<CallExpression>()
+  /** What `@fastify/autoload` registers from its folder, each file under the prefix its folder gives it. */
+  function autoload(parent: Handle, call: CallExpression, plan: Plan) {
+    const pluginIn = (source: Plan['files'][number]['source']) => {
+      const exported = moduleExports(source) ?? source.getDefaultExportSymbol()?.getDeclarations()[0]
+      const value = exported && Node.isExportAssignment(exported) ? exported.getExpression() : exported
+      const plugin = value && pluginOf(value)
+      const instance = plugin?.fn.getParameters()[0]
+      return plugin && instance ? { handle: make(instance, true), fp: plugin.fp } : undefined
+    }
+    for (const { source, prefix, hooks, notes } of plan.files) {
+      const plugin = pluginIn(source)
+      if (!plugin) continue
+      const earlier = hooks.flatMap(file => pluginIn(file)?.handle ?? [])
+      plugin.handle.mounts.push({ parent, call, prefix: plugin.fp ? '' : prefix, fp: plugin.fp, earlier, notes: notes.map(note => ({ ...note, cause })) })
+    }
+  }
+  /** Whether the options a plugin function was given can carry a prefix: spreading them passes it on. */
+  const plainOptions = (parent: Handle) => parent.mounts.every(mount => mount.prefix === '')
   for (let round = 0; round < 12; round++) {
     let changed = false
     for (const call of calls) {
@@ -89,10 +108,16 @@ export function discoverFastify(project: Project, symbolHashes: Record<string, s
       if (!parent || !argument) continue
       registered.add(call)
       changed = true
+      const origin = originOf(argument)
+      if (origin && ['@fastify/autoload', 'fastify-autoload'].includes(origin.module)) {
+        const settings = autoloadOptions(options, plainOptions(parent))
+        if (settings) autoload(parent, call, autoloadPlan(settings, sources))
+        continue
+      }
       const plugin = pluginOf(argument)
       const instance = plugin?.fn.getParameters()[0]
       if (!plugin || !instance) continue
-      make(instance, true).mounts.push({ parent, call, prefix: prefixOf(options), fp: plugin.fp })
+      make(instance, true).mounts.push({ parent, call, prefix: plugin.fp ? '' : prefixOf(options), fp: plugin.fp })
     }
     if (!changed) break
   }
@@ -150,9 +175,9 @@ export function discoverFastify(project: Project, symbolHashes: Record<string, s
       const notes = mount.prefix === null ? [{ node: mount.call, cause, reason: 'Plugin registered under a prefix Pabalu can\'t read' }] : []
       return contexts(mount.parent, next).map(outer => ({
         prefix: joinPath(outer.prefix, mount.prefix === null ? '/' + unreadPart : mount.prefix),
-        hooks: [...outer.hooks, ...here.hooks],
-        after: [...outer.after, ...mount.parent.after],
-        notes: [...outer.notes, ...here.notes, ...notes],
+        hooks: [...outer.hooks, ...here.hooks, ...(mount.earlier ?? []).flatMap(earlier => earlier.hooks)],
+        after: [...outer.after, ...mount.parent.after, ...(mount.earlier ?? []).flatMap(earlier => earlier.after)],
+        notes: [...outer.notes, ...here.notes, ...notes, ...(mount.notes ?? [])],
       }))
     })
   }

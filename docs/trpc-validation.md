@@ -26,6 +26,8 @@ Both apps are small Prisma apps (`test/trpc-fixtures.ts`, `test/trpc-app.test.ts
 
 For both, the key was written before the first scan. On the first scan the only mismatch was in `trpcApp`: the async-generator and `observable` subscriptions. I had guessed the read would be attributed; the walker doesn't follow an async generator or a callback handed to a package, so those two routes carry unknowns (`code.unsupported` / `call.passed-client`) and the key now says so. The reader was not changed for it. Three further tests cover a destructured instance with plain-object nesting, middleware making a write conditional, and a project that merely has the word `router`.
 
+Update 2026-12-22: the reader has now been run on Rallly. See [real-apps-validation.md](real-apps-validation.md).
+
 ## Not validated
 
 - No real tRPC application was scanned; none was cloned. Only the two fixtures above.

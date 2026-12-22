@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { Node, SyntaxKind, type ClassDeclaration, type Project, type SourceFile } from 'ts-morph'
 import type { Diagnostic, Field, Model, Relation } from '../../shared/index.js'
 import { location } from '../project/compiler.js'
-import { importSite, staticKey, unwrap } from '../project/syntax.js'
+import { importSite, references, staticKey, unwrap } from '../project/syntax.js'
 import { requireSite } from '../firestore/modules.js'
 import { tableName, type NameOptions } from './names.js'
 
@@ -212,7 +212,7 @@ export function readModels(project: Project, diagnostics: Diagnostic[], reserved
   const globals = globalOptions(sources)
   if (globals && (globals as { hooks?: boolean }).hooks) catalog.allHooks = true
   const drafts: Draft[] = []
-  const typed: { cls: ClassDeclaration; name: string }[] = []
+  const typed: { cls: ClassDeclaration; classes: ClassDeclaration[]; name: string }[] = []
   const names = new Set<string>()
   const claim = (raw: string, node: Node) => {
     const name = reserved.has(raw) ? 'sequelize.' + raw : raw
@@ -238,15 +238,15 @@ export function readModels(project: Project, diagnostics: Diagnostic[], reserved
     }
     for (const cls of source.getClasses()) {
       const name = cls.getName()
-      const base = cls.getExtends()?.getExpression()
-      const parent = base && sequelizeImport(base)
+      const { parent, classes } = lineage(cls)
       if (!name || !parent || parent.name !== 'Model') continue
       const table = cls.getDecorators().find(item => typescriptName(item) === 'Table')
       if (parent.module === 'sequelize-typescript') {
         if (!table) continue
-        readTypescriptClass(cls, table, drafts, catalog, claim, typed)
+        readTypescriptClass(cls, classes, table, drafts, catalog, claim, typed)
         continue
       }
+      if (classes.length > 1) continue
       // `class X extends Model {}` and `X.init({ ... }, { sequelize, ... })` in the same file.
       const init = source.getDescendantsOfKind(SyntaxKind.CallExpression).find(call => {
         const callee = unwrap(call.getExpression())
@@ -422,15 +422,28 @@ function arrowTarget(node: Node | undefined): ClassDeclaration | undefined {
   return found && Node.isClassDeclaration(found) ? found : undefined
 }
 
-function readTypescriptClass(cls: ClassDeclaration, table: import('ts-morph').Decorator, drafts: Draft[], catalog: SequelizeCatalog, claim: (raw: string, node: Node) => string | undefined,
-  typed: { cls: ClassDeclaration; name: string }[]) {
+/** A class and the project classes it extends, nearest first, with the Sequelize class at the end of the line. */
+function lineage(cls: ClassDeclaration) {
+  const classes = [cls]
+  for (;;) {
+    const base = classes[classes.length - 1].getExtends()?.getExpression()
+    const parent = base && sequelizeImport(base)
+    if (parent || !base) return { parent, classes }
+    const next = references(unwrap(base)).find(Node.isClassDeclaration)
+    if (!next || classes.includes(next)) return { classes }
+    classes.push(next)
+  }
+}
+
+function readTypescriptClass(cls: ClassDeclaration, classes: ClassDeclaration[], table: import('ts-morph').Decorator, drafts: Draft[], catalog: SequelizeCatalog, claim: (raw: string, node: Node) => string | undefined,
+  typed: { cls: ClassDeclaration; classes: ClassDeclaration[]; name: string }[]) {
   const options = table.getCallExpression()?.getArguments()[0]
   const object = options && unwrap(options)
   const raw = text(option(object, 'modelName')) ?? cls.getName()!
   const name = claim(raw, cls)
   if (!name) return
   const draft: Draft = { name, raw, site: cls, fields: [], shape: [], options: object }
-  for (const prop of cls.getProperties()) {
+  for (const prop of properties(classes)) {
     const decorators = prop.getDecorators().map(item => ({ item, name: typescriptName(item) })).filter(item => !!item.name)
     const column = decorators.find(item => item.name === 'Column')
     if (!column) continue
@@ -449,13 +462,22 @@ function readTypescriptClass(cls: ClassDeclaration, table: import('ts-morph').De
   }
   drafts.push(draft)
   catalog.classes.set(cls, name)
-  typed.push({ cls, name })
+  typed.push({ cls, classes, name })
+  // `@AfterCreate static log() { … }` runs with the model's writes; `@DefaultScope` may add an include to every read.
+  if (classes.some(item => item.getStaticMethods().some(method => method.getDecorators().some(decorator => /^(?:Before|After)[A-Z]/.test(typescriptName(decorator) ?? ''))))) catalog.hooks.add(name)
+  if (classes.some(item => item.getDecorators().some(decorator => typescriptName(decorator) === 'DefaultScope' && /\binclude\b/.test(decorator.getText())))) catalog.scoped.add(name)
+}
+
+/** The properties of a class and what it extends; a property declared again hides the inherited one. */
+function properties(classes: ClassDeclaration[]) {
+  const own = new Map(classes.toReversed().flatMap(item => item.getProperties().map(prop => [prop.getName(), prop] as const)))
+  return [...own.values()]
 }
 
 /** `@BelongsTo(() => X)`, `@HasMany(() => X, options)`, `@BelongsToMany(() => X, () => Through)`: the alias is the property name. */
-function readTypescriptLinks(catalog: SequelizeCatalog, typed: { cls: ClassDeclaration; name: string }[], warn: (node: Node, message: string) => void) {
-  for (const { cls, name } of typed) {
-    for (const prop of cls.getProperties()) {
+function readTypescriptLinks(catalog: SequelizeCatalog, typed: { classes: ClassDeclaration[]; name: string }[], warn: (node: Node, message: string) => void) {
+  for (const { classes, name } of typed) {
+    for (const prop of properties(classes)) {
       for (const decorator of prop.getDecorators()) {
         const kind = typescriptAssociations[typescriptName(decorator) ?? '']
         if (!kind) continue

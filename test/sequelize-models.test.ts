@@ -94,6 +94,23 @@ test('sequelize-typescript classes', async () => {
   expect(facts.declaredRelations.map(link => link.from + '>' + link.to).sort()).toEqual(['Deal>Sponsor', 'Deal>Team', 'Player>Team'])
 })
 
+test('sequelize-typescript classes that share a base class, and hooks written as decorators', async () => {
+  // Found by scanning Outline: every model extends a project class, and none was read.
+  const facts = await scan({
+    'models/base.ts': "import { Column, CreatedAt, DataType, Model as SequelizeModel, PrimaryKey } from 'sequelize-typescript'\nclass Model extends SequelizeModel {}\nexport default class IdModel extends Model { @PrimaryKey @Column(DataType.UUID) id!: string; @CreatedAt createdAt!: Date }\n",
+    'models/star.ts': "import { AfterCreate, BelongsTo, Column, DataType, ForeignKey, Table } from 'sequelize-typescript'\nimport IdModel from './base'\nimport User from './user'\n@Table({ tableName: 'stars', modelName: 'star' })\nexport default class Star extends IdModel { @Column(DataType.STRING) index!: string; @BelongsTo(() => User, 'userId') user!: User; @ForeignKey(() => User) @Column(DataType.UUID) userId!: string; @AfterCreate static async log() { await User.create({}) } }\n",
+    'models/user.ts': "import { Column, Table } from 'sequelize-typescript'\nimport IdModel from './base'\n@Table({ tableName: 'users', modelName: 'user' })\nexport default class User extends IdModel { @Column name!: string }\n",
+    'app/api/stars/route.ts': "import Star from '../../../models/star'\nimport User from '../../../models/user'\nexport async function GET() { return Response.json(await Star.findAll()) }\nexport async function POST() { return Response.json(await Star.create({})) }\nexport async function PUT() { return Response.json(await User.create({})) }\n",
+  }, { next: '15', 'sequelize-typescript': '2', sequelize: '6' })
+  expect(facts.models.map(model => [model.name, model.mappedName, model.fields.map(item => item.name)]).sort()).toEqual([['star', 'stars', ['id', 'index', 'userId']], ['user', 'users', ['id', 'name']]])
+  expect(facts.declaredRelations.map(link => link.from + '>' + link.to + ':' + link.field)).toEqual(['star>user:userId'])
+  const route = (method: string) => facts.features.find(item => item.method === method)!
+  expect(route('GET').reads).toEqual(['star'])
+  expect(route('POST').writes.map(write => write.model + "." + write.op)).toEqual(['star.create'])
+  expect(route('POST').unknowns.map(item => item.cause)).toContain('sequelize.hooks')
+  expect(route('PUT').unknowns.map(item => item.cause)).not.toContain('sequelize.hooks')
+})
+
 test('associations in a file that only imports the models, and a driver given as dialectModule', async () => {
   // Both found by the blind holdout: the relation was missed without a word, and the `require` was a false unknown.
   const facts = await scan({

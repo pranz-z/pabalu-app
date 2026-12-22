@@ -75,3 +75,16 @@ test('a Koa router that nobody visibly mounts is flagged, and ctx fields a packa
   expect(me.reads).toEqual(['User'])
   expect(me.unknowns).toContain('koa.route')
 })
+
+test('a Koa app mounted whole, on an app that arrives as a parameter, keeps its path', async () => {
+  // Found by scanning Outline: every API route lost its `/api`, without a flag.
+  const facts = await scan({
+    'package.json': manifest(), ...base,
+    'api.ts': "import Koa from 'koa'\nimport Router from '@koa/router'\nimport { prisma } from './db'\nconst api = new Koa()\nconst router = new Router()\nrouter.get('/users', async ctx => { ctx.body = await prisma.user.findMany() })\napi.use(router.routes())\nexport default api\n",
+    'pages.ts': "import Koa from 'koa'\nimport Router from '@koa/router'\nconst pages = new Koa()\nconst router = new Router()\nrouter.get('/about', async ctx => { ctx.body = 1 })\npages.use(router.routes())\nexport default pages\n",
+    'web.ts': "import Koa from 'koa'\nimport mount from 'koa-mount'\nimport api from './api'\nimport pages from './pages'\nexport default function init(app: Koa) { app.use(mount('/api', api)); app.use(mount(pages)); return app }\n",
+    'main.ts': "import Koa from 'koa'\nimport init from './web'\nconst app = new Koa()\ninit(app)\napp.listen(3000)\n",
+  })
+  expect(Object.keys(summary(facts)).sort()).toEqual(['GET /about', 'GET /api/users'])
+  expect(summary(facts)['GET /api/users']).toMatchObject({ reads: ['User'], unknowns: [] })
+})

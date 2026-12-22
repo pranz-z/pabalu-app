@@ -12,14 +12,33 @@ export function declarations(symbol: MorphSymbol | undefined): Node[] {
   return (symbol?.getAliasedSymbol() ?? symbol)?.getDeclarations() ?? []
 }
 
+// Files are only added while a project is being built, before anything is asked about them. After that a
+// node's symbol can't change, and a large project asks about the same node once per feature.
+const referenced = new WeakMap<Node, Node[]>()
+const imports = new WeakMap<Node, { site: ImportSite | undefined }>()
+interface ImportSite { module: string; name: string; source?: import('ts-morph').SourceFile }
+
+/** The declarations a name stands for. The array is shared: copy it before changing it. */
 export function references(node: Node): Node[] {
+  let known = referenced.get(node)
+  if (!known) referenced.set(node, known = findReferences(node))
+  return known
+}
+
+function findReferences(node: Node): Node[] {
   const parent = node.getParent()
   const symbol = parent && Node.isShorthandPropertyAssignment(parent) && parent.getNameNode() === node
     ? parent.getValueSymbol() : node.getSymbol()
   return declarations(symbol)
 }
 
-export function importSite(node: Node): { module: string; name: string; source?: import('ts-morph').SourceFile } | undefined {
+export function importSite(node: Node): ImportSite | undefined {
+  let known = imports.get(node)
+  if (!known) imports.set(node, known = { site: findImport(node) })
+  return known.site
+}
+
+function findImport(node: Node): ImportSite | undefined {
   for (const declaration of node.getSymbol()?.getDeclarations() ?? []) {
     if (Node.isImportSpecifier(declaration)) {
       const parent = declaration.getImportDeclaration()

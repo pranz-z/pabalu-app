@@ -1,0 +1,48 @@
+# Real apps: Fastify, Koa and tRPC
+
+Checked 2026-12-22. The Fastify, Koa and tRPC readers had only been run on fixtures. These are the first real apps they were run on. Each was cloned at one commit and scanned; nothing in them was installed or run.
+
+| App | Commit | What it uses |
+|---|---|---|
+| [fastify/demo](https://github.com/fastify/demo) | `d4ee38f` | Fastify, `@fastify/autoload`, Knex |
+| [lukevella/rallly](https://github.com/lukevella/rallly) (`apps/web`) | `01b76b5` | tRPC, Prisma, a monorepo |
+| [outline/outline](https://github.com/outline/outline) | `6172afe` | Koa, `koa-mount`, `sequelize-typescript` |
+
+## Routes
+
+Compared with the route calls in the source, read by hand for the first two and counted with grep for Outline.
+
+| App | In the source | 0.33.0 | After the fixes |
+|---|---|---|---|
+| fastify/demo | 14 | 14 found, 11 with the wrong path, and 1 from a test file | 14 of 14 |
+| Rallly, tRPC | 13 | 13 found, all with the wrong path, and 1 from a test file | 13 of 13 |
+| Outline | 270 by grep | 269 found, the API routes without `/api` and no flag | 269, with the 197 routes in `server/routes/api` under `/api` |
+
+Outline's grep count was not reconciled line by line with the 269.
+
+## What was wrong, and fixed
+
+- **Fastify autoload:** plugins took no prefix. `@fastify/autoload` with `dir: path.join(import.meta.dirname, …)` (or `__dirname`) now gives each file the prefix of its folder, with `options.prefix`, `routeParams`, `dirNameRoutePrefix`, `index` files, `autoHooks` and `cascadeHooks` applied. Other options are flagged.
+- **tRPC shorthand:** `router({ users })` lost the `users.` in the path; only `router({ users: users })` worked.
+- **Koa apps mounted whole:** `app.use(mount('/api', api))`, where `api` is a Koa app, and apps that arrive as a parameter (`init(app: Koa)`) were not followed. This one was silent.
+- **Test files:** servers built in `*.test.*`, `*.spec.*`, `__tests__/` and `test/` or `tests/` folders beside the source are no longer routes.
+- **sequelize-typescript base classes:** a model that extends a project class which extends `Model` was not read, without a diagnostic: Outline had 0 models. Now 42 models and 132 relations. Inherited columns and associations are included.
+- **sequelize-typescript hooks:** `@AfterCreate` and the other hook decorators are now flagged on the model's writes, as `hooks` options already were.
+
+## Speed
+
+One machine, one run each.
+
+| App | 0.33.0 | After |
+|---|---|---|
+| Rallly | 80 s | 37 s, the same result byte for byte as before the speed changes |
+| Outline | still running when stopped after about 6 minutes | 200 s |
+
+The callback search asked the same import and symbol questions once per feature, and repeated a finished search in full whenever its size estimate passed the limit. Those answers are now kept. A search that proved nothing can be reached keeps that answer, so a very large project can show fewer "may reach" unknowns than before, never fewer real ones.
+
+## Still missing
+
+- **fastify/demo has no reads or writes.** Its repositories are reached through decorators (`fastify.usersRepository`), and its tables are in `.sql` files run by Postgrator, neither of which is read with Knex. All 14 routes carry a flag.
+- **Rallly shows no writes.** Its mutations run through the `effect` library, which is not followed. They are flagged.
+- **Outline shows no writes, and 172 of 269 features show reads.** The middleware of the whole app runs before each route and can use up the limit of the precise analysis before the handler is reached (`scan.limit`). Before mounts were followed, a few of these routes did show their reads. Writes also go through the project's own model methods.
+- Outline's plugin routes are registered at run time, so their prefix is unknown and flagged.

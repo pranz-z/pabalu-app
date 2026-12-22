@@ -64,3 +64,13 @@ test('a create-t3-app style project (written separately, key fixed before the fi
   const facts = await scan(t3App)
   expect(summary(facts)).toEqual(t3Key)
 })
+
+test('routers embedded with the shorthand `{ users }` keep their key in the path', async () => {
+  const facts = await scan({
+    'package.json': manifest(), ...base,
+    'trpc.ts': "import { initTRPC } from '@trpc/server'\nconst t = initTRPC.create()\nexport const router = t.router\nexport const mergeRouters = t.mergeRouters\nexport const publicProcedure = t.procedure\n",
+    'users.ts': "import { prisma } from './db'\nimport { publicProcedure, router } from './trpc'\nconst list = publicProcedure.query(() => prisma.user.findMany())\nexport const users = router({ list })\n",
+    'index.ts': "import { mergeRouters, router } from './trpc'\nimport { users } from './users'\nexport const appRouter = mergeRouters(router({ users }))\n",
+  })
+  expect(summary(facts)).toEqual({ 'GET users.list': { file: 'users.ts', reads: ['User'], writes: [], unknowns: [] } })
+})

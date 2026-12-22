@@ -2,6 +2,7 @@ import { Node, SyntaxKind, type CallExpression, type Project, type SourceFile } 
 import { definition, functionNode, importSite, staticString, unwrap } from '../project/syntax.js'
 import { moduleExports, requiredModule, requiredSource } from '../project/commonjs.js'
 import { joinPath, routeEntry, type RouteNote } from './routes.js'
+import { serverSources } from './resolve.js'
 import type { Entry } from '../entries/index.js'
 
 const verbs = new Set(['get', 'post', 'put', 'patch', 'delete', 'all'])
@@ -107,7 +108,7 @@ export function discoverExpress(project: Project, symbolHashes: Record<string, s
     }
   }
 
-  const sources = project.getSourceFiles().filter(source => !source.isDeclarationFile())
+  const sources = serverSources(project)
   for (const source of sources) {
     source.forEachDescendant(node => {
       const made = creator(node)

@@ -1,5 +1,6 @@
 import { Node, SyntaxKind, type ClassDeclaration, type Decorator, type Project } from 'ts-morph'
 import { importSite, staticString, unwrap } from '../project/syntax.js'
+import { serverSources } from './resolve.js'
 import type { Entry } from '../entries/index.js'
 import { joinPath, routeEntry, type RouteNote } from './routes.js'
 import { unreadPart } from './express.js'
@@ -37,7 +38,7 @@ function decoratorPath(decorator: Decorator): string | undefined {
 }
 
 export function discoverNest(project: Project, symbolHashes: Record<string, string>): Entry[] {
-  const sources = project.getSourceFiles().filter(source => !source.isDeclarationFile())
+  const sources = serverSources(project)
   const everywhere: RouteNote[] = []
   let globalPrefix = ''
   for (const source of sources) {

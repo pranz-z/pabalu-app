@@ -40,6 +40,8 @@ Further tests cover: a hook order that differs from the `addHook` order, a `fast
 
 One change outside the readers: with Koa, `ctx.body = …` and `ctx.state.x = …` assignments no longer make the reference sweep link every `.body` or `.x` read in the project to them (a Koa handler sets `ctx.body` on nearly every route, so each route would otherwise be flagged for every other route's data access).
 
+Update 2026-12-22: both readers have now been run on a real app each, and autoloaded plugins take their folder's prefix. See [real-apps-validation.md](real-apps-validation.md).
+
 ## Not validated
 
 No real Fastify or Koa application was scanned: the measured results above are fixtures and the seven recorded projects only. The fixtures were written by the same person who wrote the reader, so they show that the reader does what it is documented to do, not how often real apps use patterns it doesn't read.
