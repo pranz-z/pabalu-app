@@ -10,6 +10,7 @@ import { readFlutter } from './flutter/index.js'
 import { readSwift } from './swift/index.js'
 import { discoverScreens } from './reactnative/index.js'
 import { discoverServerRoutes } from './server/index.js'
+import type { FastifyInstances } from './server/fastify.js'
 import { compiler, location } from './project/compiler.js'
 import { discover, sourceExtension } from './project/files.js'
 import { readInfrastructure } from './infrastructure/index.js'
@@ -224,7 +225,8 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
     entries.push(...screens.entries)
     pages.push(...screens.pages)
   }
-  entries.push(...discoverServerRoutes(project, enabled, symbolHashes))
+  const fastify: FastifyInstances = { parameters: new Set(), decorators: new Map() }
+  entries.push(...discoverServerRoutes(project, enabled, symbolHashes, fastify))
   const flutter = enabled.has('flutter') ? await readFlutter(files, diagnostics) : undefined
   if (flutter) {
     models.push(...flutter.models.filter(model => !models.some(item => item.name === model.name)))
@@ -246,6 +248,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   if (typeorm) analysis.typeorm = typeorm
   if (sequelize) analysis.sequelize = sequelize
   if (querybuilder) analysis.querybuilder = querybuilder
+  if (enabled.has('fastify')) analysis.fastify = fastify
   analysis.mobile = mobile
   const sweep = createSweep(project, generated, !!mongo, sqlDialects.length > 0, !!typeorm, sequelize, !!querybuilder, enabled.has('koa'))
   const sourceHashes = new Map<string, string>()

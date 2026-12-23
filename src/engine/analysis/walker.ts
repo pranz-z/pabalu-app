@@ -44,6 +44,8 @@ export interface Context {
   sql?: Partial<Record<'mysql' | 'sqlite', import('../sqlmigrations/index.js').SqlCatalog>>
   /** Knex and Kysely tables, read from migrations and Kysely's `DB` type. */
   querybuilder?: import('../querybuilder/schema.js').QueryCatalog
+  /** The parameters that stand for a Fastify server, and what is decorated on it. */
+  fastify?: import('../server/fastify.js').FastifyInstances
 }
 
 function globalAlias(node: Node, seen = new Set<Node>()): boolean {

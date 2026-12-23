@@ -14,6 +14,7 @@ import { mongoModule } from '../project/stack.js'
 import { annotatedClient, exportedFactory, importedFactory } from '../project/supabase.js'
 import type { Walker } from './walker.js'
 import { joinValues } from './join.js'
+import { fastifyInstance } from './decorators.js'
 import { capabilities, clone, empty, properties, settle, shape, unknown, type Frame, type Value } from './values.js'
 
 export const errorBuiltins = new Set(['Error','AggregateError','EvalError','RangeError','ReferenceError','SyntaxError','TypeError','URIError','SuppressedError'])
@@ -143,6 +144,7 @@ export function resolveDeclaration(walk: Walker, node: Node, frame: Frame): Fram
 }
 
 export function parameterValue(walk: Walker, node: Node): Value {
+  if (walk.context.fastify?.parameters.has(node)) return fastifyInstance
   if (annotatedTransaction(node, walk.context.generated)) return { kind: 'client' }
   if (walk.context.usesSupabase && annotatedClient(node)) return { kind: 'supabase', ref: { at: 'client' } }
   return { kind: 'typed', node }
