@@ -20,8 +20,11 @@ interface Mount { parent: Handle; call: CallExpression; prefix: string | null; f
 interface Handle { key: Node; plugin: boolean; routes: Route[]; hooks: Hook[]; after: Node[]; leaks: RouteNote[]; mounts: Mount[] }
 type Function = NonNullable<ReturnType<typeof functionNode>>
 
+/** What `fastify.decorate(name, value)` puts on the server, and the parameters that stand for the server in plugins. */
+export interface FastifyInstances { parameters: Set<Node>; decorators: Map<string, Node> }
+
 /** Fastify servers and the plugins registered on them: routes, hooks and prefixes, with what can't be read flagged. */
-export function discoverFastify(project: Project, symbolHashes: Record<string, string>): Entry[] {
+export function discoverFastify(project: Project, symbolHashes: Record<string, string>, instances?: FastifyInstances): Entry[] {
   const handles = new Map<Node, Handle>()
   const make = (key: Node, plugin: boolean) => {
     const found = handles.get(key)
@@ -69,15 +72,15 @@ export function discoverFastify(project: Project, symbolHashes: Record<string, s
     })
     return found
   })
-  const pluginOf = (argument: Node): { fn: Function; fp: boolean } | undefined => {
-    const value = unwrap(argument)
-    if (Node.isCallExpression(value) && originOf(value.getExpression())?.module === 'fastify-plugin' && value.getArguments()[0]) {
-      const inner = functionOf(value.getArguments()[0])
-      return inner ? { fn: inner, fp: true } : undefined
+  // `fp(plugin)` may be where the plugin is registered, or what its file exports.
+  const pluginOf = resolver<{ fn: Function; fp: boolean }>(node => {
+    if (Node.isCallExpression(node) && originOf(node.getExpression())?.module === 'fastify-plugin' && node.getArguments()[0]) {
+      const inner = functionOf(node.getArguments()[0])
+      return inner && { fn: inner, fp: true }
     }
-    const fn = functionOf(value)
-    return fn ? { fn, fp: false } : undefined
-  }
+    const fn = functionNode(node)
+    return fn && { fn, fp: false }
+  })
   const registered = new Set<CallExpression>()
   /** What `@fastify/autoload` registers from its folder, each file under the prefix its folder gives it. */
   function autoload(parent: Handle, call: CallExpression, plan: Plan) {
@@ -121,6 +124,9 @@ export function discoverFastify(project: Project, symbolHashes: Record<string, s
     }
     if (!changed) break
   }
+
+  if (instances) decorations(calls, node => !!handleOf(receiver(node)), instances)
+  for (const handle of handles.values()) if (handle.plugin) instances?.parameters.add(handle.key)
 
   // Routes and hooks, in source order within each file.
   for (const call of calls) {
@@ -205,6 +211,27 @@ export function discoverFastify(project: Project, symbolHashes: Record<string, s
     }
   }
   return entries
+}
+
+/** Decorators by name. A name given twice may mean either value, depending on the plugin, so it is left out. */
+function decorations(calls: CallExpression[], isInstance: (node: Node) => boolean, { decorators }: FastifyInstances) {
+  const seen = new Set<string>()
+  for (const call of calls) {
+    const callee = call.getExpression()
+    if (!Node.isPropertyAccessExpression(callee) || callee.getName() !== 'decorate' || !isInstance(callee.getExpression())) continue
+    const [key, value] = call.getArguments()
+    const name = key && staticString(key)
+    if (name === undefined) continue
+    if (seen.has(name)) decorators.delete(name)
+    else if (value && !Node.isSpreadElement(value) && !accessors(value)) decorators.set(name, value)
+    seen.add(name)
+  }
+}
+
+/** `decorate('user', { getter() {…} })` runs a function on each read instead of giving the object. */
+function accessors(node: Node) {
+  const value = unwrap(node)
+  return Node.isObjectLiteralExpression(value) && !!(value.getProperty('getter') ?? value.getProperty('setter'))
 }
 
 /** The `prefix` a `register` call's options give: '' for none, null when it isn't a literal. */

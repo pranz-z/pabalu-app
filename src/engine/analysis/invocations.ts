@@ -19,6 +19,7 @@ import { factoryExport } from '../project/supabase.js'
 import { newClient, sendArguments, sendValue, supabaseCall, supabaseMember } from './supabase.js'
 import { firestoreFunction, firestoreMember, firestoreMethod, isStore } from '../firestore/calls.js'
 import { executeMongo, isMongo, modelValue, mongoConstruct, mongoFunction, mongoMember, mongoMethod, mongooseMember } from '../mongodb/calls.js'
+import { decorator, fastifyInstance, makesInstance } from './decorators.js'
 import { alternatives, capabilities, clone, data, dataOnly, empty, external, opaque, primitive, promise, properties, settle, shape, truth, unknown, type Frame, type Value } from './values.js'
 
 const terminators = new Set(['redirect','permanentRedirect','notFound','forbidden','unauthorized'])
@@ -139,7 +140,9 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
         return [settle(frame, { kind:'cache', name:key })]
       }
       break
-    case 'external':
+    case 'external': {
+      const decorated = decorator(walk, receiver, key, frame)
+      if (decorated) return decorated
       if (receiver.auth?.key === 'handlers' && /^(?:GET|POST)$/.test(key)) return [settle(frame, { ...receiver, name:key })]
       if (receiver.auth?.key === '*' && authKeys.has(key)) {
         return [settle(frame, { ...receiver, name:key, auth: { key, config: receiver.auth.config } })]
@@ -149,6 +152,7 @@ export function member(walk: Walker, receiver: Value, key: string | undefined, s
       // `admin.firestore()` reads the same through the default import as through a namespace import.
       if (walk.context.firestore && receiver.module === 'firebase-admin' && receiver.name === 'default') return [settle(frame, { ...receiver, name:key })]
       break
+    }
   }
   return [settle(frame, { kind:'method', receiver, name:key })]
 }
@@ -535,7 +539,7 @@ function externalCall(walk: Walker, target: Value, args: Value[], site: AstNode,
   }
   const call = describe(() => externalDetail(site, target, args, risk))
   walk.flow.step(site, 'external', site.getText().slice(0,180), frame, { call })
-  const value = risk ? { kind:'external' as const, risk:true } : dataResult(target,site)
+  const value = risk ? { kind:'external' as const, risk:true } : makesInstance(target) ? fastifyInstance : dataResult(target,site)
   return [
     settle(frame,value),
     ...(frame.capture ? [walk.stop(site,clone(frame),'Call may throw',call)] : []),

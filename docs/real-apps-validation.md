@@ -55,9 +55,18 @@ Outline runs about 15 middleware before a route. In 0.33.1 they used up the limi
 
 No feature lost a read or a write. The first 50 distinct write locations were compared with Outline's source, and each is a create, save, update or destroy on the model shown. Rallly and fastify/demo show the same reads and writes as before.
 
+## Fastify decorators
+
+fastify/demo keeps its Knex client and repositories on the server (`fastify.decorate('usersRepository', repo)`). These are now followed from the routes, through the repository, to the Knex query. 12 of the 14 routes now show the queries they run, each flagged because the tables are unknown (see below). No flag was lost.
+
+Two silent gaps turned up on the way and are fixed:
+
+- A call on a decorator Pabalu can't read (`fastify.pg.query(…)`) had no flag. It is now an unknown.
+- A plugin exported as `export default fp(…)` and registered by its imported name was not recognised, so its hooks were missed without a flag.
+
 ## Still missing
 
-- **fastify/demo has no reads or writes.** Its repositories are reached through decorators (`fastify.usersRepository`), and its tables are in `.sql` files run by Postgrator, neither of which is read with Knex. All 14 routes carry a flag.
+- **fastify/demo has no reads or writes.** Its tables are in `.sql` files run by Postgrator, which are not read with Knex. All 14 routes carry a flag.
 - **Rallly shows no writes.** Its mutations run through the `effect` library, which is not followed. They are flagged.
 - **Outline is still partial.** After the fix below, 250 of 269 features show reads and 49 show writes. Every feature still reaches the analysis limit somewhere (`scan.limit`), and writes through the project's own methods such as `createWithCtx` are flagged, not named.
 - Outline's plugin routes are registered at run time, so their prefix is unknown and flagged.
