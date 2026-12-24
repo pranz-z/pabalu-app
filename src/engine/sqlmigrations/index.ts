@@ -4,11 +4,15 @@ import { readQuery } from './effects.js'
 import { keyOf, replay, type Database } from './schema.js'
 import type { Dialect } from './sql.js'
 import type { QueryEffects } from '../supabase/effects.js'
+import { downMigration } from '../supabase/files.js'
 
 export type { Dialect } from './sql.js'
 
 export interface SqlCatalog {
   dialect: Dialect
+  tables: Database['tables']
+  foreignKeys: Database['foreignKeys']
+  label(key: string): string
   models: Model[]
   relations: Relation[]
   schemaFiles: string[]
@@ -29,7 +33,7 @@ const byName = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
 
 /** The migration files each dialect reads. With one dialect in the project it takes every file; with two, a file must name its database. */
 export function migrationsFor(files: ReadonlyMap<string, string>, dialect: Dialect, both: boolean): string[] {
-  return [...files.keys()].filter(file => sqlMigration.test(file) && !owned.test(file) && (files.get(file)?.length ?? 0) < tooLarge && (!both || (dialect === 'mysql' ? mysqlPath : sqlitePath).test(file))).sort(byName)
+  return [...files.keys()].filter(file => sqlMigration.test(file) && !owned.test(file) && !downMigration.test(file) && (files.get(file)?.length ?? 0) < tooLarge && (!both || (dialect === 'mysql' ? mysqlPath : sqlitePath).test(file))).sort(byName)
 }
 
 export function readSql(dialect: Dialect, files: ReadonlyMap<string, string>, order: string[], diagnostics: Diagnostic[], taken: ReadonlySet<string>): SqlCatalog {
@@ -40,7 +44,7 @@ export function readSql(dialect: Dialect, files: ReadonlyMap<string, string>, or
     return name
   }
   const { models, relations, symbolHashes } = describe(db, label)
-  return { dialect, models, relations, schemaFiles: order, symbolHashes, query: (sql, site) => readQuery(db, label, sql, site) }
+  return { dialect, tables: db.tables, foreignKeys: db.foreignKeys, label, models, relations, schemaFiles: order, symbolHashes, query: (sql, site) => readQuery(db, label, sql, site) }
 }
 
 function describe(db: Database, label: (key: string) => string) {

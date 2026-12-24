@@ -211,11 +211,11 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
   const sequelize = enabled.has('sequelize') ? readSequelize(project, diagnostics, new Set(models.map(model => model.name))) : undefined
   if (sequelize) models.push(...sequelize.models)
   const queryLibraries = new Set((['knex', 'kysely'] as const).filter(id => enabled.has(id)))
-  const querybuilder = queryLibraries.size ? readQuerySchema(project, diagnostics, new Set(models.map(model => model.name)), queryLibraries) : undefined
+  const querybuilder = queryLibraries.size ? readQuerySchema(project, diagnostics, new Set(models.map(model => model.name)), queryLibraries, sqlRead) : undefined
   if (querybuilder) models.push(...querybuilder.models)
   const laravel = enabled.has('laravel') ? scanLaravel(files, diagnostics, new Set(models.map(model => model.name))) : undefined
   const declaredRelations = [...prisma.declaredRelations, ...supabase.relations, ...(postgres?.relations ?? []), ...(drizzle?.relations ?? []), ...(firestore?.relations ?? []), ...(mongo?.relations ?? []), ...sqlRead.flatMap(item => item.relations), ...(typeorm?.relations ?? []), ...(sequelize?.relations ?? []), ...(querybuilder?.relations ?? [])]
-  const schemaFiles = [...prisma.schemaFiles, ...supabase.schemaFiles, ...(postgres?.schemaFiles ?? []), ...(drizzle?.schemaFiles ?? []), ...(firestore?.schemaFiles ?? []), ...sqlRead.flatMap(item => item.schemaFiles), ...(typeorm?.schemaFiles ?? []), ...(sequelize?.schemaFiles ?? []), ...(querybuilder?.schemaFiles ?? [])]
+  const schemaFiles = [...prisma.schemaFiles, ...supabase.schemaFiles, ...(postgres?.schemaFiles ?? []), ...(drizzle?.schemaFiles ?? []), ...(firestore?.schemaFiles ?? []), ...sqlRead.flatMap(item => item.schemaFiles), ...(typeorm?.schemaFiles ?? []), ...(sequelize?.schemaFiles ?? []), ...(querybuilder?.schemaFiles.filter(file => !sqlRead.some(read => read.schemaFiles.includes(file))) ?? [])]
   const schemaHashes = { ...prisma.symbolHashes, ...supabase.symbolHashes, ...postgres?.symbolHashes, ...drizzle?.symbolHashes, ...firestore?.symbolHashes, ...mongo?.symbolHashes, ...Object.assign({}, ...sqlRead.map(item => item.symbolHashes)), ...typeorm?.symbolHashes, ...sequelize?.symbolHashes, ...querybuilder?.symbolHashes }
   const { entries, pages, symbolHashes } = discoverEntries(project)
   const mobile = enabled.has('react-native') || enabled.has('expo')

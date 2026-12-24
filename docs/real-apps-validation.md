@@ -64,9 +64,14 @@ Two silent gaps turned up on the way and are fixed:
 - A call on a decorator Pabalu can't read (`fastify.pg.query(…)`) had no flag. It is now an unknown.
 - A plugin exported as `export default fp(…)` and registered by its imported name was not recognised, so its hooks were missed without a flag.
 
+## Knex with `.sql` migrations
+
+fastify/demo keeps its tables in `.sql` files run by Postgrator. The MySQL reader replayed the `.undo.sql` files too, so every table was created and then dropped, and Knex did not use these tables at all. Down migrations (`*.undo.sql`, `*.down.sql`, `down.sql`) are now skipped, and Knex and Kysely use the tables read from `.sql` files.
+
+fastify/demo now shows its 5 tables, and 12 of its 14 routes show reads or writes. The other 2 are pages with no database work. Every route still carries its autoload flag. Down sections inside one file (`-- migrate:down`, `-- +goose Down`) are not skipped yet.
+
 ## Still missing
 
-- **fastify/demo has no reads or writes.** Its tables are in `.sql` files run by Postgrator, which are not read with Knex. All 14 routes carry a flag.
 - **Rallly shows no writes.** Its mutations run through the `effect` library, which is not followed. They are flagged.
 - **Outline is still partial.** After the fix below, 250 of 269 features show reads and 49 show writes. Every feature still reaches the analysis limit somewhere (`scan.limit`), and writes through the project's own methods such as `createWithCtx` are flagged, not named.
 - Outline's plugin routes are registered at run time, so their prefix is unknown and flagged.
