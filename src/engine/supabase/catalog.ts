@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Diagnostic, Location, Model, Relation } from '../../shared/index.js'
 import { text } from './ast.js'
-import { migrationFile, postgresMigration, schemaFile } from './files.js'
+import { downMigration, migrationFile, postgresMigration, schemaFile } from './files.js'
 import { effectsReader, platformTable, type Effects, type Operation, type QueryEffects } from './effects.js'
 import { replay, type Database } from './replay.js'
 import { loadParser } from './sql.js'
@@ -25,7 +25,7 @@ const keyOf = (table: string) => table.includes('.') ? table : 'public.' + table
 
 export async function readSupabase(files: ReadonlyMap<string, string>, diagnostics: Diagnostic[], taken: ReadonlySet<string> = new Set(), mode: 'supabase' | 'postgres' = 'supabase'): Promise<Catalog> {
   const byName = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
-  const migrations = [...files.keys()].filter(file => (mode === 'postgres' ? postgresMigration : migrationFile).test(file)).sort(byName)
+  const migrations = [...files.keys()].filter(file => (mode === 'postgres' ? postgresMigration : migrationFile).test(file) && !downMigration.test(file)).sort(byName)
   const schemas = mode === 'supabase' ? [...files.keys()].filter(file => schemaFile.test(file)).sort(byName) : []
   const schemaFiles = [...migrations, ...schemas]
 

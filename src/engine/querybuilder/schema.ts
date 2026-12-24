@@ -3,6 +3,7 @@ import { Node, SyntaxKind, type CallExpression, type Project, type SourceFile, t
 import type { Diagnostic, Model, Relation } from '../../shared/index.js'
 import { location } from '../project/compiler.js'
 import { definition, importSite, staticString, unwrap } from '../project/syntax.js'
+import type { SqlCatalog } from '../sqlmigrations/index.js'
 import type { Column, ForeignKey, Key, Table } from '../sqlmigrations/schema.js'
 import { queryFactory, type QueryLibrary } from './modules.js'
 
@@ -124,10 +125,21 @@ function splitReference(text: string): { table?: string; column: string } {
   return parts.length > 1 ? { table: parts[parts.length - 2], column: parts[parts.length - 1] } : { column: text }
 }
 
-export function readQuerySchema(project: Project, diagnostics: Diagnostic[], taken: ReadonlySet<string>, libraries: ReadonlySet<QueryLibrary>): QueryCatalog {
+export function readQuerySchema(project: Project, diagnostics: Diagnostic[], taken: ReadonlySet<string>, libraries: ReadonlySet<QueryLibrary>, sql: readonly SqlCatalog[] = []): QueryCatalog {
   const tables = new Map<string, Draft>()
   let foreignKeys: ForeignKey[] = []
   const files = new Set<string>()
+  // Tables from `.sql` migrations are already listed by their own reader: queries use them under the same names.
+  const listed = new Map<Draft, string>()
+  for (const catalog of sql) {
+    for (const source of catalog.tables.values()) {
+      const table: Draft = { ...source, library: [...libraries][0] }
+      tables.set(table.key, table)
+      listed.set(table, catalog.label(table.key))
+    }
+    foreignKeys.push(...catalog.foreignKeys.map(link => ({ ...link })))
+    for (const file of catalog.schemaFiles) files.add(file)
+  }
   const sources = project.getSourceFiles().filter(source => !source.isDeclarationFile() && !source.getFilePath().includes('/node_modules/')).sort(byPath)
 
   const unreadable = (node: Node, table?: Draft, message = "Pabalu can't read this schema change") => {
@@ -499,6 +511,8 @@ export function readQuerySchema(project: Project, diagnostics: Diagnostic[], tak
 
   const label = (key: string) => {
     const table = tables.get(key)
+    const known = table && listed.get(table)
+    if (known) return known
     let name = table?.name ?? key
     while (taken.has(name)) name = (table?.library ?? 'db') + '.' + name
     return name
@@ -506,6 +520,7 @@ export function readQuerySchema(project: Project, diagnostics: Diagnostic[], tak
   const models: Model[] = []
   const symbolHashes: Record<string, string> = Object.create(null)
   for (const table of tables.values()) {
+    if (listed.has(table)) continue
     const name = label(table.key)
     const links = foreignKeys.filter(link => link.from === table.key)
     const primary = new Set(table.keys.filter(key => key.primary).flatMap(key => key.columns.map(keyOf)))
@@ -527,7 +542,7 @@ export function readQuerySchema(project: Project, diagnostics: Diagnostic[], tak
     })
     symbolHashes[table.file + '#' + name] = digest([table.columns.map(column => [column.name, column.type, column.notNull, column.default]), links.map(link => [link.to, link.columns, link.onDelete, link.onUpdate])])
   }
-  const relations: Relation[] = foreignKeys.flatMap(link => tables.has(link.from) && tables.has(link.to) && link.columns.length
+  const relations: Relation[] = foreignKeys.flatMap(link => tables.has(link.from) && !listed.has(tables.get(link.from)!) && tables.has(link.to) && link.columns.length
     ? [{ file: link.file, line: link.line, from: label(link.from), field: link.columns[0], to: label(link.to) }] : [])
   return { tables, foreignKeys, label, models, relations, schemaFiles: [...files].sort(), symbolHashes, camelCase }
 }
