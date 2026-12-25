@@ -1,3 +1,4 @@
+import { fastifyInstance } from '../analysis/decorators.js'
 import { Node, type ClassDeclaration, type ParameterDeclaration } from 'ts-morph'
 import type { Entry } from '../entries/index.js'
 import type { Walker } from '../analysis/walker.js'
@@ -80,8 +81,8 @@ function trpc(walk: Walker, route: Extract<ServerRoute, { framework: 'trpc' }>, 
   }).flatMap(path => path.kind !== 'next' ? [path] : chain(walk, route.chain, path, 'trpc', undefined, path.value))
 }
 
-function call(walk: Walker, site: Node, value: Value, args: Value[], frame: Frame) {
-  return walk.dispatch(site, value, frame, (target, start) => walk.invoke(target, args, site, start, true))
+function call(walk: Walker, site: Node, value: Value, args: Value[], frame: Frame, receiver?: Value) {
+  return walk.dispatch(site, value, frame, (target, start) => walk.invoke(target, args, site, start, true, receiver))
 }
 
 function chain(walk: Walker, nodes: Node[], frame: Frame, kind: 'express' | 'fastify' | 'koa' | 'trpc', params?: ReadonlySet<Node>, ctx?: Value): Frame[] {
@@ -97,7 +98,8 @@ function chain(walk: Walker, nodes: Node[], frame: Frame, kind: 'express' | 'fas
     for (const start of current) {
       for (const path of walk.eval(node, start)) {
         if (path.kind !== 'next') { ended.push(path); continue }
-        for (const done of call(walk, node, path.value, argsOf(node), path)) (done.kind === 'next' ? next : ended).push(done)
+        // Fastify runs hooks and handlers with the server as `this`.
+        for (const done of call(walk, node, path.value, argsOf(node), path, kind === 'fastify' ? fastifyInstance : undefined)) (done.kind === 'next' ? next : ended).push(done)
       }
     }
     current = walk.merge(node, next)

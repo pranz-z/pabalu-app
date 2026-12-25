@@ -111,3 +111,19 @@ test('a hook added by an exported fastify-plugin plugin is not missed', async ()
   }))
   expect(result['GET /a'].unknowns).toEqual(['fastify.route'])
 })
+
+test('a handler written as a function reads decorators through this', async () => {
+  const result = summary(await scan({
+    ...base,
+    'app.ts': app(),
+    'users.ts': [
+      'async function list() { return this.prisma.user.findMany() }',
+      'export default async function (fastify) {',
+      "  fastify.get('/', list)",
+      "  fastify.post('/', async function (request) { return this.prisma.user.create({ data: { email: request.body.email } }) })",
+      '}',
+    ].join('\n'),
+  }))
+  expect(result['GET /users']).toMatchObject({ reads: ['User'], writes: [], unknowns: [] })
+  expect(result['POST /users']).toMatchObject({ writes: ['User.create'], unknowns: [] })
+})
