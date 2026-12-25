@@ -4,7 +4,7 @@ import { readQuery } from './effects.js'
 import { keyOf, replay, type Database } from './schema.js'
 import type { Dialect } from './sql.js'
 import type { QueryEffects } from '../supabase/effects.js'
-import { downMigration } from '../supabase/files.js'
+import { downMigration, upSections } from '../supabase/files.js'
 
 export type { Dialect } from './sql.js'
 
@@ -37,7 +37,7 @@ export function migrationsFor(files: ReadonlyMap<string, string>, dialect: Diale
 }
 
 export function readSql(dialect: Dialect, files: ReadonlyMap<string, string>, order: string[], diagnostics: Diagnostic[], taken: ReadonlySet<string>): SqlCatalog {
-  const db = replay(dialect, files, order, diagnostics)
+  const db = replay(dialect, upSections(files, order), order, diagnostics)
   const label = (key: string) => {
     let name = db.tables.get(key)?.name ?? key
     while (taken.has(name)) name = dialect + '.' + name
