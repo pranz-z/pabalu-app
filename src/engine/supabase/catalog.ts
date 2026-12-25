@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Diagnostic, Location, Model, Relation } from '../../shared/index.js'
 import { text } from './ast.js'
-import { downMigration, migrationFile, postgresMigration, schemaFile } from './files.js'
+import { downMigration, migrationFile, postgresMigration, schemaFile, upSections } from './files.js'
 import { effectsReader, platformTable, type Effects, type Operation, type QueryEffects } from './effects.js'
 import { replay, type Database } from './replay.js'
 import { loadParser } from './sql.js'
@@ -59,7 +59,7 @@ export async function readSupabase(files: ReadonlyMap<string, string>, diagnosti
   }
 
   const order = [...migrations.map(file => ({ file, declarative: false })), ...schemas.map(file => ({ file, declarative: true }))]
-  const db = replay(parser, files, order, diagnostics)
+  const db = replay(parser, upSections(files, schemaFiles), order, diagnostics)
   const { models, relations, symbolHashes } = describe(db, label)
   const reader = effectsReader(parser, db, label)
   const site = { file: schemaFiles[0], line: 1 }

@@ -68,7 +68,7 @@ Two silent gaps turned up on the way and are fixed:
 
 fastify/demo keeps its tables in `.sql` files run by Postgrator. The MySQL reader replayed the `.undo.sql` files too, so every table was created and then dropped, and Knex did not use these tables at all. Down migrations (`*.undo.sql`, `*.down.sql`, `down.sql`) are now skipped, and Knex and Kysely use the tables read from `.sql` files.
 
-fastify/demo now shows its 5 tables, and 12 of its 14 routes show reads or writes. The other 2 are pages with no database work. Every route still carries its autoload flag. Down sections inside one file (`-- migrate:down`, `-- +goose Down`) are not skipped yet.
+fastify/demo now shows its 5 tables, and 12 of its 14 routes show reads or writes. The other 2 are pages with no database work. Every route still carries its autoload flag. Down sections inside one file (`-- migrate:down`, `-- +goose Down`, `-- +migrate Down`, `-- Down Migration`) are skipped too.
 
 ## Still missing
 

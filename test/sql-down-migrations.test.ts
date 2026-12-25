@@ -30,3 +30,13 @@ test('down migrations do not empty a Postgres schema', async () => {
   })
   expect(facts.models.map(model => model.name)).toEqual(['users'])
 })
+
+test('down sections inside one file are not replayed', async () => {
+  const facts = await scan({
+    'package.json': JSON.stringify({ dependencies: { pg: '8' } }),
+    'db/migrations/001_users.sql': '-- migrate:up\nCREATE TABLE users (id serial PRIMARY KEY);\n\n-- migrate:down\nDROP TABLE users;\n',
+    'db/migrations/002_tasks.sql': '-- +goose Up\nCREATE TABLE tasks (id serial PRIMARY KEY);\n-- +goose Down\nDROP TABLE tasks;\n',
+    'db/migrations/003_tags.sql': '-- Up Migration\nCREATE TABLE tags (id serial PRIMARY KEY);\n-- Down Migration\nDROP TABLE tags;\n',
+  })
+  expect(facts.models.map(model => model.name).sort()).toEqual(['tags', 'tasks', 'users'])
+})
