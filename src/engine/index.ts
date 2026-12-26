@@ -225,7 +225,7 @@ async function analyze(files: Map<string, string>, diagnostics: ProjectFacts['di
     entries.push(...screens.entries)
     pages.push(...screens.pages)
   }
-  const fastify: FastifyInstances = { parameters: new Set(), decorators: new Map() }
+  const fastify: FastifyInstances = { parameters: new Set(), decorators: new Map(), requests: new Map() }
   entries.push(...discoverServerRoutes(project, enabled, symbolHashes, fastify))
   const flutter = enabled.has('flutter') ? await readFlutter(files, diagnostics) : undefined
   if (flutter) {

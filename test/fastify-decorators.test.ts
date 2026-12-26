@@ -127,3 +127,12 @@ test('a handler written as a function reads decorators through this', async () =
   expect(result['GET /users']).toMatchObject({ reads: ['User'], writes: [], unknowns: [] })
   expect(result['POST /users']).toMatchObject({ writes: ['User.create'], unknowns: [] })
 })
+
+test('a function put on the request with decorateRequest is followed', async () => {
+  const result = summary(await scan({
+    ...base,
+    'app.ts': app("app.decorateRequest('findUsers', async function () { return this.server.prisma.user.findMany() })"),
+    'users.ts': "export default async function (fastify) { fastify.get('/', async (request) => request.findUsers()) }\n",
+  }))
+  expect(result['GET /users']).toMatchObject({ reads: ['User'], writes: [], unknowns: [] })
+})

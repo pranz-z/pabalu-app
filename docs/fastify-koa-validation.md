@@ -48,7 +48,7 @@ No real Fastify or Koa application was scanned: the measured results above are f
 
 ## Limits
 
-- `fastify.decorate('prisma', …)` is followed when the project gives the name once, also as `this.prisma` in a handler or hook. A name given twice, one set by a package (`fastify.pg`) and `decorateRequest` or `decorateReply` are not followed: calls on a server decorator Pabalu can't read are unknowns. So is `request.user` set by a package.
+- `fastify.decorate('prisma', …)` is followed when the project gives the name once, also as `this.prisma` in a handler or hook. A function given to `decorateRequest` is followed when called on the request. A name given twice, one set by a package (`fastify.pg`) and `decorateReply` are not followed: calls on a server decorator Pabalu can't read are unknowns. So is `request.user` set by a package.
 - Koa: `router.register`, `router.route(name)`, `koa-compose`, `koa-combine-routers` and routers passed to a helper function are not read. `ctx.state` values set by code outside the chain are unknown.
 - Hooks added after a route are flagged, not applied, because Pabalu can't tell whether Fastify runs them for that route.
 - Hono, Hapi and other servers are not read.
