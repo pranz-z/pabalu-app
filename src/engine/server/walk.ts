@@ -92,6 +92,14 @@ function chain(walk: Walker, nodes: Node[], frame: Frame, kind: 'express' | 'fas
     kind === 'fastify' ? [req, unknown, external('fastify', 'done')] :
     params?.has(node) ? [data, req, external('koa', 'next')] : [req, external('koa', 'next')]
   let current = [frame]
+  // `decorateRequest('name', fn)`: a method of every request, run with the request as `this`.
+  if (kind === 'fastify' && req.kind === 'object') for (const [name, node] of walk.context.fastify?.requests ?? []) {
+    if (req.props.has(name)) continue
+    current = current.flatMap(start => walk.eval(node, start).map(path => {
+      if (path.kind === 'next' && path.value.kind === 'fn') req.props.set(name, path.value)
+      return path
+    })).filter(path => { if (path.kind !== 'next') ended.push(path); return path.kind === 'next' })
+  }
   for (const [i, node] of nodes.entries()) {
     walk.allow(i === nodes.length - 1 ? handlerSteps : middlewareSteps)
     const next: Frame[] = []
