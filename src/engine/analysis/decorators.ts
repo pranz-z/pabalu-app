@@ -4,6 +4,21 @@ import { alternatives, settle, unknown, type Frame, type Value } from './values.
 /** A Fastify server, or the instance a plugin is given. */
 export const fastifyInstance: Value = { kind: 'external', module: 'fastify', name: 'instance' }
 
+/** The reply of a route, in projects that decorate it. */
+export const fastifyReply: Value = { kind: 'external', module: 'fastify', name: 'reply' }
+
+export const isReply = (value: Value) => value.kind === 'external' && value.module === 'fastify' && value.name === 'reply'
+
+/** A function given to `decorateReply`, run with the reply as `this`. Undefined for anything else on the reply. */
+export function replyDecorator(walk: Walker, receiver: Value, key: string, frame: Frame): Frame[] | undefined {
+  const node = walk.context.fastify?.replies.get(key)
+  return node && walk.eval(node, { ...frame, receiver: undefined }).map(path => {
+    const done = { ...path, receiver: frame.receiver }
+    if (done.kind === 'next') done.value = done.value.kind === 'fn' ? { ...done.value, receiver } : unknown
+    return done
+  })
+}
+
 /** Fastify's own members, and `httpErrors` from `@fastify/sensible`: none of them reaches data. Anything else is a decorator. */
 const own = new Set(['get', 'head', 'post', 'put', 'patch', 'delete', 'options', 'trace', 'all', 'route', 'register', 'decorate', 'decorateRequest', 'decorateReply',
   'hasDecorator', 'hasRequestDecorator', 'hasReplyDecorator', 'addHook', 'addSchema', 'getSchema', 'getSchemas', 'setErrorHandler', 'setNotFoundHandler',
