@@ -19,7 +19,7 @@ import { factoryExport } from '../project/supabase.js'
 import { newClient, sendArguments, sendValue, supabaseCall, supabaseMember } from './supabase.js'
 import { firestoreFunction, firestoreMember, firestoreMethod, isStore } from '../firestore/calls.js'
 import { executeMongo, isMongo, modelValue, mongoConstruct, mongoFunction, mongoMember, mongoMethod, mongooseMember } from '../mongodb/calls.js'
-import { decorator, fastifyInstance, makesInstance } from './decorators.js'
+import { decorator, fastifyInstance, isReply, makesInstance, replyDecorator } from './decorators.js'
 import { alternatives, capabilities, clone, data, dataOnly, empty, external, opaque, primitive, promise, properties, settle, shape, truth, unknown, type Frame, type Value } from './values.js'
 
 const terminators = new Set(['redirect','permanentRedirect','notFound','forbidden','unauthorized'])
@@ -28,6 +28,8 @@ const arrayMutators = new Set(['push','unshift','splice','fill'])
 const authKeys = new Set(['auth','signIn','signOut','handlers'])
 
 export function member(walk: Walker, receiver: Value, key: string | undefined, site: AstNode, frame: Frame, read = true): Frame[] {
+  // The reply's own members (`send`, `code`) reach no data.
+  if (isReply(receiver)) return replyDecorator(walk, receiver, key as string, frame) ?? [settle(frame, { kind: 'external', module: 'fastify', name: 'reply.' + key })]
   if (isStore(receiver)) return firestoreMember(walk, receiver, key, site, frame)
   if (receiver.kind === 'typeorm') {
     const found = typeormMember(walk, receiver, key as string, site, frame)

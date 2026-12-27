@@ -136,3 +136,12 @@ test('a function put on the request with decorateRequest is followed', async () 
   }))
   expect(result['GET /users']).toMatchObject({ reads: ['User'], writes: [], unknowns: [] })
 })
+
+test('a function put on the reply with decorateReply is followed', async () => {
+  const result = summary(await scan({
+    ...base,
+    'app.ts': app("app.decorateReply('sendUsers', async function () { const users = await app.prisma.user.findMany(); return this.send(users) })"),
+    'users.ts': "export default async function (fastify) { fastify.get('/', async (request, reply) => reply.sendUsers()) }\n",
+  }))
+  expect(result['GET /users']).toMatchObject({ reads: ['User'], writes: [], unknowns: [] })
+})

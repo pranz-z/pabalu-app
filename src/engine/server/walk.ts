@@ -1,4 +1,4 @@
-import { fastifyInstance } from '../analysis/decorators.js'
+import { fastifyInstance, fastifyReply } from '../analysis/decorators.js'
 import { Node, type ClassDeclaration, type ParameterDeclaration } from 'ts-morph'
 import type { Entry } from '../entries/index.js'
 import type { Walker } from '../analysis/walker.js'
@@ -89,7 +89,7 @@ function chain(walk: Walker, nodes: Node[], frame: Frame, kind: 'express' | 'fas
   const ended: Frame[] = []
   const req = kind === 'express' ? request() : framework(kind, ctx)
   const argsOf = (node: Node): Value[] => kind === 'express' ? [req, unknown, expressNext] : kind === 'trpc' ? [req] :
-    kind === 'fastify' ? [req, unknown, external('fastify', 'done')] :
+    kind === 'fastify' ? [req, walk.context.fastify?.replies.size ? fastifyReply : unknown, external('fastify', 'done')] :
     params?.has(node) ? [data, req, external('koa', 'next')] : [req, external('koa', 'next')]
   let current = [frame]
   // `decorateRequest('name', fn)`: a method of every request, run with the request as `this`.

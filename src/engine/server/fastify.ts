@@ -21,7 +21,7 @@ interface Handle { key: Node; plugin: boolean; routes: Route[]; hooks: Hook[]; a
 type Function = NonNullable<ReturnType<typeof functionNode>>
 
 /** What `fastify.decorate(name, value)` puts on the server, and the parameters that stand for the server in plugins. */
-export interface FastifyInstances { parameters: Set<Node>; decorators: Map<string, Node>; requests: Map<string, Node> }
+export interface FastifyInstances { parameters: Set<Node>; decorators: Map<string, Node>; requests: Map<string, Node>; replies: Map<string, Node> }
 
 /** Fastify servers and the plugins registered on them: routes, hooks and prefixes, with what can't be read flagged. */
 export function discoverFastify(project: Project, symbolHashes: Record<string, string>, instances?: FastifyInstances): Entry[] {
@@ -214,21 +214,23 @@ export function discoverFastify(project: Project, symbolHashes: Record<string, s
 }
 
 /** Decorators by name. A name given twice may mean either value, depending on the plugin, so it is left out. */
-function decorations(calls: CallExpression[], isInstance: (node: Node) => boolean, { decorators, requests }: FastifyInstances) {
+function decorations(calls: CallExpression[], isInstance: (node: Node) => boolean, { decorators, requests, replies }: FastifyInstances) {
   const seen = new Set<string>()
   const onRequest = new Set<string>()
+  const onReply = new Set<string>()
   for (const call of calls) {
     const callee = call.getExpression()
     if (!Node.isPropertyAccessExpression(callee) || !isInstance(callee.getExpression())) continue
-    if (callee.getName() === 'decorateRequest') {
+    if (callee.getName() === 'decorateRequest' || callee.getName() === 'decorateReply') {
+      const [methods, given] = callee.getName() === 'decorateRequest' ? [requests, onRequest] : [replies, onReply]
       const [key, value] = call.getArguments()
       const name = key && staticString(key)
       if (name === undefined) continue
       // Only functions: anything else would have to run at start-up, or is filled in by a hook.
       const written = value && !Node.isSpreadElement(value) ? unwrap(value) : undefined
-      if (onRequest.has(name)) requests.delete(name)
-      else if (written && (functionNode(written) || Node.isIdentifier(written))) requests.set(name, written)
-      onRequest.add(name)
+      if (given.has(name)) methods.delete(name)
+      else if (written && (functionNode(written) || Node.isIdentifier(written))) methods.set(name, written)
+      given.add(name)
     }
     if (callee.getName() !== 'decorate') continue
     const [key, value] = call.getArguments()
