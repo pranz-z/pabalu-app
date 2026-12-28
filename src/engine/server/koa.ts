@@ -6,7 +6,7 @@ import { objectOf, originOf, resolver, serverSources } from './resolve.js'
 import type { Entry } from '../entries/index.js'
 
 const verbs = new Set(['get', 'post', 'put', 'patch', 'delete', 'del', 'all', 'head', 'options'])
-const chained = new Set([...verbs, 'use', 'prefix', 'param', 'allowedMethods'])
+const chained = new Set([...verbs, 'use', 'prefix', 'param', 'allowedMethods', 'register'])
 const cause = 'koa.route' as const
 
 interface Route { kind: 'route'; method: string; path?: string; call: CallExpression; handlers: Node[]; notes: RouteNote[] }
@@ -112,6 +112,22 @@ export function discoverKoa(project: Project, symbolHashes: Record<string, strin
         }
         const items = rest.flatMap(flatten).filter(item => !allowedMethods(item)).map(item => ({ node: item, handle: Node.isSpreadElement(item) ? undefined : routerOf(item) }))
         handle.items.push({ kind: 'use', path, call: node, items })
+        return
+      }
+      // `router.register('/path', ['GET', 'POST'], handlers)`.
+      if (method === 'register') {
+        if (!handle.router || args.length < 3) return
+        const [pathNode, methodsNode] = args
+        const list = unwrap(methodsNode)
+        const names = Node.isArrayLiteralExpression(list) ? list.getElements().map(item => staticString(item)) : undefined
+        const handlers = flatten(args[2])
+        const notes: RouteNote[] = []
+        const path = staticString(pathNode)
+        if (path === undefined) notes.push({ node: pathNode, cause, reason: 'Route path Pabalu can\'t read' })
+        const read = !!names && names.every(name => name !== undefined)
+        if (!read) notes.push({ node: methodsNode, cause, reason: 'Route method Pabalu can\'t read' })
+        for (const item of handlers) if (Node.isSpreadElement(item)) notes.push({ node: item, cause, reason: 'Spread handlers Pabalu can\'t list' })
+        for (const name of read ? names : ['ALL']) handle.items.push({ kind: 'route', method: name!.toUpperCase(), path, call: node, handlers: handlers.filter(item => !Node.isSpreadElement(item)), notes })
         return
       }
       if (!handle.router || !verbs.has(method) || args.length < 2) return
