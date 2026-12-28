@@ -126,3 +126,20 @@ test('a default-exported object is built once, however often it is imported', as
   })
   expect(summary(facts)['GET /users']).toMatchObject({ reads: ['User'], unknowns: [] })
 })
+
+test('router.register adds one route per method', async () => {
+  const result = summary(await scan({
+    'package.json': manifest(), ...base,
+    'app.ts': [
+      "import Koa from 'koa'",
+      "import Router from '@koa/router'",
+      "import { prisma } from './db'",
+      'const app = new Koa()',
+      "const router = new Router({ prefix: '/api' })",
+      "router.register('/users', ['get', 'post'], async ctx => { ctx.body = await prisma.user.findMany() })",
+      'app.use(router.routes())',
+    ].join('\n'),
+  }))
+  expect(Object.keys(result).sort()).toEqual(['GET /api/users', 'POST /api/users'])
+  expect(result['GET /api/users']).toMatchObject({ reads: ['User'], unknowns: [] })
+})
