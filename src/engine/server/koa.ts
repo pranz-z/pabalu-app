@@ -60,6 +60,20 @@ export function discoverKoa(project: Project, symbolHashes: Record<string, strin
     return Node.isPropertyAccessExpression(callee) && callee.getName() === 'allowedMethods' && !!handleOf(callee.getExpression())
   }
 
+  /** Arrays, and `koa-compose([a, b])` given here or kept in a variable, as the middleware they run in order. */
+  function expand(node: Node, seen = new Set<Node>()): Node[] {
+    return flatten(node).flatMap(item => {
+      const declaration = Node.isIdentifier(item) || Node.isPropertyAccessExpression(item) ? definition(item) : undefined
+      const init = declaration && Node.isVariableDeclaration(declaration) ? declaration.getInitializer() : undefined
+      const value = init ? unwrap(init) : item
+      if (!Node.isCallExpression(value) || seen.has(value) || originOf(value.getExpression())?.module !== 'koa-compose') return [item]
+      const [first] = value.getArguments()
+      const list = first && unwrap(first)
+      // A list built at run time stays as it is, so the route says it can't be followed.
+      return list && Node.isArrayLiteralExpression(list) ? expand(list, new Set([...seen, value])) : [item]
+    })
+  }
+
   // Registrations, in source order within each file.
   for (const source of sources) {
     source.forEachDescendant(node => {
@@ -110,7 +124,7 @@ export function discoverKoa(project: Project, symbolHashes: Record<string, strin
           path = null
           rest = args.slice(1)
         }
-        const items = rest.flatMap(flatten).filter(item => !allowedMethods(item)).map(item => ({ node: item, handle: Node.isSpreadElement(item) ? undefined : routerOf(item) }))
+        const items = rest.flatMap(item => expand(item)).filter(item => !allowedMethods(item)).map(item => ({ node: item, handle: Node.isSpreadElement(item) ? undefined : routerOf(item) }))
         handle.items.push({ kind: 'use', path, call: node, items })
         return
       }
@@ -120,7 +134,7 @@ export function discoverKoa(project: Project, symbolHashes: Record<string, strin
         const [pathNode, methodsNode] = args
         const list = unwrap(methodsNode)
         const names = Node.isArrayLiteralExpression(list) ? list.getElements().map(item => staticString(item)) : undefined
-        const handlers = flatten(args[2])
+        const handlers = expand(args[2])
         const notes: RouteNote[] = []
         const path = staticString(pathNode)
         if (path === undefined) notes.push({ node: pathNode, cause, reason: 'Route path Pabalu can\'t read' })
@@ -134,7 +148,7 @@ export function discoverKoa(project: Project, symbolHashes: Record<string, strin
       // `router.get('name', '/path', handler)` names the route first.
       const named = args.length >= 3 && staticString(args[1]) !== undefined
       const pathNode = named ? args[1] : args[0]
-      const handlers = args.slice(named ? 2 : 1).flatMap(flatten)
+      const handlers = args.slice(named ? 2 : 1).flatMap(item => expand(item))
       const notes: RouteNote[] = []
       const path = staticString(pathNode)
       if (path === undefined) notes.push({ node: pathNode, cause, reason: 'Route path Pabalu can\'t read' })
