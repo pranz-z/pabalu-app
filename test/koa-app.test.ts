@@ -143,3 +143,28 @@ test('router.register adds one route per method', async () => {
   expect(Object.keys(result).sort()).toEqual(['GET /api/users', 'POST /api/users'])
   expect(result['GET /api/users']).toMatchObject({ reads: ['User'], unknowns: [] })
 })
+
+test('middleware joined with koa-compose runs as its parts', async () => {
+  const facts = await scan({
+    'package.json': manifest(), ...base,
+    'app.js': [
+      "const Koa = require('koa')",
+      "const Router = require('@koa/router')",
+      "const compose = require('koa-compose')",
+      "const { prisma } = require('./db')",
+      'const app = new Koa()',
+      'const router = new Router()',
+      "const audit = async (ctx, next) => { await prisma.auditLog.create({ data: {} }); await next() }",
+      'const guard = compose([audit])',
+      "router.get('/a', guard, async ctx => { ctx.body = await prisma.user.findMany() })",
+      "router.get('/b', compose([audit, async ctx => { ctx.body = await prisma.user.findMany() }]))",
+      "router.get('/c', compose(makeList()), async ctx => { ctx.body = 1 })",
+      'app.use(router.routes())',
+    ].join('\n'),
+  })
+  const found = summary(facts)
+  const read = { file: 'app.js', reads: ['User'], writes: ['AuditLog.create'], unknowns: [] }
+  expect(found['GET /a']).toEqual(read)
+  expect(found['GET /b']).toEqual(read)
+  expect(found['GET /c'].unknowns).toContain('call.unresolved')
+})
