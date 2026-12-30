@@ -74,6 +74,19 @@ export function discoverKoa(project: Project, symbolHashes: Record<string, strin
     })
   }
 
+  /** `router()`, where `const router = combineRouters(a, b)` from `koa-combine-routers`: the routers it mounts, when all are known. */
+  function combined(node: Node) {
+    const value = unwrap(node)
+    if (!Node.isCallExpression(value) || value.getArguments().length) return
+    const callee = value.getExpression()
+    const declaration = Node.isIdentifier(callee) || Node.isPropertyAccessExpression(callee) ? definition(callee) : undefined
+    const init = declaration && Node.isVariableDeclaration(declaration) ? declaration.getInitializer() : undefined
+    const made = init && unwrap(init)
+    if (!made || !Node.isCallExpression(made) || originOf(made.getExpression())?.module !== 'koa-combine-routers') return
+    const items = made.getArguments().flatMap(flatten).map(item => ({ node: item, handle: Node.isSpreadElement(item) ? undefined : handleOf(item) }))
+    return items.length && items.every(item => item.handle?.router) ? items : undefined
+  }
+
   // Registrations, in source order within each file.
   for (const source of sources) {
     source.forEachDescendant(node => {
@@ -124,7 +137,7 @@ export function discoverKoa(project: Project, symbolHashes: Record<string, strin
           path = null
           rest = args.slice(1)
         }
-        const items = rest.flatMap(item => expand(item)).filter(item => !allowedMethods(item)).map(item => ({ node: item, handle: Node.isSpreadElement(item) ? undefined : routerOf(item) }))
+        const items = rest.flatMap(item => expand(item)).filter(item => !allowedMethods(item)).flatMap(item => combined(item) ?? [{ node: item, handle: Node.isSpreadElement(item) ? undefined : routerOf(item) }])
         handle.items.push({ kind: 'use', path, call: node, items })
         return
       }
