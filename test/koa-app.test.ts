@@ -192,3 +192,28 @@ test('routers joined with koa-combine-routers are mounted on the app', async () 
   })
   expect(summary(facts)).toEqual({ 'GET /users': { file: 'users.js', reads: ['User'], writes: ['AuditLog.create'], unknowns: [] } })
 })
+
+test('routes added by a helper the router is passed to are read', async () => {
+  const facts = await scan({
+    'package.json': manifest(), ...base,
+    'users.js': "const { prisma } = require('./db')\nmodule.exports = router => { router.get('/users', async ctx => { ctx.body = await prisma.user.findMany() }) }\n",
+    'two.js': "module.exports = function (router) { router.get('/two', async ctx => { ctx.body = 2 }) }\n",
+    'app.js': [
+      "const Koa = require('koa')",
+      "const Router = require('@koa/router')",
+      "const users = require('./users')",
+      "const two = require('./two')",
+      "const { prisma } = require('./db')",
+      'const app = new Koa()',
+      'const router = new Router()',
+      'const other = new Router()',
+      "app.use(async (ctx, next) => { await prisma.auditLog.create({ data: {} }); await next() })",
+      'users(router)',
+      'two(router)',
+      'two(other)',
+      'app.use(router.routes())',
+    ].join('\n'),
+  })
+  // `two` is given two routers, so which one it adds to is unknown.
+  expect(summary(facts)).toEqual({ 'GET /users': { file: 'users.js', reads: ['User'], writes: ['AuditLog.create'], unknowns: [] } })
+})
