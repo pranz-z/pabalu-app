@@ -168,3 +168,27 @@ test('middleware joined with koa-compose runs as its parts', async () => {
   expect(found['GET /b']).toEqual(read)
   expect(found['GET /c'].unknowns).toContain('call.unresolved')
 })
+
+test('routers joined with koa-combine-routers are mounted on the app', async () => {
+  const facts = await scan({
+    'package.json': manifest(), ...base,
+    'users.js': [
+      "const Router = require('@koa/router')",
+      "const { prisma } = require('./db')",
+      "const users = new Router({ prefix: '/users' })",
+      "users.get('/', async ctx => { ctx.body = await prisma.user.findMany() })",
+      'module.exports = users',
+    ].join('\n'),
+    'app.js': [
+      "const Koa = require('koa')",
+      "const combineRouters = require('koa-combine-routers')",
+      "const users = require('./users')",
+      "const { prisma } = require('./db')",
+      'const app = new Koa()',
+      "app.use(async (ctx, next) => { await prisma.auditLog.create({ data: {} }); await next() })",
+      'const router = combineRouters(users)',
+      'app.use(router())',
+    ].join('\n'),
+  })
+  expect(summary(facts)).toEqual({ 'GET /users': { file: 'users.js', reads: ['User'], writes: ['AuditLog.create'], unknowns: [] } })
+})
