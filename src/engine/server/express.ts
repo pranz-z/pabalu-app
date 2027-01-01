@@ -2,7 +2,7 @@ import { Node, SyntaxKind, type CallExpression, type Project, type SourceFile } 
 import { definition, functionNode, importSite, staticString, unwrap } from '../project/syntax.js'
 import { moduleExports, requiredModule, requiredSource } from '../project/commonjs.js'
 import { joinPath, routeEntry, type RouteNote } from './routes.js'
-import { serverSources } from './resolve.js'
+import { passedTo, serverSources } from './resolve.js'
 import type { Entry } from '../entries/index.js'
 
 const verbs = new Set(['get', 'post', 'put', 'patch', 'delete', 'all'])
@@ -86,6 +86,7 @@ export function discoverExpress(project: Project, symbolHashes: Record<string, s
       if (Node.isShorthandPropertyAssignment(property)) return handleOf(property.getNameNode(), depth + 1)
       return
     }
+    if (Node.isParameterDeclaration(node)) return passed(node)
     if (Node.isExportAssignment(node)) return handleOf(node.getExpression(), depth + 1)
     if (Node.isPropertyAssignment(node)) return handleOf(node.getInitializer(), depth + 1)
     if (Node.isShorthandPropertyAssignment(node)) return handleOf(node.getNameNode(), depth + 1)
@@ -109,6 +110,7 @@ export function discoverExpress(project: Project, symbolHashes: Record<string, s
   }
 
   const sources = serverSources(project)
+  const passed = passedTo<Handle>(sources, node => handleOf(node))
   for (const source of sources) {
     source.forEachDescendant(node => {
       const made = creator(node)
