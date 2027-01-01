@@ -1,4 +1,4 @@
-import { Node, SyntaxKind, type ObjectLiteralExpression, type Project } from 'ts-morph'
+import { Node, SyntaxKind, type CallExpression, type ObjectLiteralExpression, type Project, type SourceFile } from 'ts-morph'
 import { definition, importSite, unwrap } from '../project/syntax.js'
 import { location } from '../project/compiler.js'
 import { moduleExports, requiredModule, requiredSource } from '../project/commonjs.js'
@@ -98,4 +98,40 @@ export function resolver<T>(made: (node: Node) => T | undefined): (node: Node | 
     if (Node.isSourceFile(node)) return find(moduleExports(node), depth + 1)
   }
   return find
+}
+
+/**
+ * `function routes(app) {…}` called as `routes(app)`: what the parameter stands for, when every call passes the same one.
+ * `find` says what an argument stands for.
+ */
+export function passedTo<T>(sources: SourceFile[], find: (node: Node | undefined) => T | undefined): (node: Node) => T | undefined {
+  const isFunction = (node: Node) => Node.isFunctionDeclaration(node) || Node.isArrowFunction(node) || Node.isFunctionExpression(node)
+  // `module.exports = app => {…}` names the whole assignment as the export's declaration.
+  const functionOf = resolver<Node>(node => {
+    const value = Node.isBinaryExpression(node) ? unwrap(node.getRight()) : node
+    return isFunction(value) ? value : undefined
+  })
+  const holds = (node: Node) => Node.isIdentifier(node) || Node.isPropertyAccessExpression(node) || Node.isCallExpression(node)
+  let calls: Map<Node, CallExpression[]> | undefined
+  const passing = new Set<Node>()
+  return node => {
+    if (!Node.isParameterDeclaration(node) || passing.has(node)) return
+    const owner = node.getParent()
+    if (!Node.isFunctionDeclaration(owner) && !Node.isArrowFunction(owner) && !Node.isFunctionExpression(owner)) return
+    if (!calls) {
+      calls = new Map()
+      for (const source of sources) {
+        source.forEachDescendant(call => {
+          if (!Node.isCallExpression(call) || !call.getArguments().some(holds)) return
+          const target = functionOf(call.getExpression())
+          if (target) calls!.set(target, [...calls!.get(target) ?? [], call])
+        })
+      }
+    }
+    passing.add(node)
+    const at = owner.getParameters().indexOf(node)
+    const given = new Set((calls.get(owner) ?? []).map(call => find(call.getArguments()[at])))
+    passing.delete(node)
+    return given.size === 1 ? [...given][0] : undefined
+  }
 }

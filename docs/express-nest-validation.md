@@ -72,6 +72,7 @@ Run 2 (not blind, `f73278e`): same 15 routes and drawn edges, wrong 0. The `rout
 - CQRS buses are unknowns at the bus call; their handlers are not followed.
 - Mongoose statics and model methods defined on the schema are unknowns (the MongoDB reader's existing rule).
 - Express routes typically carry many unknowns: the safety sweep counts every function of a service object a route reaches, and packages that aren't on the data-free list (passport, winston, nodemailer, dotenv and so on) each add one.
+- Routes added inside a function the app or router is passed to (`require('./routes')(app)`) are read when every call passes the same one; a function called with different routers is not read.
 - Middleware registered in another file than the route is an unknown on the route, not followed. Path patterns are matched by literal prefix only.
 - `require` follows project files, `@prisma/client` and data-free packages; other packages stay unknown.
 - Project folders without a schema the readers understand stay unsupported in the app, as before.

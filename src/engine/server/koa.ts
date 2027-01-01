@@ -2,7 +2,7 @@ import { Node, type CallExpression, type NewExpression, type Project, type Param
 import { definition, functionNode, staticString, unwrap } from '../project/syntax.js'
 import { joinPath, routeEntry, type RouteNote } from './routes.js'
 import { applies, flatten, handlerName, unreadPart } from './express.js'
-import { objectOf, originOf, resolver, serverSources } from './resolve.js'
+import { objectOf, originOf, passedTo, resolver, serverSources } from './resolve.js'
 import type { Entry } from '../entries/index.js'
 
 const verbs = new Set(['get', 'post', 'put', 'patch', 'delete', 'del', 'all', 'head', 'options'])
@@ -42,35 +42,7 @@ export function discoverKoa(project: Project, symbolHashes: Record<string, strin
   if (!handles.size) return []
   const handleOf: (node: Node | undefined) => Handle | undefined = resolver<Handle>(node => handles.get(node) ?? passed(node))
 
-  const isFunction = (node: Node) => Node.isFunctionDeclaration(node) || Node.isArrowFunction(node) || Node.isFunctionExpression(node)
-  // `module.exports = router => {…}` names the whole assignment as the export's declaration.
-  const functionOf = resolver<Node>(node => {
-    const value = Node.isBinaryExpression(node) ? unwrap(node.getRight()) : node
-    return isFunction(value) ? value : undefined
-  })
-  let calls: Map<Node, CallExpression[]> | undefined
-  const passing = new Set<Node>()
-  /** `function routes(router) {…}` called as `routes(router)`: the parameter is that router, when every call passes the same one. */
-  function passed(node: Node): Handle | undefined {
-    if (!Node.isParameterDeclaration(node) || passing.has(node)) return
-    const owner = node.getParent()
-    if (!Node.isFunctionDeclaration(owner) && !Node.isArrowFunction(owner) && !Node.isFunctionExpression(owner)) return
-    if (!calls) {
-      calls = new Map()
-      for (const source of sources) {
-        source.forEachDescendant(call => {
-          if (!Node.isCallExpression(call) || !call.getArguments().length) return
-          const target = functionOf(call.getExpression())
-          if (target) calls!.set(target, [...calls!.get(target) ?? [], call])
-        })
-      }
-    }
-    passing.add(node)
-    const at = owner.getParameters().indexOf(node)
-    const given = new Set((calls.get(owner) ?? []).map(call => handleOf(call.getArguments()[at])))
-    passing.delete(node)
-    return given.size === 1 ? [...given][0] : undefined
-  }
+  const passed = passedTo<Handle>(sources, node => handleOf(node))
 
   /** `router.routes()` gives the router; `mount('/x', router.routes())` too, with its path. */
   function routerOf(node: Node): Handle | undefined {

@@ -111,3 +111,30 @@ test('a document a param handler stores on the request is the one the handler wr
     'GET /users/me/profile': { file: 'app.js', reads: [], writes: [], unknowns: ['call.unresolved'] },
   })
 })
+
+test('Express routes added by a helper the app or router is passed to are read', async () => {
+  const route = (target: string, path: string) => `${target}.get('${path}', async (req, res) => res.json(await prisma.user.findMany()))`
+  const facts = await scanProject(fixture({
+    'package.json': JSON.stringify({ dependencies: { express: '4.21.0', '@prisma/client': '6.0.0' } }),
+    'prisma/schema.prisma': schema,
+    'db.ts': "import { PrismaClient } from '@prisma/client'\nexport const prisma = new PrismaClient()\n",
+    'users.js': `const { prisma } = require('./db')\nmodule.exports = router => { ${route('router', '/users')} }\n`,
+    'tags.ts': `import type { Router } from 'express'\nimport { prisma } from './db'\nexport function tags(router: Router) { ${route('router', '/tags')} }\n`,
+    'two.js': `const { prisma } = require('./db')\nmodule.exports = function (router) { ${route('router', '/two')} }\n`,
+    'app.js': [
+      "const express = require('express')",
+      "const { tags } = require('./tags')",
+      "const two = require('./two')",
+      'const app = express()',
+      'const api = express.Router()',
+      "require('./users')(api)",
+      'tags(api)',
+      'two(api)',
+      'two(app)',
+      "app.use('/api', api)",
+    ].join('\n'),
+  }), undefined, false, { workers: 1 })
+  // `two` is given the app and a router, so where its route is mounted is unknown.
+  expect(Object.keys(summary(facts)).sort()).toEqual(['GET /api/tags', 'GET /api/users'])
+  expect(summary(facts)['GET /api/users'].reads).toEqual(['User'])
+})
