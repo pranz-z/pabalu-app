@@ -8,7 +8,7 @@ export type Value =
   | { kind: 'unknown' }
   | { kind: 'unbound' }
   | { kind: 'alternatives'; items: Value[] }
-  | { kind: 'external'; module?: string; name?: string; risk?: boolean; auth?: { key: string; config: Value } }
+  | { kind: 'external'; module?: string; name?: string; risk?: boolean; auth?: { key: string; config: Value }; request?: Value }
   | { kind: 'builtin'; name: string }
   | { kind: 'primitive'; value: string | number | boolean | null | undefined; sqlOrigin?: Node }
   | { kind: 'data'; family?: 'string' | 'number' | 'boolean' | 'date' | 'regexp' }

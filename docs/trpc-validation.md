@@ -10,6 +10,7 @@ This reader follows the rules of the [Express and Nest.js reader](express-nest-v
 - Method and route: query is `GET`, mutation `POST`, subscription `SUBSCRIBE`. The route is the dotted path from the root router (`user.byId`). A merged router adds no segment. Routers nobody embeds are roots; a router embedded in two places gives its procedures under both paths.
 - Middleware: each `.use(fn)` or `.use(t.middleware(fn))`, including middleware carried by a builder you named (`protectedProcedure = t.procedure.use(isAuthed)`), runs before the resolver, in order.
 - Context: when the instance is made with `.context<typeof createContext>()`, or a type alias whose type contains `typeof createContext`, that function runs first and its result is `ctx`, so `ctx.db.user.findMany()` reads `User`. Without it, `ctx` is an open object and calls on it are unknowns.
+- Context added by middleware: what `next({ ctx: { db: prisma } })` adds is part of `ctx` for the later middleware and the resolver, when the object is written out.
 
 ## What is flagged (`trpc.route`)
 
