@@ -74,3 +74,22 @@ test('routers embedded with the shorthand `{ users }` keep their key in the path
   })
   expect(summary(facts)).toEqual({ 'GET users.list': { file: 'users.ts', reads: ['User'], writes: [], unknowns: [] } })
 })
+
+test('what a middleware adds with next({ ctx }) is there for the resolver', async () => {
+  const facts = await scanProject(fixture({
+    'package.json': JSON.stringify({ dependencies: { '@trpc/server': '11.0.0', '@prisma/client': '6.0.0' } }),
+    'prisma/schema.prisma': schema,
+    'db.ts': "import { PrismaClient } from '@prisma/client'\nexport const prisma = new PrismaClient()\n",
+    'router.ts': [
+      "import { initTRPC } from '@trpc/server'",
+      "import { prisma } from './db'",
+      'const t = initTRPC.create()',
+      'const withDb = t.middleware(({ next }) => next({ ctx: { db: prisma } }))',
+      'export const app = t.router({',
+      '  list: t.procedure.use(withDb).query(({ ctx }) => ctx.db.user.findMany()),',
+      '  inline: t.procedure.use(({ ctx, next }) => next({ ctx: { ...ctx, database: prisma } })).query(({ ctx }) => ctx.database.post.findMany()),',
+      '})',
+    ].join('\n'),
+  }), undefined, false, { workers: 1 })
+  expect(Object.fromEntries(Object.entries(summary(facts)).map(([route, found]) => [route, found.reads]))).toEqual({ 'GET list': ['User'], 'GET inline': ['Post'] })
+})

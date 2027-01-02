@@ -34,9 +34,10 @@ function framework(kind: 'fastify' | 'koa' | 'trpc', ctx?: Value): Value {
     // What a procedure gets: `ctx` (made by the context function when Pabalu can follow it), the parsed `input` and the call's own fields.
     const props = new Map<string, Value>(['input', 'path', 'type', 'signal', 'meta'].map(key => [key, data]))
     props.set('ctx', ctx ?? { kind: 'object', props: new Map(), open: true })
-    props.set('next', external('trpc', 'next'))
+    const request: Value = { kind: 'object', props, open: true }
+    props.set('next', { kind: 'external', module: 'trpc', name: 'next', request })
     props.set('getRawInput', external('trpc', 'getRawInput'))
-    return { kind: 'object', props, open: true }
+    return request
   }
   if (kind === 'fastify') {
     const props = new Map<string, Value>(fastifyRequestData.map(key => [key, data]))

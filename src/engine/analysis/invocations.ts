@@ -333,6 +333,14 @@ export function invoke(walk: Walker, target: Value, args: Value[], site: AstNode
       return [settle(frame, base)]
     }
   }
+  // A tRPC middleware's `next({ ctx })` adds to what the procedures after it get as `ctx`.
+  if (target.kind === 'external' && target.module === 'trpc' && target.request?.kind === 'object' && args[0]?.kind === 'object') {
+    const added = args[0].props.get('ctx'), before = target.request.props.get('ctx')
+    if (added?.kind === 'object' && before?.kind === 'object') {
+      target.request.props.set('ctx', { kind: 'object', props: new Map([...before.props, ...added.props]), open: before.open || added.open })
+      return [settle(frame, unknown)]
+    }
+  }
   if (target.kind === 'external' && target.module === 'react' && target.name === 'cache' &&
     args.length === 1 && alternatives(args[0]).every(value => value.kind === 'fn')) {
     // Cache hits may skip the loader. Follow its effects at the call site for a possible cache miss.
